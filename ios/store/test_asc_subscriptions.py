@@ -64,7 +64,7 @@ class FakeApi:
         if path.endswith("/subscriptionGroupLocalizations"):
             return 200, {"data": [{"id": "GL1", "attributes": {"locale": "en-US", "name": "Rivolt Pro"}}] if self.group_loc else []}
         if path.startswith("/v1/subscriptionGroups/G1/subscriptions"):
-            return 200, {"data": [{"id": self._sid(pid), "attributes": {"productId": pid, "subscriptionPeriod": p["period"], "name": p.get("name", ""), "groupLevel": p.get("level"), "familySharable": False, "reviewNote": p.get("note")}} for pid, p in self.products.items()]}
+            return 200, {"data": [{"id": self._sid(pid), "attributes": {"productId": pid, "subscriptionPeriod": p["period"], "name": p.get("name", ""), "groupLevel": p.get("level"), "familySharable": False, "reviewNote": p.get("note"), "marketSettings": p.get("market", ["APP_STORE"]), "multiSeatStatus": p.get("seat", "DISABLED")}} for pid, p in self.products.items()]}
         if path.startswith("/v1/subscriptionPlanAvailabilities/PA-"):
             key = path.split("/")[3][3:]
             return 200, {"data": [{"id": t} for t in next(v for k, v in self.products.items() if k.endswith("." + key))["avail"]]}
@@ -219,6 +219,25 @@ class Diagnosis(unittest.TestCase):
                      "availability (planAvailabilities UPFRONT): territories ['USA']", "group localization en-US"):
             self.assertIn(want, text)
         self.assertEqual(api.writes(), [])
+
+
+class MarketSettings(unittest.TestCase):
+    def test_apples_defaults_are_changed_to_app_store_only_and_nothing_else(self):
+        pid = "dev.rivolt.app.pro.yearly"
+        api = FakeApi(group=True, products={pid: full(pid, market=["APP_STORE", "APPLE_BUSINESS", "APPLE_SCHOOL"], seat="ENABLED")})
+        text = "\n".join(do("plan", api))
+        self.assertIn("WOULD PATCH /v1/subscriptions/S-yearly update marketSettings, multiSeatStatus", text)
+        mon = "dev.rivolt.app.pro.monthly"
+        api = FakeApi(group=True, products={pid: full(pid, market=["APP_STORE", "APPLE_BUSINESS", "APPLE_SCHOOL"], seat="ENABLED"), mon: full(mon)})
+        do("apply", api, shot_file())
+        patch = [c for c in api.writes() if c[0] == "PATCH" and c[1] == "/v1/subscriptions/S-yearly"]
+        self.assertEqual(patch[0][2]["data"]["attributes"], {"marketSettings": ["APP_STORE"], "multiSeatStatus": "DISABLED"})
+
+    def test_already_app_store_only_is_skipped_and_a_new_product_is_created_without_them(self):
+        pid = "dev.rivolt.app.pro.yearly"
+        self.assertIn("product attributes already set: skipped", "\n".join(do("plan", FakeApi(group=True, products={pid: full(pid)}))))
+        api = FakeApi(group=True)
+        do("plan", api)  # create payload must still pass the spec check (no update-only attributes)
 
 
 class ApplyTests(unittest.TestCase):

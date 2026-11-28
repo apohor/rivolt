@@ -132,6 +132,12 @@ def product_attrs(s, note):
             "familySharable": False, "reviewNote": note}
 
 
+# Apple creates products distributed through Apple Business and School Manager with multi-seat on (seen on prod, run 46185314986).
+# Rivolt Pro is a consumer subscription sold on the App Store only. Update-only attributes (the create request does not take them):
+# SubscriptionUpdateRequest.marketSettings (APP_STORE | APPLE_SCHOOL | APPLE_BUSINESS) and .multiSeatStatus (ENABLED | DISABLED), spec 4.6.1.
+MARKET_ATTRS = {"marketSettings": ["APP_STORE"], "multiSeatStatus": "DISABLED"}
+
+
 def product_payload(group, s, note):
     return {"data": {"type": "subscriptions", "attributes": dict(product_attrs(s, note), productId=s["Product ID"]),
                      "relationships": {"group": rel("subscriptionGroups", group)}}}
@@ -315,7 +321,7 @@ def run_pass(api, dry, d, shot, out, spec):
             sub = cur["id"]
             if cur["attributes"].get("subscriptionPeriod") != s["Period"]:
                 raise SystemExit(f"{s['Product ID']} exists with period {cur['attributes'].get('subscriptionPeriod')}, not {s['Period']}: a period cannot change; stopping")
-            want_attrs = product_attrs(s, note)
+            want_attrs = dict(product_attrs(s, note), **MARKET_ATTRS)
             diff = {k: v for k, v in want_attrs.items() if cur["attributes"].get(k) != v and k != "subscriptionPeriod"}
             if diff:
                 r.write("PATCH", f"/v1/subscriptions/{sub}", {"data": {"type": "subscriptions", "id": sub, "attributes": diff}}, "update " + ", ".join(sorted(diff)))
