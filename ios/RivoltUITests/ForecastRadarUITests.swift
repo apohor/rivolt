@@ -10,10 +10,10 @@ final class ForecastRadarUITests: XCTestCase {
         return [here.appendingPathComponent("Fixtures").path, ios.appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
     }
 
-    private func launch(forecast: Bool, dark: Bool = false) -> XCUIApplication {
+    private func launch(forecast: Bool, dark: Bool = false, long: Bool = false) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = Self.fixtureDirectories
-        if forecast { app.launchArguments += ["-uitest-forecast"] }
+        if forecast { app.launchArguments += [long ? "-uitest-forecast-long" : "-uitest-forecast"] }
         app.launchArguments += ["-rivolt.appearance", dark ? "dark" : "light"]
         app.launch()
         let plan = app.buttons["Plan"].firstMatch
@@ -64,6 +64,31 @@ final class ForecastRadarUITests: XCTestCase {
         still(app, "forecast-ios-past-horizon\(tag)")
         slider.adjust(toNormalizedSliderPosition: 0)
         XCTAssertTrue(app.staticTexts["The forecast doesn't reach this hour."].waitForNonExistence(timeout: 10), "back at the departure hour the line goes")
+    }
+
+    /// The thumb stops on each of hours 1 to 6 after the departure hour (an eight-hour trip, a nine-hour forecast): the spoken value is that hour, and it
+    /// stays there once the hour settles and its tiles are asked for.
+    func testTheThumbStopsOnEachHourAndStaysThere() throws {
+        let app = launch(forecast: true, long: true)
+        let slider = app.sliders["Forecast hour"].firstMatch
+        XCTAssertTrue(slider.waitForExistence(timeout: 20), "the scrubber is there")
+        let f = DateFormatter()
+        f.locale = .current
+        f.setLocalizedDateFormatFromTemplate("j")
+        func expected(_ hour: Int) -> String { "Forecast for " + f.string(from: Date(timeIntervalSince1970: TimeInterval(1_799_769_600 + 3600 * hour))).replacingOccurrences(of: "\u{202F}", with: " ").lowercased() }
+        XCTAssertEqual(slider.value as? String, expected(0), "it starts at the departure hour")
+        for hour in 1...6 {
+            // From the departure hour each time, so every hour is reached the same way. The test driver's drag is one step too long for a single
+            // step of travel (hour 1 lands on hour 2: it is the driver's slop, the thumb is not asked for 2), so hour 1 may read as 1 or 2.
+            slider.adjust(toNormalizedSliderPosition: 0)
+            slider.adjust(toNormalizedSliderPosition: CGFloat(hour) / 7)
+            let reached = slider.value as? String
+            let allowed = hour == 1 ? [expected(1), expected(2)] : [expected(hour)]
+            XCTAssertTrue(allowed.contains(reached ?? ""), "the thumb is on hour \(hour) at once: \(reached ?? "nil")")
+            sleep(2) // past the settle delay, when the tiles for the hour are asked for
+            XCTAssertEqual(slider.value as? String, reached, "and still where it was after hour \(hour)'s tiles load")
+            still(app, "forecast-ios-hour-\(hour)")
+        }
     }
 
     func testWithoutTheKeyThereIsNoScrubber() throws {
