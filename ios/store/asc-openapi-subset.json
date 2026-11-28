@@ -5764,6 +5764,44 @@
 ]
 }
 },
+"/v1/subscriptionPricePoints/{id}/equalizations": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "filter[territory]"
+},
+{
+"in": "query",
+"name": "filter[subscription]"
+},
+{
+"in": "query",
+"name": "filter[upfrontPricePointId]"
+},
+{
+"in": "query",
+"name": "filter[planType]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionPricePoints]"
+},
+{
+"in": "query",
+"name": "fields[territories]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+}
+]
+}
+},
 "/v1/subscriptionPrices": {
 "post": {
 "parameters": [],

@@ -70,6 +70,10 @@ class FakeApi:
         if path.startswith("/v1/subscriptionPlanAvailabilities/PA-"):
             key = path.split("/")[3][3:]
             return 200, {"data": [{"id": t} for t in next(v for k, v in self.products.items() if k.endswith("." + key))["avail"]]}
+        if path.startswith("/v1/subscriptionPricePoints/") and "/equalizations" in path:
+            return 200, {"data": [{"id": "eq-" + t, "relationships": {"territory": {"data": {"type": "territories", "id": t}}}} for t in ("USA", "DEU", "FRA", "JPN")]}
+        if path.startswith("/v1/subscriptions/new-") and "/prices?" in path:
+            return 200, {"data": [{"id": "pr-USA", "relationships": {"territory": {"data": {"type": "territories", "id": "USA"}}}}]}
         exact = next((k for k in self.products if path == f"/v1/subscriptions/{self._sid(k)}"), None)
         if exact:
             return 200, {"data": {"id": self._sid(exact), "attributes": {"state": "MISSING_METADATA", "subscriptionPeriod": self.products[exact]["period"]}}}
@@ -91,7 +95,8 @@ class FakeApi:
         if "/prices?" in path:
             if not p.get("price"):
                 return 200, {"data": []}
-            return 200, {"data": [], "included": [{"type": "subscriptionPricePoints", "id": "pp", "attributes": {"customerPrice": p["price"]}}]}
+            terr = p.get("priced", ["USA"])
+            return 200, {"data": [{"id": "pr-" + t, "relationships": {"territory": {"data": {"type": "territories", "id": t}}}} for t in terr], "included": [{"type": "subscriptionPricePoints", "id": "pp", "attributes": {"customerPrice": p["price"]}}]}
         if path.endswith("/subscriptionAvailability") or path.endswith("/promotedPurchase"):
             return 404, {}
         if path.endswith("/images") or path.endswith("/introductoryOffers"):
@@ -116,7 +121,7 @@ def full(pid, **kw):
     period = "ONE_YEAR" if pid.endswith("yearly") else "ONE_MONTH"
     price = "34.99" if pid.endswith("yearly") else "3.99"
     name = "Rivolt Pro " + pid.rsplit(".", 1)[1].capitalize()
-    d = {"period": period, "price": price, "avail": ["USA"], "loc": True, "name": name, "level": 1 if pid.endswith("yearly") else 2,
+    d = {"period": period, "price": price, "avail": ["USA"], "loc": True, "name": name, "level": 1 if pid.endswith("yearly") else 2, "priced": ["USA", "DEU", "FRA", "JPN"],
          "note": sub.parse(MD)["Review"]["Notes"]}
     d.update(kw)
     return d
@@ -247,6 +252,33 @@ class MarketSettings(unittest.TestCase):
         do("plan", api)  # create payload must still pass the spec check (no update-only attributes)
 
 
+class AllTerritories(unittest.TestCase):
+    PID = "dev.rivolt.app.pro.monthly"
+
+    def test_the_plan_counts_the_territories_it_would_price_and_writes_nothing(self):
+        api = FakeApi(group=True, products={self.PID: full(self.PID, priced=["USA"])})
+        text = "\n".join(do("plan", api))
+        self.assertIn("1 territory(ies) priced, 4 equalized price points; 3 territories to add", text)
+        self.assertIn("WOULD POST /v1/subscriptionPrices for 3 territories (DEU .. JPN)", text)
+        self.assertEqual(api.writes(), [])
+
+    def test_apply_creates_one_price_per_missing_territory_and_none_for_the_usa(self):
+        yr = "dev.rivolt.app.pro.yearly"
+        api = FakeApi(group=True, products={self.PID: full(self.PID, priced=["USA"]), yr: full(yr)})
+        do("apply", api, shot_file())
+        posts = [c[2] for c in api.writes() if c[1] == "/v1/subscriptionPrices"]
+        terr = sorted(b["data"]["relationships"]["territory"]["data"]["id"] for b in posts)
+        self.assertEqual(terr, ["DEU", "FRA", "JPN"])
+        self.assertEqual(posts[0]["data"]["relationships"]["subscriptionPricePoint"]["data"]["id"], "eq-DEU")
+        self.assertEqual(posts[0]["data"]["attributes"], {"preserveCurrentPrice": False})
+
+    def test_territories_that_already_have_a_price_are_skipped(self):
+        api = FakeApi(group=True, products={self.PID: full(self.PID, priced=["USA", "DEU", "FRA", "JPN"])})
+        text = "\n".join(do("plan", api))
+        self.assertIn("0 territories to add", text)
+        self.assertNotIn("WOULD POST /v1/subscriptionPrices", text)
+
+
 class ApplyTests(unittest.TestCase):
     def test_apply_creates_in_order_and_prices_at_the_exact_points(self):
         api = FakeApi()
@@ -269,7 +301,8 @@ class ApplyTests(unittest.TestCase):
         self.assertLess(paths.index("/v1/subscriptionGroups"), paths.index("/v1/subscriptions"))
         self.assertLess(paths.index("/v1/subscriptions"), paths.index("/v1/subscriptionPrices"))
         prices = [c[2]["data"]["relationships"]["subscriptionPricePoint"]["data"]["id"] for c in w if c[1] == "/v1/subscriptionPrices"]
-        self.assertEqual(sorted(prices), ["p349", "p399"])
+        self.assertEqual(sorted(x for x in prices if x.startswith("p")), ["p349", "p399"])
+        self.assertEqual(len(prices), 8)  # two USA prices + DEU, FRA, JPN for each product
         self.assertTrue(any(c[0] == "PUT" for c in w))
         self.assertFalse([c for c in w if "submission" in c[1].lower()])
 
