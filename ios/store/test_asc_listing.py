@@ -36,7 +36,7 @@ class FakeApi:
     """Answers the GETs a run makes; records every call. versions: {versionString: state} already on the app."""
 
     def __init__(self, versions=(), build_state="VALID", loc=True, usa_only=False, free_price=False, put_status=200,
-                 shot_state="COMPLETE", old_shots=None, encryption=None, attached=False, rights=None, build_number="109", build_marketing="1.4.3", app_name="Rivolt"):
+                 shot_state="COMPLETE", old_shots=None, encryption=None, attached=False, rights=None, build_number="109", build_marketing="1.4.3", app_name="Rivolt for Rivian owners"):
         self.versions = dict(versions) if isinstance(versions, dict) else {v: "PREPARE_FOR_SUBMISSION" for v in versions}
         self.build_state, self.loc, self.usa_only, self.free_price = build_state, loc, usa_only, free_price
         self.app_name = app_name
@@ -124,8 +124,8 @@ class BuilderTests(unittest.TestCase):
         a = al.version_localization_attrs(self.s, True)
         self.assertEqual(a["keywords"], self.s["Keywords"])
         self.assertEqual(a["supportUrl"], "https://rivolt.dev/support")
-        self.assertEqual(al.app_info_localization_attrs(self.s), {"subtitle": self.s["Subtitle"], "privacyPolicyUrl": "https://rivolt.dev/privacy", "name": "Rivolt for Rivian owners"})
-        self.assertNotIn("name", al.app_info_localization_attrs(self.s, "Rivolt for Rivian owners"))
+        self.assertEqual(al.app_info_localization_attrs(self.s), {"subtitle": self.s["Subtitle"], "privacyPolicyUrl": "https://rivolt.dev/privacy", "name": "Rivolt"})
+        self.assertNotIn("name", al.app_info_localization_attrs(self.s, "Rivolt"))
 
     def test_version_is_manual_release_with_the_llc_copyright(self):
         self.assertEqual(al.version_attrs(), {"copyright": "2026 ZERODOWNTIME LLC", "releaseType": "MANUAL"})
@@ -329,9 +329,9 @@ class RunTests(unittest.TestCase):
         api = FakeApi(versions=["1.4.3"])
         do("apply", api, lines=lines)
         patch = next(c for c in api.writes() if c[1] == "/v1/appInfoLocalizations/IL1")
-        self.assertEqual(patch[2]["data"]["attributes"]["name"], "Rivolt for Rivian owners")
-        self.assertTrue(any('"Rivolt" becomes "Rivolt for Rivian owners"' in x for x in lines))
-        lines, api = [], FakeApi(versions=["1.4.3"], app_name="Rivolt for Rivian owners")
+        self.assertEqual(patch[2]["data"]["attributes"]["name"], "Rivolt")
+        self.assertTrue(any('"Rivolt for Rivian owners" becomes "Rivolt"' in x for x in lines))
+        lines, api = [], FakeApi(versions=["1.4.3"], app_name="Rivolt")
         do("apply", api, lines=lines)
         patch = next(c for c in api.writes() if c[1] == "/v1/appInfoLocalizations/IL1")
         self.assertNotIn("name", patch[2]["data"]["attributes"])
