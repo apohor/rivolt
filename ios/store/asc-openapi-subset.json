@@ -1889,6 +1889,566 @@
 ],
 "type": "string"
 },
+"ReviewSubmissionCreateRequest": {
+"properties": {
+"data": {
+"properties": {
+"attributes": {
+"properties": {
+"platform": {
+"$ref": "#/components/schemas/Platform",
+"nullable": true
+}
+},
+"type": "object"
+},
+"relationships": {
+"properties": {
+"app": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"apps"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"required": [
+"data"
+],
+"type": "object"
+}
+},
+"required": [
+"app"
+],
+"type": "object"
+},
+"type": {
+"enum": [
+"reviewSubmissions"
+],
+"type": "string"
+}
+},
+"required": [
+"relationships",
+"type"
+],
+"type": "object"
+}
+},
+"required": [
+"data"
+],
+"title": "ReviewSubmissionCreateRequest",
+"type": "object"
+},
+"ReviewSubmissionItemCreateRequest": {
+"properties": {
+"data": {
+"properties": {
+"relationships": {
+"properties": {
+"appAssetLibraryImage": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appAssetLibraryImages"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"appAssetLibraryVideo": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appAssetLibraryVideos"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"appCustomProductPageVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appCustomProductPageVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"appEvent": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appEvents"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"appStoreVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appStoreVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"appStoreVersionExperiment": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appStoreVersionExperiments"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"appStoreVersionExperimentV2": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"appStoreVersionExperiments"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"backgroundAssetVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"backgroundAssetVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"gameCenterAchievementVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"gameCenterAchievementVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"gameCenterActivityVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"gameCenterActivityVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"gameCenterChallengeVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"gameCenterChallengeVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"gameCenterLeaderboardSetVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"gameCenterLeaderboardSetVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"gameCenterLeaderboardVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"gameCenterLeaderboardVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"inAppPurchaseVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"inAppPurchaseVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"retentionMessageVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"retentionMessageVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"reviewSubmission": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"reviewSubmissions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"required": [
+"data"
+],
+"type": "object"
+},
+"subscriptionGroupVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"subscriptionGroupVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+},
+"subscriptionVersion": {
+"properties": {
+"data": {
+"properties": {
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"subscriptionVersions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"type": "object"
+}
+},
+"required": [
+"reviewSubmission"
+],
+"type": "object"
+},
+"type": {
+"enum": [
+"reviewSubmissionItems"
+],
+"type": "string"
+}
+},
+"required": [
+"relationships",
+"type"
+],
+"type": "object"
+}
+},
+"required": [
+"data"
+],
+"title": "ReviewSubmissionItemCreateRequest",
+"type": "object"
+},
+"ReviewSubmissionUpdateRequest": {
+"properties": {
+"data": {
+"properties": {
+"attributes": {
+"properties": {
+"canceled": {
+"nullable": true,
+"type": "boolean"
+},
+"platform": {
+"$ref": "#/components/schemas/Platform",
+"nullable": true
+},
+"submitted": {
+"nullable": true,
+"type": "boolean"
+}
+},
+"type": "object"
+},
+"id": {
+"type": "string"
+},
+"type": {
+"enum": [
+"reviewSubmissions"
+],
+"type": "string"
+}
+},
+"required": [
+"id",
+"type"
+],
+"type": "object"
+}
+},
+"required": [
+"data"
+],
+"title": "ReviewSubmissionUpdateRequest",
+"type": "object"
+},
 "ScreenshotDisplayType": {
 "enum": [
 "APP_IPHONE_67",
@@ -3828,6 +4388,74 @@
 }
 },
 "/v1/appStoreVersions/{id}": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[appStoreVersions]"
+},
+{
+"in": "query",
+"name": "fields[apps]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersionLocalizations]"
+},
+{
+"in": "query",
+"name": "fields[builds]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersionPhasedReleases]"
+},
+{
+"in": "query",
+"name": "fields[gameCenterAppVersions]"
+},
+{
+"in": "query",
+"name": "fields[routingAppCoverages]"
+},
+{
+"in": "query",
+"name": "fields[appStoreReviewDetails]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersionSubmissions]"
+},
+{
+"in": "query",
+"name": "fields[appClipDefaultExperiences]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersionExperiments]"
+},
+{
+"in": "query",
+"name": "fields[alternativeDistributionPackages]"
+},
+{
+"in": "query",
+"name": "include"
+},
+{
+"in": "query",
+"name": "limit[appStoreVersionExperiments]"
+},
+{
+"in": "query",
+"name": "limit[appStoreVersionExperimentsV2]"
+},
+{
+"in": "query",
+"name": "limit[appStoreVersionLocalizations]"
+}
+]
+},
 "patch": {
 "parameters": [],
 "requestBody": {
@@ -4399,6 +5027,52 @@
 ]
 }
 },
+"/v1/apps/{id}/reviewSubmissions": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "filter[platform]"
+},
+{
+"in": "query",
+"name": "filter[state]"
+},
+{
+"in": "query",
+"name": "fields[reviewSubmissions]"
+},
+{
+"in": "query",
+"name": "fields[apps]"
+},
+{
+"in": "query",
+"name": "fields[reviewSubmissionItems]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersions]"
+},
+{
+"in": "query",
+"name": "fields[actors]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+},
+{
+"in": "query",
+"name": "limit[items]"
+}
+]
+}
+},
 "/v1/apps/{id}/subscriptionGroups": {
 "get": {
 "parameters": [
@@ -4611,6 +5285,130 @@
 }
 }
 }
+}
+},
+"/v1/reviewSubmissionItems": {
+"post": {
+"parameters": [],
+"requestBody": {
+"content": {
+"application/json": {
+"schema": {
+"$ref": "#/components/schemas/ReviewSubmissionItemCreateRequest"
+}
+}
+}
+}
+}
+},
+"/v1/reviewSubmissions": {
+"post": {
+"parameters": [],
+"requestBody": {
+"content": {
+"application/json": {
+"schema": {
+"$ref": "#/components/schemas/ReviewSubmissionCreateRequest"
+}
+}
+}
+}
+}
+},
+"/v1/reviewSubmissions/{id}": {
+"patch": {
+"parameters": [],
+"requestBody": {
+"content": {
+"application/json": {
+"schema": {
+"$ref": "#/components/schemas/ReviewSubmissionUpdateRequest"
+}
+}
+}
+}
+}
+},
+"/v1/reviewSubmissions/{id}/items": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[reviewSubmissionItems]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersions]"
+},
+{
+"in": "query",
+"name": "fields[appCustomProductPageVersions]"
+},
+{
+"in": "query",
+"name": "fields[appStoreVersionExperiments]"
+},
+{
+"in": "query",
+"name": "fields[appEvents]"
+},
+{
+"in": "query",
+"name": "fields[appAssetLibraryImages]"
+},
+{
+"in": "query",
+"name": "fields[appAssetLibraryVideos]"
+},
+{
+"in": "query",
+"name": "fields[backgroundAssetVersions]"
+},
+{
+"in": "query",
+"name": "fields[gameCenterAchievementVersions]"
+},
+{
+"in": "query",
+"name": "fields[gameCenterActivityVersions]"
+},
+{
+"in": "query",
+"name": "fields[gameCenterChallengeVersions]"
+},
+{
+"in": "query",
+"name": "fields[gameCenterLeaderboardSetVersions]"
+},
+{
+"in": "query",
+"name": "fields[gameCenterLeaderboardVersions]"
+},
+{
+"in": "query",
+"name": "fields[inAppPurchaseVersions]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionVersions]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionGroupVersions]"
+},
+{
+"in": "query",
+"name": "fields[retentionMessageVersions]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+}
+]
 }
 },
 "/v1/subscriptionAppStoreReviewScreenshots": {
@@ -4862,6 +5660,40 @@
 ]
 }
 },
+"/v1/subscriptionGroups/{id}/versions": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "filter[state]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionGroupVersions]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionGroups]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionGroupLocalizations]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+},
+{
+"in": "query",
+"name": "limit[localizations]"
+}
+]
+}
+},
 "/v1/subscriptionLocalizations": {
 "post": {
 "parameters": [],
@@ -5102,6 +5934,48 @@
 {
 "in": "query",
 "name": "include"
+}
+]
+}
+},
+"/v1/subscriptions/{id}/versions": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "filter[state]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionVersions]"
+},
+{
+"in": "query",
+"name": "fields[subscriptions]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionImages]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionLocalizations]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+},
+{
+"in": "query",
+"name": "limit[images]"
+},
+{
+"in": "query",
+"name": "limit[localizations]"
 }
 ]
 }

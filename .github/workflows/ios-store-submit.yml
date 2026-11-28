@@ -1,0 +1,56 @@
+name: ios-store-submit
+
+# Submits the first Rivolt Pro subscriptions together with an app version to App Review (Apple requires the first subscription
+# and its group to be reviewed with a new app version). One review submission holds four items: the app version, the subscription
+# group, and the monthly and yearly subscriptions. See ios/store/asc_submit.py.
+# By hand only, inside the `testflight` environment (the owner approves the run and only that environment holds the App Store
+# Connect key). dry_run is on by default: it prints the app version, the products and their states, every review submission of
+# the app with its items, and each write it would make, then writes nothing. With dry_run=false it makes those writes and submits.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "the app version the subscriptions go with"
+        type: string
+        default: "1.5.1"
+      dry_run:
+        description: "true prints the plan and writes nothing; false adds the items and submits for review"
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-store-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: testflight
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download Apple's App Store Connect OpenAPI spec
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/spec.zip" https://developer.apple.com/sample-code/app-store-connect/app-store-connect-openapi-specification.zip
+          unzip -q -o "$RUNNER_TEMP/spec.zip" openapi.oas.json -d "$RUNNER_TEMP/spec"
+
+      - name: Submit tests
+        run: python3 -I -m unittest discover -s ios/store -p 'test_asc_submit.py'
+
+      - name: Plan or apply the submission
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          MODE: ${{ inputs.dry_run && 'plan' || 'apply' }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 -I ios/store/asc_submit.py "$MODE" --version "$VERSION" --spec "$RUNNER_TEMP/spec/openapi.oas.json"
