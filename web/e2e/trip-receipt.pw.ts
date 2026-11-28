@@ -17,9 +17,12 @@ const RECEIPT = {
   sketch: ["_p~iF~ps|U_ulLnnqC"],
 };
 
-async function open(page: Page, key: boolean) {
+// The receipt is made of a one-day plan with its route line; the stub plan carries none, so the saved trip is given one.
+const WITH_LINE = { ...DEMO_PLAN, Routes: [{ ...DEMO_PLAN.Routes[0], Geometry: "_p~iF~ps|U_ulLnnqC", GeometryPrecision: 6 }, ...DEMO_PLAN.Routes.slice(1)] };
+
+async function open(page: Page, key: boolean, plan: unknown = WITH_LINE) {
   await stubApi(page, { tripShare: true, designPreview: key ? ["trip_receipt"] : [] });
-  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Home to Denver", inputs: INPUTS, plan: DEMO_PLAN, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Home to Denver", inputs: INPUTS, plan, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
   const bodies: { sketch: boolean; metric: boolean }[] = [];
   await page.route("**/api/trips/saved/st-a/receipt", (r) => {
     bodies.push(r.request().postDataJSON());
@@ -73,4 +76,28 @@ test("without the key Share still opens the link sheet", async ({ page }) => {
   await page.getByTestId("trip-share-open").click();
   await expect(page.getByTestId("trip-share-sheet")).toBeVisible();
   await expect(page.getByTestId("trip-receipt-sheet")).toHaveCount(0);
+});
+
+test("a trip the server cannot make a receipt of has no Share (multi-day, or no route line)", async ({ page }) => {
+  await open(page, true, { kind: "multiday", days: [WITH_LINE, WITH_LINE] });
+  await expect(page.getByTestId("trip-share-open")).toHaveCount(0);
+  await page.unroute("**/api/trips/saved");
+  await page.route("**/api/trips/saved", (r) => r.fulfill(j([{ id: "st-a", name: "Home to Denver", inputs: INPUTS, plan: DEMO_PLAN, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }])));
+  await page.reload();
+  await page.getByRole("tab", { name: "Saved" }).click();
+  await expect(page.getByText("Home to Denver")).toBeVisible();
+  await expect(page.getByTestId("trip-share-open")).toHaveCount(0);
+});
+
+test("a 409 from the server leaves the reason and Close, no switches", async ({ page }) => {
+  await open(page, true);
+  await page.route("**/api/trips/saved/st-a/receipt", (r) => r.fulfill(j({ error: "unsupported", code: "unsupported" }, 409)));
+  await page.getByTestId("trip-share-open").click();
+  const sheet = page.getByTestId("trip-receipt-sheet");
+  await expect(sheet.getByTestId("trip-receipt-error")).toBeVisible();
+  await expect(sheet.getByTestId("trip-receipt-sketch")).toHaveCount(0);
+  await expect(sheet.getByTestId("trip-receipt-says")).toHaveCount(0);
+  await expect(sheet.getByRole("button", { name: "Save image" })).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close" }).click();
+  await expect(sheet).toHaveCount(0);
 });

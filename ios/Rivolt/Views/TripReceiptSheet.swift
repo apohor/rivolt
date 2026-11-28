@@ -17,6 +17,8 @@ struct TripReceiptSheet: View {
     @State private var includeSketch = false
     @State private var includeCost = false
     @State private var phase = Phase.loading
+    /// The server cannot make a receipt of this trip: the switches and the privacy text would lead nowhere, so they are not shown.
+    @State private var refused = false
     @State private var png: Data?
     /// The receipt as the server cut it, kept per sketch setting so a toggle back and forth shows the same cut.
     @State private var receipts: [Bool: TripReceipt] = [:]
@@ -45,10 +47,12 @@ struct TripReceiptSheet: View {
                         .accessibilityLabel(label)
                         .accessibilityIdentifier("trip-receipt-preview")
                     }
-                    toggle("Include route sketch", TripReceiptLogic.sketchSays, $includeSketch)
-                    if cost != nil { toggle("Include charging cost", "Adds the estimated charging cost of the trip.", $includeCost) }
-                    Text("\(TripReceiptLogic.says) Made on your device. Nothing is uploaded or posted, and no link is made.")
-                        .themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
+                    if !refused {
+                        toggle("Include route sketch", TripReceiptLogic.sketchSays, $includeSketch)
+                        if cost != nil { toggle("Include charging cost", "Adds the estimated charging cost of the trip.", $includeCost) }
+                        Text("\(TripReceiptLogic.says) Made on your device. Nothing is uploaded or posted, and no link is made.")
+                            .themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
+                    }
                     if let png, phase == .ready {
                         ShareLink(item: MoneySharePNG(data: png, name: TripReceiptLogic.fileName),
                                   preview: SharePreview("Trip receipt", image: Image(uiImage: UIImage(data: png) ?? UIImage()))) {
@@ -85,6 +89,7 @@ struct TripReceiptSheet: View {
                 receipts[includeSketch] = try await state.client.tripReceipt(savedID: trip.id, sketch: includeSketch, metric: NowFormat.usesMetric)
             } catch {
                 if Task.isCancelled { return }
+                refused = TripReceiptLogic.isFinal(error)
                 phase = .failed(TripReceiptLogic.failure(error))
                 return
             }

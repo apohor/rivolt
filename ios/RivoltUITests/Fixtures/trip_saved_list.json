@@ -33,6 +33,7 @@
      "BatteryEmptyToDestMeters": 0,
      "BatteryEmptyLat": 0,
      "BatteryEmptyLon": 0,
+     "Geometry": "placeholder-encoded-polyline",
      "RouteResponseRaw": {
       "geometry": "placeholder-encoded-polyline",
       "precision": 6

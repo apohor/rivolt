@@ -128,12 +128,27 @@ final class TripReceiptTests: XCTestCase {
     }
 
     /// Share is off in the demo: its receipt is a POST the demo refuses (the web hides it there too).
-    func testShareIsNotOfferedInTheDemo() {
+    func testShareIsNotOfferedInTheDemo() throws {
         let on: Set<String> = ["trip_receipt"]
-        XCTAssertTrue(SavedTripLogic.offersShare(designPreview: on, isDemo: false, hasPlan: true))
-        XCTAssertFalse(SavedTripLogic.offersShare(designPreview: on, isDemo: true, hasPlan: true))
-        XCTAssertFalse(SavedTripLogic.offersShare(designPreview: [], isDemo: false, hasPlan: true))
-        XCTAssertFalse(SavedTripLogic.offersShare(designPreview: on, isDemo: false, hasPlan: false))
+        let plan = try JSONDecoder().decode(JSONValue.self, from: Data(#"{"Routes":[{"Geometry":"abc"}]}"#.utf8))
+        XCTAssertTrue(SavedTripLogic.offersShare(designPreview: on, isDemo: false, plan: plan))
+        XCTAssertFalse(SavedTripLogic.offersShare(designPreview: on, isDemo: true, plan: plan))
+        XCTAssertFalse(SavedTripLogic.offersShare(designPreview: [], isDemo: false, plan: plan))
+        XCTAssertFalse(SavedTripLogic.offersShare(designPreview: on, isDemo: false, plan: nil))
+    }
+
+    /// Share is offered only where the server can make a receipt: a one-day plan with its route line. A multi-day trip, a plan with no line
+    /// and a line at another precision get a 409 there, which left the sheet a dead end (build 111).
+    func testShareNeedsAOneDayPlanWithItsLine() throws {
+        func plan(_ json: String) throws -> JSONValue { try JSONDecoder().decode(JSONValue.self, from: Data(json.utf8)) }
+        XCTAssertTrue(SavedTripLogic.receiptPossible(plan: try plan(#"{"Routes":[{"Geometry":"abc"}]}"#)))
+        XCTAssertTrue(SavedTripLogic.receiptPossible(plan: try plan(#"{"Routes":[{"Geometry":"abc","GeometryPrecision":6}]}"#)))
+        XCTAssertFalse(SavedTripLogic.receiptPossible(plan: try plan(#"{"Routes":[{"Geometry":"abc","GeometryPrecision":5}]}"#)))
+        XCTAssertFalse(SavedTripLogic.receiptPossible(plan: try plan(#"{"Routes":[{"Geometry":""}]}"#)))
+        XCTAssertFalse(SavedTripLogic.receiptPossible(plan: try plan(#"{"Routes":[{"TotalDriveDistanceMeters":5}]}"#)))
+        XCTAssertFalse(SavedTripLogic.receiptPossible(plan: try plan(#"{"Routes":[]}"#)))
+        XCTAssertFalse(SavedTripLogic.receiptPossible(plan: try plan(#"{"kind":"multiday","days":[{"Routes":[{"Geometry":"abc"}]}]}"#)))
+        XCTAssertFalse(SavedTripLogic.receiptPossible(plan: nil))
     }
 
     /// Writes the receipt PNGs when RECEIPT_DUMP names a directory and RECEIPT_JSON the server's receipt (not part of the suite otherwise).

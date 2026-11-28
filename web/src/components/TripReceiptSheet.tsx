@@ -68,6 +68,9 @@ export function TripReceiptSheet({ trip, vehicleModel, onClose }: { trip: SavedT
 
   const error = q.error instanceof ApiError && q.error.status === 409 ? "A receipt isn't available for this trip yet (multi-day trips and trips with no route line)." : q.error instanceof ApiError && q.error.status === 422 ? "This trip is too short for a receipt." : q.isError ? "Couldn't make the receipt. Try again." : null;
 
+  // The server refused for good (409, 422): the switches and the privacy text would lead nowhere, so only the reason and Close are shown.
+  const refused = q.error instanceof ApiError && (q.error.status === 409 || q.error.status === 422);
+
   async function blob(): Promise<Blob> {
     if (!model) throw new Error("The receipt isn't ready yet.");
     const b = await receiptBlob(model);
@@ -112,23 +115,28 @@ export function TripReceiptSheet({ trip, vehicleModel, onClose }: { trip: SavedT
         ) : (
           <canvas ref={canvas} role="img" aria-label={model ? `Preview of the trip receipt. ${receiptText(model).replace(/\n/g, ". ")}` : "Preview of the trip receipt"} data-testid="trip-receipt-canvas" className="w-full rounded-lg border border-neutral-800" style={{ aspectRatio: "1080 / 1500" }} />
         )}
-        <label className="flex min-h-11 items-start gap-3 text-sm text-neutral-200">
-          <input type="checkbox" className="mt-1 size-5 accent-emerald-500" checked={sketch} onChange={(e) => setSketch(e.target.checked)} data-testid="trip-receipt-sketch" />
-          <span>
-            Include route sketch
-            <span className="block text-xs text-neutral-400">{RECEIPT_SKETCH_SAYS}</span>
-          </span>
-        </label>
-        {hasCost && (
+        {!refused && (
+          <>
           <label className="flex min-h-11 items-start gap-3 text-sm text-neutral-200">
-            <input type="checkbox" className="mt-1 size-5 accent-emerald-500" checked={cost} onChange={(e) => setCost(e.target.checked)} data-testid="trip-receipt-cost" />
+            <input type="checkbox" className="mt-1 size-5 accent-emerald-500" checked={sketch} onChange={(e) => setSketch(e.target.checked)} data-testid="trip-receipt-sketch" />
             <span>
-              Include charging cost
-              <span className="block text-xs text-neutral-400">Adds the estimated charging cost of the trip.</span>
+              Include route sketch
+              <span className="block text-xs text-neutral-400">{RECEIPT_SKETCH_SAYS}</span>
             </span>
           </label>
+          {hasCost && (
+            <label className="flex min-h-11 items-start gap-3 text-sm text-neutral-200">
+              <input type="checkbox" className="mt-1 size-5 accent-emerald-500" checked={cost} onChange={(e) => setCost(e.target.checked)} data-testid="trip-receipt-cost" />
+              <span>
+                Include charging cost
+                <span className="block text-xs text-neutral-400">Adds the estimated charging cost of the trip.</span>
+              </span>
+            </label>
+          )}
+          <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{RECEIPT_SAYS} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
+          </>
         )}
-        <p className="text-xs text-neutral-400" data-testid="trip-receipt-says">{RECEIPT_SAYS} Made on your device. Nothing is uploaded or posted, and no link is made.</p>
+        {!refused && (
         <div className="flex flex-wrap gap-2">
           {canShareFiles && (
             <button
@@ -181,6 +189,7 @@ export function TripReceiptSheet({ trip, vehicleModel, onClose }: { trip: SavedT
             </button>
           )}
         </div>
+        )}
         {msg && (
           <p role={msg.tone === "err" ? "alert" : "status"} className={`text-xs ${msg.tone === "err" ? "text-rose-300" : "text-emerald-300"}`}>
             {msg.text}

@@ -22,6 +22,18 @@ export type ReceiptModel = {
 export const RECEIPT_SAYS = "The image shows the start and destination areas, your departure day and time, and the charging stops. Stops you added show only as an area. Distances and times near the start, the destination and your stops are rounded.";
 export const RECEIPT_SKETCH_SAYS = "A line only. The start, the destination and any stops you added are cut off.";
 // No place, date or name: the file name says the kind and nothing else (DA R9).
+/** Whether the server can make a receipt of this saved plan (tripshare.Build): a one-day plan whose first route carries its line (polyline6).
+ * A multi-day trip and a plan saved with no line get a 409, so Share is not offered for them. */
+export function receiptPossible(plan: unknown): boolean {
+  if (!plan || typeof plan !== "object") return false;
+  const p = plan as { kind?: unknown; Routes?: unknown };
+  if (p.kind === "multiday" || !Array.isArray(p.Routes) || p.Routes.length === 0) return false;
+  const first = p.Routes[0] as { Geometry?: unknown; GeometryPrecision?: unknown } | null;
+  if (!first || typeof first.Geometry !== "string" || first.Geometry === "") return false;
+  const prec = first.GeometryPrecision;
+  return prec === undefined || prec === null || prec === 0 || prec === 6;
+}
+
 export const RECEIPT_FILE = "rivolt-trip-plan.png";
 export const RECEIPT_FOOTER = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Unofficial, not affiliated with Rivian."];
 

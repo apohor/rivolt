@@ -34,6 +34,7 @@ import { withNight } from "../plan/stays";
 import { ProLimitNotice } from "../components/ProLimitNotice";
 import { TripShareSheet } from "../components/TripShareSheet";
 import { TripReceiptSheet } from "../components/TripReceiptSheet";
+import { receiptPossible } from "../lib/tripReceipt";
 import { useDesignPreview, useTripShare } from "../lib/config";
 import { CalendarIcon, ClockIcon, HomeIcon } from "../plan/lineIcons";
 import { proLimitOf, type ProLimit } from "../lib/proLimit";
@@ -1029,7 +1030,7 @@ function SavedTripsCard({
                     Pro to edit
                   </span>
                 )}
-                {!readOnly && (receipt || tripShare) && t.plan && (
+                {!readOnly && (receipt ? receiptPossible(t.plan) : tripShare) && t.plan && (
                   <button
                     type="button"
                     onClick={() => setSharing(t)}

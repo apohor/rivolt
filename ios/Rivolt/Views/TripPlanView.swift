@@ -533,7 +533,7 @@ struct SavedTripsList: View {
                                 .frame(minHeight: 44)
                             }
                             .buttonStyle(.plain)
-                            if SavedTripLogic.offersShare(designPreview: state.designPreview, isDemo: state.isDemo, hasPlan: trip.plan != nil) {
+                            if SavedTripLogic.offersShare(designPreview: state.designPreview, isDemo: state.isDemo, plan: trip.plan) {
                                 Button("Share") { sharing = trip }
                                     .buttonStyle(.plain).themeText(.value, color: Theme.accent)
                                     .padding(.leading, 12)

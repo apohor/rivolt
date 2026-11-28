@@ -142,6 +142,12 @@ enum TripReceiptLogic {
     }
 
     /// What to tell the person when the receipt could not be made. Never the server's own text.
+    /// The server refused for good (a trip it cannot make a receipt of, or one too short): nothing the sheet offers can change that.
+    static func isFinal(_ error: Error) -> Bool {
+        if case APIError.server(let status, _, _) = error { return status == 409 || status == 422 }
+        return false
+    }
+
     static func failure(_ error: Error) -> String {
         if case APIError.server(let status, _, _) = error {
             if status == 409 { return "A receipt isn't available for this trip yet (multi-day trips and trips with no route line)." }

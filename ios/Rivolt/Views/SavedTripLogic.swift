@@ -4,9 +4,24 @@ import Foundation
 /// side opens the other's: `inputs` has the origin and destination as `{lat, lon, label}`, the stops (a night is a stop flagged in
 /// `overnight_flags`), and the settings; `plan` is the planner's answer as it came, or `{"kind":"multiday","days":[…]}`.
 enum SavedTripLogic {
-    /// Whether a saved trip offers Share (design key `trip_receipt`): needs its plan, and never in the demo (the receipt is a POST the demo refuses, and the web hides it there too).
-    static func offersShare(designPreview: Set<String>, isDemo: Bool, hasPlan: Bool) -> Bool {
-        designPreview.contains("trip_receipt") && hasPlan && !isDemo
+    /// Whether a saved trip offers Share (design key `trip_receipt`): never in the demo (the receipt is a POST the demo refuses, and the web
+    /// hides it there too), and only where the server can make a receipt, so the entry is never a dead end.
+    static func offersShare(designPreview: Set<String>, isDemo: Bool, plan: JSONValue?) -> Bool {
+        designPreview.contains("trip_receipt") && !isDemo && receiptPossible(plan: plan)
+    }
+
+    /// The server (tripshare.Build) makes a receipt of a one-day plan whose first route carries its line (polyline6). A multi-day trip
+    /// (`kind: multiday`) and a plan saved with no line (the router was off or out of time) get a 409 there, so the phone does not ask.
+    static func receiptPossible(plan: JSONValue?) -> Bool {
+        guard case .object(let p)? = plan else { return false }
+        if case .string("multiday")? = p["kind"] { return false }
+        guard case .array(let routes)? = p["Routes"], case .object(let first)? = routes.first,
+              case .string(let line)? = first["Geometry"], !line.isEmpty else { return false }
+        switch first["GeometryPrecision"] {
+        case nil, .null?: return true
+        case .number(let n)?: return n == 0 || n == 6
+        default: return false
+        }
     }
 
     /// "Seattle to Spokane": the first part of each place's name, short enough for a name field.
