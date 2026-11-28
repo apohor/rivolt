@@ -55,6 +55,10 @@ DRAFT = "READY_FOR_REVIEW"
 # App version states from which a new submission is allowed.
 EDITABLE_VERSION = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED", "METADATA_REJECTED"}
 # Subscription product states that can go into a submission (Apple's Subscription.state enum, spec 4.6.1).
+# Seen Nov 28: a first subscription stayed MISSING_METADATA through the API (and the UI refused "Add for Review": "You must add a
+# subscription price") while only the USA had a price. The API writes only what is sent; the App Store Connect UI fills a price in
+# every territory (175). ios-store-subscriptions apply (equalized_prices in asc_subscriptions.py) prices every territory, after which
+# the products read READY_TO_SUBMIT and this guard passes. So a MISSING_METADATA block here means: run that apply first.
 READY_SUB = {"READY_TO_SUBMIT"}
 # Version-resource states that mean "still to be submitted".
 OPEN_VERSION = {"PREPARE_FOR_SUBMISSION", "READY_FOR_REVIEW"}

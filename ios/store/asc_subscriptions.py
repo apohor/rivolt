@@ -235,7 +235,8 @@ def sub_state(r, sub_id, s):
 
 
 def equalized_prices(r, sub, point, s, out):
-    """A subscription needs a price in EVERY territory, not only where it is sold: App Store Connect refuses "Add for Review" with
+    """A subscription needs a price in EVERY territory, not only where it is sold (a first subscription reads MISSING_METADATA through
+    the API until it has one; the web UI fills all 175 itself, the API writes only what it is sent): App Store Connect refuses "Add for Review" with
     "You must add a subscription price" when the USA is the only priced territory (owner, run 46186191638 state). The price points
     of the other territories equal to the USA point come from GET /v1/subscriptionPricePoints/{id}/equalizations (spec 4.6.1,
     response: subscriptionPricePoints each with its territory); a price is created for every territory that has none. Availability
