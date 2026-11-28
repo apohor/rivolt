@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TripReceipt } from "./api";
-import { buildReceiptModel, receiptText, RECEIPT_FILE } from "./tripReceipt";
+import { buildReceiptModel, receiptPossible, receiptText, RECEIPT_FILE } from "./tripReceipt";
 
 // What the server returns: areas only, a named public charger, an added stop as "Stop · <area>".
 const R: TripReceipt = {
@@ -67,5 +67,20 @@ describe("buildReceiptModel", () => {
     const m = buildReceiptModel({ ...R, rows: [{ kind: "drive", from: "A area", to: "B area", dist_m: 0, dur_s: 600, from_soc: 90, to_soc: 88, rounded: true }] }, o);
     expect(m.lines[0].title).toBe("DRIVE · < 5 mi");
     expect(buildReceiptModel({ ...R, rows: [{ kind: "drive", from: "A", to: "B", dist_m: 0, dur_s: 600, from_soc: 90, to_soc: 88, rounded: true }] }, { ...o, unit: "km" }).lines[0].title).toBe("DRIVE · < 5 km");
+  });
+});
+
+describe("receiptPossible", () => {
+  it("is true for a one-day plan with its route line", () => {
+    expect(receiptPossible({ Routes: [{ Geometry: "abc" }] })).toBe(true);
+    expect(receiptPossible({ Routes: [{ Geometry: "abc", GeometryPrecision: 6 }] })).toBe(true);
+  });
+  it("is false where the server answers 409", () => {
+    expect(receiptPossible({ kind: "multiday", days: [{ Routes: [{ Geometry: "abc" }] }] })).toBe(false);
+    expect(receiptPossible({ Routes: [{ TotalDriveDistanceMeters: 5 }] })).toBe(false);
+    expect(receiptPossible({ Routes: [{ Geometry: "" }] })).toBe(false);
+    expect(receiptPossible({ Routes: [{ Geometry: "abc", GeometryPrecision: 5 }] })).toBe(false);
+    expect(receiptPossible({ Routes: [] })).toBe(false);
+    expect(receiptPossible(null)).toBe(false);
   });
 });

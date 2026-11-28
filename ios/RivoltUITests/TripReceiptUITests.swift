@@ -40,4 +40,22 @@ final class TripReceiptUITests: XCTestCase {
         XCTAssertTrue(sketch.waitForExistence(timeout: 20), "the route sketch switch is offered again on the second open")
         XCTAssertEqual(sketch.value as? String, "0", "off again on every open")
     }
+
+    /// A trip the server cannot make a receipt of (two days, or no route line) has no Share button, so the sheet is never a dead end.
+    func testATripWithNoReceiptHasNoShare() {
+        let app = XCUIApplication()
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
+                                                          here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        app.launchArguments += ["-uitest-trip-receipt"]
+        app.launch()
+        let plan = app.buttons["Plan"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 20), "the Plan tab is there")
+        plan.tap()
+        XCTAssertTrue(app.buttons["Share Seattle to Spokane"].firstMatch.waitForExistence(timeout: 20), "a one-day trip with its line is offered Share")
+        XCTAssertTrue(app.buttons["Two days to Spokane"].firstMatch.exists, "the two-day trip is on the list")
+        XCTAssertTrue(app.buttons["Long way to Spokane"].firstMatch.exists, "the trip with no route line is on the list")
+        XCTAssertFalse(app.buttons["Share Two days to Spokane"].firstMatch.exists, "no Share for a multi-day trip")
+        XCTAssertFalse(app.buttons["Share Long way to Spokane"].firstMatch.exists, "no Share for a trip with no route line")
+    }
 }
