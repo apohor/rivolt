@@ -5458,6 +5458,20 @@
 }
 }
 },
+"/v1/subscriptionAvailabilities/{id}/availableTerritories": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[territories]"
+},
+{
+"in": "query",
+"name": "limit"
+}
+]
+}
+},
 "/v1/subscriptionGroupLocalizations": {
 "post": {
 "parameters": [],
@@ -5779,6 +5793,122 @@
 }
 },
 "/v1/subscriptions/{id}": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[subscriptions]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionLocalizations]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionAppStoreReviewScreenshots]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionGroups]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionIntroductoryOffers]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionPromotionalOffers]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionOfferCodes]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionPrices]"
+},
+{
+"in": "query",
+"name": "fields[promotedPurchases]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionAvailabilities]"
+},
+{
+"in": "query",
+"name": "fields[winBackOffers]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionImages]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionPlanAvailabilities]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionVersions]"
+},
+{
+"in": "query",
+"name": "fields[retentionOffers]"
+},
+{
+"in": "query",
+"name": "fields[retentionMessages]"
+},
+{
+"in": "query",
+"name": "include"
+},
+{
+"in": "query",
+"name": "limit[images]"
+},
+{
+"in": "query",
+"name": "limit[introductoryOffers]"
+},
+{
+"in": "query",
+"name": "limit[offerCodes]"
+},
+{
+"in": "query",
+"name": "limit[planAvailabilities]"
+},
+{
+"in": "query",
+"name": "limit[prices]"
+},
+{
+"in": "query",
+"name": "limit[promotionalOffers]"
+},
+{
+"in": "query",
+"name": "limit[retentionMessageOffers]"
+},
+{
+"in": "query",
+"name": "limit[retentionOffers]"
+},
+{
+"in": "query",
+"name": "limit[subscriptionLocalizations]"
+},
+{
+"in": "query",
+"name": "limit[versions]"
+},
+{
+"in": "query",
+"name": "limit[winBackOffers]"
+}
+]
+},
 "patch": {
 "parameters": [],
 "requestBody": {
@@ -5912,6 +6042,28 @@
 {
 "in": "query",
 "name": "limit[additionalPriceTiers]"
+}
+]
+}
+},
+"/v1/subscriptions/{id}/subscriptionAvailability": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[subscriptionAvailabilities]"
+},
+{
+"in": "query",
+"name": "fields[territories]"
+},
+{
+"in": "query",
+"name": "include"
+},
+{
+"in": "query",
+"name": "limit[availableTerritories]"
 }
 ]
 }

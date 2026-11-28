@@ -56,6 +56,8 @@ USED_OPS = [
     ("GET", "/v1/subscriptions/{id}/appStoreReviewScreenshot"), ("POST", "/v1/subscriptionAppStoreReviewScreenshots"),
     ("PATCH", "/v1/subscriptionAppStoreReviewScreenshots/{id}"), ("GET", "/v1/subscriptionAppStoreReviewScreenshots/{id}"),
     ("DELETE", "/v1/subscriptionAppStoreReviewScreenshots/{id}"),
+    ("GET", "/v1/subscriptions/{id}"), ("GET", "/v1/subscriptions/{id}/subscriptionAvailability"),
+    ("GET", "/v1/subscriptionAvailabilities/{id}/availableTerritories"),
 ]
 
 
@@ -223,6 +225,38 @@ def sub_state(r, sub_id, s):
     return st
 
 
+def diagnose(r, sub_id, s, out):
+    """Read-only: every prerequisite of a product with the value Apple holds, to find what keeps it in MISSING_METADATA."""
+    out(f"  diagnosis of {s['Product ID']} (read only, Apple's values)")
+    a = (r.get(f"/v1/subscriptions/{sub_id}")["data"].get("attributes") or {})
+    out("    product: " + ", ".join(f"{k}={a.get(k)}" for k in ("state", "subscriptionPeriod", "groupLevel", "familySharable", "multiSeatStatus", "marketSettings")) + f", reviewNote {len(a.get('reviewNote') or '')} chars")
+    for x in r.get(f"/v1/subscriptions/{sub_id}/subscriptionLocalizations")["data"]:
+        b = x["attributes"]
+        out(f"    localization {b.get('locale')}: state {b.get('state')}, name {len(b.get('name') or '')} chars, description {len(b.get('description') or '')} chars")
+    shot = (r.get(f"/v1/subscriptions/{sub_id}/appStoreReviewScreenshot", optional=True) or {}).get("data")
+    if shot:
+        b = shot.get("attributes") or {}
+        out(f"    review screenshot {shot['id']}: assetDeliveryState {b.get('assetDeliveryState')}, fileSize {b.get('fileSize')}, checksum {b.get('sourceFileChecksum')}")
+    else:
+        out("    review screenshot: none")
+    pr = r.get(f"/v1/subscriptions/{sub_id}/prices?limit=200&include=territory,subscriptionPricePoint")
+    terr = sorted({(i.get("relationships") or {}).get("territory", {}).get("data", {}).get("id") for i in pr.get("data", [])} - {None})
+    out(f"    prices: {len(pr.get('data', []))} entries, territories {terr or 'none'}")
+    for i in pr.get("included", []):
+        if i["type"] == "subscriptionPricePoints":
+            out(f"      price point {i['id'][:12]}: customerPrice {(i.get('attributes') or {}).get('customerPrice')}, proceeds {(i.get('attributes') or {}).get('proceeds')}")
+    av = r.get(f"/v1/subscriptions/{sub_id}/subscriptionAvailability", optional=True)
+    node = (av or {}).get("data")
+    if node:
+        ts = r.get(f"/v1/subscriptionAvailabilities/{node['id']}/availableTerritories?limit=200")["data"]
+        out(f"    availability (subscriptionAvailability): availableInNewTerritories {(node.get('attributes') or {}).get('availableInNewTerritories')}, territories {sorted(t['id'] for t in ts)}")
+    else:
+        out("    availability (subscriptionAvailability): NONE set")
+    for x in r.get(f"/v1/subscriptions/{sub_id}/planAvailabilities")["data"]:
+        ts = r.get(f"/v1/subscriptionPlanAvailabilities/{x['id']}/availableTerritories?limit=200")["data"]
+        out(f"    availability (planAvailabilities {(x.get('attributes') or {}).get('planType')}): territories {sorted(t['id'] for t in ts)}")
+
+
 def upload_review_shot(r, sub, data):
     sid, doc = r.write("POST", "/v1/subscriptionAppStoreReviewScreenshots",
                        {"data": {"type": "subscriptionAppStoreReviewScreenshots", "attributes": {"fileName": "review.png", "fileSize": len(data)},
@@ -256,6 +290,9 @@ def run_pass(api, dry, d, shot, out, spec):
 
     out("subscription group")
     group = L["group"]
+    if group:
+        for x in r.get(f"/v1/subscriptionGroups/{group}/subscriptionGroupLocalizations")["data"]:
+            out(f"  group localization {x['attributes'].get('locale')}: state {x['attributes'].get('state')}, name {x['attributes'].get('name')!r}")
     if not group:
         group, _ = r.write("POST", "/v1/subscriptionGroups", group_payload(app, d), "create the group")
     else:
@@ -285,6 +322,7 @@ def run_pass(api, dry, d, shot, out, spec):
             else:
                 out("  product attributes already set: skipped")
             st = sub_state(r, sub, s)
+            diagnose(r, sub, s, out)
         else:
             sub, _ = r.write("POST", "/v1/subscriptions", product_payload(group, s, note), "create the product")
             st = {"loc": None, "avail": None, "point": None, "prices": [], "shot": None}
