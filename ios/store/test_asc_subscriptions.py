@@ -68,6 +68,9 @@ class FakeApi:
         if path.startswith("/v1/subscriptionPlanAvailabilities/PA-"):
             key = path.split("/")[3][3:]
             return 200, {"data": [{"id": t} for t in next(v for k, v in self.products.items() if k.endswith("." + key))["avail"]]}
+        exact = next((k for k in self.products if path == f"/v1/subscriptions/{self._sid(k)}"), None)
+        if exact:
+            return 200, {"data": {"id": self._sid(exact), "attributes": {"state": "MISSING_METADATA", "subscriptionPeriod": self.products[exact]["period"]}}}
         pid = next((k for k in self.products if path.startswith(f"/v1/subscriptions/{self._sid(k)}/")), None)
         if pid is None:
             raise AssertionError("unexpected GET " + path)
@@ -87,6 +90,8 @@ class FakeApi:
             if not p.get("price"):
                 return 200, {"data": []}
             return 200, {"data": [], "included": [{"type": "subscriptionPricePoints", "id": "pp", "attributes": {"customerPrice": p["price"]}}]}
+        if path.endswith("/subscriptionAvailability"):
+            return 404, {}
         if path.endswith("/appStoreReviewScreenshot"):
             return (200, {"data": {"id": "RS0", "attributes": {"sourceFileChecksum": p["shot_md5"]}}}) if p.get("shot_md5") else (200, {"data": None})
         raise AssertionError("unexpected GET " + path)
@@ -203,6 +208,17 @@ class PlanTests(unittest.TestCase):
         self.assertIn("POST /v1/subscriptionPrices", lines)
         self.assertIn('"id": "p349"', lines)
         self.assertIn('"id": "p399"', lines)
+
+
+class Diagnosis(unittest.TestCase):
+    def test_the_plan_prints_apples_value_for_every_prerequisite_and_writes_nothing(self):
+        api = FakeApi(group=True, products={"dev.rivolt.app.pro.yearly": full("dev.rivolt.app.pro.yearly")})
+        text = "\n".join(do("plan", api))
+        for want in ("diagnosis of dev.rivolt.app.pro.yearly", "product: state=MISSING_METADATA", "localization en-US: state",
+                     "review screenshot: none", "prices:", "availability (subscriptionAvailability): NONE set",
+                     "availability (planAvailabilities UPFRONT): territories ['USA']", "group localization en-US"):
+            self.assertIn(want, text)
+        self.assertEqual(api.writes(), [])
 
 
 class ApplyTests(unittest.TestCase):
