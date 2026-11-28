@@ -66,8 +66,11 @@ final class FixtureURLProtocol: URLProtocol {
         case ("GET", "/api/config") where ProcessInfo.processInfo.arguments.contains("-uitest-ios-elevation"):
             return ProcessInfo.processInfo.arguments.contains("-uitest-now-v2") ? "config_now_v2_elevation" : "config_ios_elevation"
         // The planner's forecast radar (design_preview key plan_forecast_map, Pro): the server has radar, a forecast for the trip's first four hours and the key on.
-        case ("GET", "/api/config") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "config_forecast"
-        case ("GET", "/api/maps/radar/frame") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "radar_frame"
+        case ("GET", "/api/config") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast") || ProcessInfo.processInfo.arguments.contains("-uitest-forecast-long"): return "config_forecast"
+        case ("GET", "/api/maps/radar/frame") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast") || ProcessInfo.processInfo.arguments.contains("-uitest-forecast-long"): return "radar_frame"
+        // The same, with a trip that runs eight hours and a forecast of nine, so the scrubber has hours 1 to 6 to stop on.
+        case ("GET", "/api/maps/forecast-radar/hours") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast-long"): return "forecast_hours_long"
+        case ("GET", "/api/trips/saved") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast-long"): return "trip_saved_list_long"
         case ("GET", "/api/maps/forecast-radar/hours") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "forecast_hours"
         case ("GET", "/api/auth/me"): return ProcessInfo.processInfo.arguments.contains("-uitest-planner-gated") ? (Self.boughtPro ? (ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") ? "me_plan_subscriber_apple" : "me_plan_subscriber") : "me_plan_free_planner_pro") : "me"
         case ("GET", "/api/vehicles"): return "vehicles"
