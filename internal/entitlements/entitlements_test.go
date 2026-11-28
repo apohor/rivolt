@@ -47,6 +47,8 @@ func TestComputeThePlanFromTheRows(t *testing.T) {
 			{Source: SourceTrial, Status: StatusActive, PeriodEnd: at(5 * day)}, {Source: SourceFounding, Status: StatusActive, PeriodEnd: at(300 * day)}, {Source: SourceGrant, Status: StatusActive, PeriodEnd: at(50 * day)}}, true, SourceFounding, at(300 * day), nil},
 		{"an ended subscription falls back to the running trial", []Row{
 			{Source: SourceStripe, Status: StatusEnded, PeriodEnd: at(20 * day)}, {Source: SourceTrial, Status: StatusActive, PeriodEnd: at(5 * day)}}, true, SourceTrial, at(5 * day), at(5 * day)},
+		{"an active Apple row wins over a refunded (ended) Stripe row with a later end", []Row{
+			{Source: SourceStripe, Status: StatusEnded, PeriodEnd: at(30 * day)}, {Source: SourceApple, Status: StatusActive, PeriodEnd: at(day)}}, true, SourceApple, at(day), nil},
 		{"apple and stripe tie: the later end is reported", []Row{
 			{Source: SourceApple, Status: StatusActive, PeriodEnd: at(10 * day)}, {Source: SourceStripe, Status: StatusActive, PeriodEnd: at(40 * day)}}, true, SourceStripe, at(40 * day), nil},
 		{"no end beats an end among equals", []Row{
