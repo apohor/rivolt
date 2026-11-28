@@ -160,14 +160,14 @@ def screenshot_files(shots_dir):
 
 
 def click_list(privacy_md):
-    """The owner's click list for App Privacy (no public API) from privacy-label.md's seven-row table."""
+    """The owner's click list for App Privacy (no public API) from privacy-label.md's eight-row table."""
     rows = []
     for line in privacy_md.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
         if len(cells) >= 3 and line.startswith("|") and not set(line) <= set("|- ") and cells[0] != "App Store Connect category":
             rows.append((cells[0], cells[1]))
-    if len(rows) != 7:
-        raise SystemExit(f"privacy-label.md: expected 7 data types, found {len(rows)}")
+    if len(rows) != 8:
+        raise SystemExit(f"privacy-label.md: expected 8 data types, found {len(rows)}")
     out = ["App Privacy (do by hand in App Store Connect > the app > App Privacy; no public API):",
            "  1. 'Do you or your third-party partners collect data from this app?' -> Yes."]
     for i, (cat, typ) in enumerate(rows, 2):
