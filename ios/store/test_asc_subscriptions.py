@@ -182,6 +182,17 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(api.writes(), [])
         self.assertEqual([l for l in lines if l.strip().startswith(("WOULD", "POST", "PATCH"))], [])
 
+    def test_the_stored_notification_urls_are_printed_read_only(self):
+        n = sub.parse(MD)["Notifications"]
+        api = FakeApi(group=True, app_attrs=sub.app_urls_attrs(n))
+        text = "\n".join(do("plan", api))
+        self.assertIn(f"stored sandbox URL: {n['Sandbox URL']}", text)
+        self.assertIn(f"stored production URL: {n['Production URL']}", text)
+        self.assertIn(f"stored sandbox version: {n['Version']}", text)
+        empty = "\n".join(do("plan", FakeApi(group=True)))
+        self.assertIn("stored sandbox URL: (not set)", empty)
+        self.assertEqual(FakeApi(group=True).writes(), [])
+
     def test_an_existing_product_gets_its_price_from_the_exact_point(self):
         api = FakeApi(group=True, products={"dev.rivolt.app.pro.monthly": full("dev.rivolt.app.pro.monthly", price=None),
                                             "dev.rivolt.app.pro.yearly": full("dev.rivolt.app.pro.yearly", price=None)})

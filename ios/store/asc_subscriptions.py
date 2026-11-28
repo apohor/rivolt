@@ -245,6 +245,10 @@ def run_pass(api, dry, d, shot, out, spec):
 
     out("app: App Store Server Notification URLs")
     want = app_urls_attrs(d["Notifications"])
+    # What App Store Connect holds now, read only (the URLs are public addresses): this is the answer to "will Apple send to us".
+    for k, label in (("subscriptionStatusUrl", "production URL"), ("subscriptionStatusUrlVersion", "production version"),
+                     ("subscriptionStatusUrlForSandbox", "sandbox URL"), ("subscriptionStatusUrlVersionForSandbox", "sandbox version")):
+        out(f"  stored {label}: {L['app_attrs'].get(k) or '(not set)'}")
     if all(L["app_attrs"].get(k) == v for k, v in want.items()):
         out("  already set: skipped")
     else:
