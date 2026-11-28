@@ -54,4 +54,33 @@ final class PlannerGatedUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Plan the trip"].firstMatch.waitForExistence(timeout: 20), "the form is back without leaving Plan")
         XCTAssertFalse(card.exists)
     }
+
+    /// Buying Pro on the Rivolt Pro sheet turns the sheet into the status view at once: Billed through Apple, manage, Restore; no plan picker, no Subscribe.
+    func testSheetShowsStatusNotSubscribeAfterAnApplePurchase() throws {
+        let app = XCUIApplication()
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        let ios = here.deletingLastPathComponent()
+        let bought = NSTemporaryDirectory() + "rivolt-uitest-bought-pro-\(UUID().uuidString)"
+        defer { try? FileManager.default.removeItem(atPath: bought) }
+        app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path, ios.appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        app.launchEnvironment["RIVOLT_UITEST_BOUGHT_PRO_FILE"] = bought
+        app.launchArguments += ["-uitest-planner-gated", "-uitest-fake-purchase"]
+        app.launch()
+        app.buttons["Plan"].firstMatch.tap()
+        app.buttons["settings-button"].firstMatch.tap()
+        let row = app.buttons["Rivolt Pro"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 20), "the Rivolt Pro row is in Settings")
+        row.tap()
+        let subscribe = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Subscribe")).firstMatch
+        let monthly = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Monthly")).firstMatch
+        XCTAssertTrue(monthly.waitForExistence(timeout: 20), "before buying, the plan picker is there")
+        monthly.tap()
+        XCTAssertTrue(subscribe.waitForExistence(timeout: 10))
+        subscribe.tap()
+        XCTAssertTrue(app.staticTexts["Billed through Apple."].waitForExistence(timeout: 20), "after the purchase the sheet shows the status")
+        XCTAssertFalse(subscribe.exists, "no Subscribe button for an active Pro")
+        XCTAssertFalse(monthly.exists, "no plan picker for an active Pro")
+        XCTAssertTrue(app.buttons["Restore purchases"].exists, "Restore stays")
+        let a = XCTAttachment(screenshot: app.screenshot()); a.name = "pro-sheet-after-purchase"; a.lifetime = .keepAlways; add(a)
+    }
 }
