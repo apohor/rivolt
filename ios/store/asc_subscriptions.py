@@ -60,7 +60,7 @@ USED_OPS = [
     ("GET", "/v1/subscriptionAvailabilities/{id}/availableTerritories"),
     ("GET", "/v1/subscriptions/{id}/images"), ("GET", "/v1/subscriptions/{id}/introductoryOffers"),
     ("GET", "/v1/subscriptions/{id}/promotedPurchase"), ("GET", "/v1/subscriptions/{id}/versions"),
-    ("GET", "/v1/subscriptionVersions/{id}/images"),
+    ("GET", "/v1/subscriptionVersions/{id}/images"), ("GET", "/v1/subscriptionPricePoints/{id}/equalizations"),
 ]
 
 
@@ -234,6 +234,44 @@ def sub_state(r, sub_id, s):
     return st
 
 
+def equalized_prices(r, sub, point, s, out):
+    """A subscription needs a price in EVERY territory, not only where it is sold: App Store Connect refuses "Add for Review" with
+    "You must add a subscription price" when the USA is the only priced territory (owner, run 46186191638 state). The price points
+    of the other territories equal to the USA point come from GET /v1/subscriptionPricePoints/{id}/equalizations (spec 4.6.1,
+    response: subscriptionPricePoints each with its territory); a price is created for every territory that has none. Availability
+    stays United States only. Plan prints the count; apply writes them without echoing one line each."""
+    if point is None:
+        out("  WOULD add the equalized price in every other territory once the USA price exists (count known then)")
+        return
+    eq = r.get(f"/v1/subscriptionPricePoints/{point}/equalizations?limit=200&include=territory")
+    if (eq.get("links") or {}).get("next"):
+        raise SystemExit("the equalization list has more than one page: stopping")
+    want = {}
+    for p in eq.get("data", []):
+        t = ((p.get("relationships") or {}).get("territory") or {}).get("data") or {}
+        if t.get("id"):
+            want[t["id"]] = p["id"]
+    pr = r.get(f"/v1/subscriptions/{sub}/prices?limit=200&include=territory")
+    if (pr.get("links") or {}).get("next"):
+        raise SystemExit("the price list has more than one page: stopping")
+    have = {((i.get("relationships") or {}).get("territory") or {}).get("data", {}).get("id") for i in pr.get("data", [])}
+    missing = sorted(t for t in want if t not in have and t != TERRITORY)
+    out(f"  prices: {len(have - {None})} territory(ies) priced, {len(want)} equalized price points; {len(missing)} territories to add")
+    if not missing:
+        return
+    out(f"  {'WOULD POST' if r.dry else 'POST'} /v1/subscriptionPrices for {len(missing)} territories ({missing[0]} .. {missing[-1]}), startDate none, preserveCurrentPrice false")
+    for t in missing:
+        body = {"data": {"type": "subscriptionPrices", "attributes": {"preserveCurrentPrice": False},
+                         "relationships": {"subscription": rel("subscriptions", sub), "territory": rel("territories", t),
+                                           "subscriptionPricePoint": rel("subscriptionPricePoints", want[t])}}}
+        r._spec_check("POST", "/v1/subscriptionPrices", body)
+        if not r.dry:
+            status, doc = r.api.request("POST", "/v1/subscriptionPrices", body)
+            if status >= 300:
+                raise SystemExit(f"POST /v1/subscriptionPrices for {t} -> {status} {al.errors_of(doc)}")
+        r.writes.append(("POST", "/v1/subscriptionPrices", body))
+
+
 def diagnose(r, sub_id, s, out):
     """Read-only: every prerequisite of a product with the value Apple holds, to find what keeps it in MISSING_METADATA."""
     out(f"  diagnosis of {s['Product ID']} (read only, Apple's values)")
@@ -379,6 +417,7 @@ def run_pass(api, dry, d, shot, out, spec):
                 out(f"  WOULD price it ${s['Price']} a {s['Period'].split('_')[1].lower()} in {TERRITORY}: the price point can be looked up only once the product exists (the apply stops there if there is no exact ${s['Price']} point)")
             else:
                 r.write("POST", "/v1/subscriptionPrices", price_payload(sub, point), f"${s['Price']}")
+        equalized_prices(r, sub, st["point"] if st["prices"] else point, s, out)
         # review screenshot
         if L["shot"] is None:
             out("  review screenshot: not given, still to do")
