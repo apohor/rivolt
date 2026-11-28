@@ -58,6 +58,9 @@ USED_OPS = [
     ("DELETE", "/v1/subscriptionAppStoreReviewScreenshots/{id}"),
     ("GET", "/v1/subscriptions/{id}"), ("GET", "/v1/subscriptions/{id}/subscriptionAvailability"),
     ("GET", "/v1/subscriptionAvailabilities/{id}/availableTerritories"),
+    ("GET", "/v1/subscriptions/{id}/images"), ("GET", "/v1/subscriptions/{id}/introductoryOffers"),
+    ("GET", "/v1/subscriptions/{id}/promotedPurchase"), ("GET", "/v1/subscriptions/{id}/versions"),
+    ("GET", "/v1/subscriptionVersions/{id}/images"),
 ]
 
 
@@ -263,6 +266,19 @@ def diagnose(r, sub_id, s, out):
         out(f"    availability (planAvailabilities {(x.get('attributes') or {}).get('planType')}): territories {sorted(t['id'] for t in ts)}")
 
 
+def diagnose_more(r, sub_id, out):
+    """Read-only: the other things Apple's property table lists for a subscription (image, introductory price, promoted purchase) and its versions."""
+    imgs = r.get(f"/v1/subscriptions/{sub_id}/images")["data"]
+    out(f"    images (v1): {len(imgs)}" + "".join(f"; {i['id'][:8]} state {(i.get('attributes') or {}).get('state')} file {(i.get('attributes') or {}).get('fileName')}" for i in imgs))
+    offers = r.get(f"/v1/subscriptions/{sub_id}/introductoryOffers")["data"]
+    out(f"    introductory offers: {len(offers)}")
+    pp = (r.get(f"/v1/subscriptions/{sub_id}/promotedPurchase", optional=True) or {}).get("data")
+    out(f"    promoted purchase: {pp['id'] if pp else 'none'}")
+    for v in r.get(f"/v1/subscriptions/{sub_id}/versions")["data"]:
+        vimgs = r.get(f"/v1/subscriptionVersions/{v['id']}/images")["data"]
+        out(f"    version {v['id']}: v{(v.get('attributes') or {}).get('version')} {(v.get('attributes') or {}).get('state')}, images {len(vimgs)}")
+
+
 def upload_review_shot(r, sub, data):
     sid, doc = r.write("POST", "/v1/subscriptionAppStoreReviewScreenshots",
                        {"data": {"type": "subscriptionAppStoreReviewScreenshots", "attributes": {"fileName": "review.png", "fileSize": len(data)},
@@ -298,7 +314,7 @@ def run_pass(api, dry, d, shot, out, spec):
     group = L["group"]
     if group:
         for x in r.get(f"/v1/subscriptionGroups/{group}/subscriptionGroupLocalizations")["data"]:
-            out(f"  group localization {x['attributes'].get('locale')}: state {x['attributes'].get('state')}, name {x['attributes'].get('name')!r}")
+            out(f"  group localization {x['attributes'].get('locale')}: state {x['attributes'].get('state')}, name {x['attributes'].get('name')!r}, customAppName {x['attributes'].get('customAppName')!r}")
     if not group:
         group, _ = r.write("POST", "/v1/subscriptionGroups", group_payload(app, d), "create the group")
     else:
@@ -329,6 +345,7 @@ def run_pass(api, dry, d, shot, out, spec):
                 out("  product attributes already set: skipped")
             st = sub_state(r, sub, s)
             diagnose(r, sub, s, out)
+            diagnose_more(r, sub, out)
         else:
             sub, _ = r.write("POST", "/v1/subscriptions", product_payload(group, s, note), "create the product")
             st = {"loc": None, "avail": None, "point": None, "prices": [], "shot": None}

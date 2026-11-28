@@ -5778,6 +5778,20 @@
 }
 }
 },
+"/v1/subscriptionVersions/{id}/images": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[subscriptionImages]"
+},
+{
+"in": "query",
+"name": "limit"
+}
+]
+}
+},
 "/v1/subscriptions": {
 "post": {
 "parameters": [],
@@ -5940,6 +5954,62 @@
 ]
 }
 },
+"/v1/subscriptions/{id}/images": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[subscriptionImages]"
+},
+{
+"in": "query",
+"name": "fields[subscriptions]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+}
+]
+}
+},
+"/v1/subscriptions/{id}/introductoryOffers": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "filter[territory]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionIntroductoryOffers]"
+},
+{
+"in": "query",
+"name": "fields[subscriptions]"
+},
+{
+"in": "query",
+"name": "fields[territories]"
+},
+{
+"in": "query",
+"name": "fields[subscriptionPricePoints]"
+},
+{
+"in": "query",
+"name": "limit"
+},
+{
+"in": "query",
+"name": "include"
+}
+]
+}
+},
 "/v1/subscriptions/{id}/planAvailabilities": {
 "get": {
 "parameters": [
@@ -6042,6 +6112,28 @@
 {
 "in": "query",
 "name": "limit[additionalPriceTiers]"
+}
+]
+}
+},
+"/v1/subscriptions/{id}/promotedPurchase": {
+"get": {
+"parameters": [
+{
+"in": "query",
+"name": "fields[promotedPurchases]"
+},
+{
+"in": "query",
+"name": "fields[inAppPurchases]"
+},
+{
+"in": "query",
+"name": "fields[subscriptions]"
+},
+{
+"in": "query",
+"name": "include"
 }
 ]
 }

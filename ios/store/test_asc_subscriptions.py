@@ -65,6 +65,8 @@ class FakeApi:
             return 200, {"data": [{"id": "GL1", "attributes": {"locale": "en-US", "name": "Rivolt Pro"}}] if self.group_loc else []}
         if path.startswith("/v1/subscriptionGroups/G1/subscriptions"):
             return 200, {"data": [{"id": self._sid(pid), "attributes": {"productId": pid, "subscriptionPeriod": p["period"], "name": p.get("name", ""), "groupLevel": p.get("level"), "familySharable": False, "reviewNote": p.get("note"), "marketSettings": p.get("market", ["APP_STORE"]), "multiSeatStatus": p.get("seat", "DISABLED")}} for pid, p in self.products.items()]}
+        if path == "/v1/subscriptionVersions/SV1/images":
+            return 200, {"data": []}
         if path.startswith("/v1/subscriptionPlanAvailabilities/PA-"):
             key = path.split("/")[3][3:]
             return 200, {"data": [{"id": t} for t in next(v for k, v in self.products.items() if k.endswith("." + key))["avail"]]}
@@ -90,8 +92,12 @@ class FakeApi:
             if not p.get("price"):
                 return 200, {"data": []}
             return 200, {"data": [], "included": [{"type": "subscriptionPricePoints", "id": "pp", "attributes": {"customerPrice": p["price"]}}]}
-        if path.endswith("/subscriptionAvailability"):
+        if path.endswith("/subscriptionAvailability") or path.endswith("/promotedPurchase"):
             return 404, {}
+        if path.endswith("/images") or path.endswith("/introductoryOffers"):
+            return 200, {"data": []}
+        if path.endswith("/versions"):
+            return 200, {"data": [{"id": "SV1", "attributes": {"version": 1, "state": "PREPARE_FOR_SUBMISSION"}}]}
         if path.endswith("/appStoreReviewScreenshot"):
             return (200, {"data": {"id": "RS0", "attributes": {"sourceFileChecksum": p["shot_md5"]}}}) if p.get("shot_md5") else (200, {"data": None})
         raise AssertionError("unexpected GET " + path)
@@ -216,7 +222,8 @@ class Diagnosis(unittest.TestCase):
         text = "\n".join(do("plan", api))
         for want in ("diagnosis of dev.rivolt.app.pro.yearly", "product: state=MISSING_METADATA", "localization en-US: state",
                      "review screenshot: none", "prices:", "availability (subscriptionAvailability): NONE set",
-                     "availability (planAvailabilities UPFRONT): territories ['USA']", "group localization en-US"):
+                     "availability (planAvailabilities UPFRONT): territories ['USA']", "group localization en-US", "customAppName None",
+                     "images (v1): 0", "introductory offers: 0", "promoted purchase: none", "version SV1: v1 PREPARE_FOR_SUBMISSION, images 0"):
             self.assertIn(want, text)
         self.assertEqual(api.writes(), [])
 
