@@ -345,6 +345,9 @@ struct ProPaywallView: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var typeSize
     let plan: PlanState
+    /// The plan read again from the server (when the sheet opens, after a purchase or a restore); the `plan` given is the screen's earlier read.
+    @State private var fresh: PlanState?
+    private var current: PlanState { fresh ?? plan }
     /// The free window the server reports, for the words that name it.
     var window: FreeWindow = .unknown
     /// A Stripe subscription still grants Pro on this account (`paid_via_stripe`); read again from the server when the sheet opens.
@@ -365,14 +368,14 @@ struct ProPaywallView: View {
 
     /// The plan's own source: only an Apple plan has an Apple page to manage it on.
     private var planSource: String? {
-        switch plan {
+        switch current {
         case .pro(let source, _), .cancelled(let source, _), .paymentFailed(let source, _): return source
         default: return nil
         }
     }
 
     private var subscribed: Bool {
-        switch plan {
+        switch current {
         case .pro(let source, _), .cancelled(let source, _), .paymentFailed(let source, _): return source == "apple" || source == "stripe"
         default: return false
         }
@@ -398,7 +401,7 @@ struct ProPaywallView: View {
             // Where the server has purchases set up the sheet buys through StoreKit; elsewhere it says they aren't available.
             guard !snapshotOnly else { return }
             live = await state.makePurchasing()
-            if let me = try? await state.readMe() { readStripe = me.paidViaStripe == true }
+            if let me = try? await state.readMe() { readStripe = me.paidViaStripe == true; fresh = PlanLogic.state(me) }
         }
     }
 
@@ -466,7 +469,7 @@ struct ProPaywallView: View {
     }
 
     @ViewBuilder private var status: some View {
-        if let card = ProCopy.card(plan, window: window) {
+        if let card = ProCopy.card(current, window: window) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(card.title).themeText(.value, color: Theme.textPrimary).fontWeight(.semibold)
                 Text(card.line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -498,7 +501,8 @@ struct ProPaywallView: View {
         do {
             try await buyer.purchase(yearly: yearly)
             message = ProCopy.purchased
-            _ = try? await state.readMe()  // the plan now includes Pro: the screens that gate on it (Plan) follow at once
+            // The plan now includes Pro: this sheet turns into the status view and the screens that gate on it (Plan) follow at once.
+            if let me = try? await state.readMe() { fresh = PlanLogic.state(me); readStripe = me.paidViaStripe == true }
         } catch { message = ProCopy.purchaseMessage(error) }
     }
 
@@ -509,7 +513,7 @@ struct ProPaywallView: View {
         do {
             try await buyer.restore()
             message = ProCopy.restored
-            _ = try? await state.readMe()
+            if let me = try? await state.readMe() { fresh = PlanLogic.state(me); readStripe = me.paidViaStripe == true }
         } catch { message = ProCopy.purchaseMessage(error) }
     }
 }

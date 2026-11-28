@@ -69,7 +69,7 @@ final class FixtureURLProtocol: URLProtocol {
         case ("GET", "/api/config") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "config_forecast"
         case ("GET", "/api/maps/radar/frame") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "radar_frame"
         case ("GET", "/api/maps/forecast-radar/hours") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "forecast_hours"
-        case ("GET", "/api/auth/me"): return ProcessInfo.processInfo.arguments.contains("-uitest-planner-gated") ? (Self.boughtPro ? "me_plan_subscriber" : "me_plan_free_planner_pro") : "me"
+        case ("GET", "/api/auth/me"): return ProcessInfo.processInfo.arguments.contains("-uitest-planner-gated") ? (Self.boughtPro ? (ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") ? "me_plan_subscriber_apple" : "me_plan_subscriber") : "me_plan_free_planner_pro") : "me"
         case ("GET", "/api/vehicles"): return "vehicles"
         case ("GET", "/api/trips/saved"): return "trip_saved_list"
         // The place search: a charger-list hotel (EV charging) and a plain Photon row.
@@ -417,5 +417,13 @@ final class FixtureURLProtocol: URLProtocol {
     }
 
     override func stopLoading() {}
+}
+
+/// The purchase of `-uitest-fake-purchase`: no StoreKit, the "purchase" creates the file the fixtures read as "bought Pro".
+struct UITestFakePurchasing: ProPurchasing {
+    func purchase(yearly: Bool) async throws {
+        if let path = ProcessInfo.processInfo.environment["RIVOLT_UITEST_BOUGHT_PRO_FILE"] { FileManager.default.createFile(atPath: path, contents: Data()) }
+    }
+    func restore() async throws { try await purchase(yearly: true) }
 }
 #endif

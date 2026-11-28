@@ -199,6 +199,10 @@ final class AppState {
     /// What the paywall buys with: StoreKit when this server has purchases set up and the account id is known, otherwise nothing (the paywall
     /// says purchases aren't available). Never in the demo.
     func makePurchasing() async -> ProPurchasing {
+        #if DEBUG
+        // UI tests (`-uitest-fake-purchase`): a purchase that succeeds at once and marks the account as having bought Pro (see UITestFixtures.boughtPro).
+        if ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") { return UITestFakePurchasing() }
+        #endif
         guard !isDemo, case .loggedIn = phase,
               let config = try? await client.appConfig(), let products = config.iap?.products,
               let me = try? await readMe(), StoreLogic.mayOffer(billingEnabled: me.billingEnabled, iapAvailable: config.purchasesAvailable, paidViaStripe: me.paidViaStripe),
