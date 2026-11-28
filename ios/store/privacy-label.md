@@ -1,12 +1,12 @@
-# App Privacy answers for App Store Connect (iPhone 1.4.3)
+# App Privacy answers for App Store Connect (iPhone 1.5.1)
 
-What the owner enters under App Store Connect > the app > App Privacy. Nothing here is submitted by CI. Sources: `web/src/content/privacy.md` (Last updated November 18, 2026), `ios/Rivolt/PrivacyInfo.xcprivacy` (the app's manifest), the widget and notification-service manifests (collect nothing), and the pinned MapLibre package's own manifest (collects nothing). Not seen: App Store Connect's current form; its screens may be worded a little differently.
+What the owner enters under App Store Connect > the app > App Privacy. Nothing here is submitted by CI. Sources: `web/src/content/privacy.md` (Last updated November 27, 2026, "If you buy Rivolt Pro"), `ios/Rivolt/PrivacyInfo.xcprivacy` (the app's manifest), the widget and notification-service manifests (collect nothing), and the pinned MapLibre package's own manifest (collects nothing). Not seen: App Store Connect's current form; its screens may be worded a little differently.
 
 ## Step 1: "Do you or your third-party partners collect data from this app?"
 
 **Yes.**
 
-## Step 2: data types (tick these seven, nothing else)
+## Step 2: data types (tick these eight, nothing else)
 
 For every row: **Linked to the user: Yes. Used for tracking: No. Purpose: App Functionality only** (do not tick Analytics, Product Personalization, Developer's Advertising, Third-Party Advertising or Other Purposes).
 
@@ -19,8 +19,9 @@ For every row: **Linked to the user: Yes. Used for tracking: No. Purpose: App Fu
 | Location | Precise Location | where the truck drove, charged and is parked (from the truck, not the phone) |
 | Financial Info | Other Financial Info | the cost of each charge |
 | Other Data | Other Data Types | vehicle id, battery, tire and other truck readings |
+| Purchases | Purchase History | Apple's record of a Pro purchase (transaction id, product, dates, renewal state), kept with the account to apply Pro |
 
-Everything else is **not collected**: no Health, Browsing History, Search History, Contacts, Photos or Videos, Audio, Usage Data (no analytics), Diagnostics (no crash or performance data leaves the app), Purchases (the app sells nothing), Sensitive Info, User Content, or Coarse Location from the phone.
+Everything else is **not collected**: no Health, Browsing History, Search History, Contacts, Photos or Videos, Audio, Usage Data (no analytics), Diagnostics (no crash or performance data leaves the app), Payment Info (Apple takes the payment; Rivolt never sees a card, billing address or bank details), Sensitive Info, User Content, or Coarse Location from the phone.
 
 ## Step 3: tracking
 
@@ -33,7 +34,7 @@ Everything else is **not collected**: no Health, Browsing History, Search Histor
 - Optional AI drive analysis (the owner turns it on): covered by Precise Location and Other Data, purpose App Functionality; no advertising.
 - Sign in with Google, GitHub or Apple: covered by Email Address, Name and User ID.
 - Push: Device ID, already ticked.
-- Purchases: no row while the app has no in-app purchase and no purchase button. The submission that adds one adds the row.
+- Pro purchase: Purchase History is its own row (above). The random account id given to Apple with a purchase is the User ID already ticked.
 
 ## Step 4: the privacy policy URL
 
@@ -41,5 +42,5 @@ Everything else is **not collected**: no Health, Browsing History, Search Histor
 
 ## Check before pressing Publish
 
-- The label shows seven data types, all "Linked to You", none "Used to Track You".
+- The label shows eight data types, all "Linked to You", none "Used to Track You".
 - Nothing about sign-in on the website changed the app's manifest: if `PrivacyInfo.xcprivacy` gains a data type, this sheet and the label change together.
