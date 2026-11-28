@@ -11,7 +11,7 @@ Rivolt
 Rivolt: EV drives and charging
 
 ## Subtitle
-For Rivian owners: EV tracker
+Companion for Rivian owners
 
 ## Promotional text
 Free tier and Pro tier. See your Rivian's drives, each charge's cost and its source, tire pressures and parked drain. Open source. Unofficial.
