@@ -761,7 +761,7 @@ func New(d Deps) http.Handler {
 		// otherwise the browser has no way to log in. /api/health is
 		// kept as a stable alias of /healthz for the preview-version
 		// poller, external monitoring, and any docs that reference it.
-		r.Get("/health", handleHealth(d.Version))
+		r.Get("/health", handleHealth(d.Version, d.SystemDB))
 		// Public shared trip links (RIVOLT_TRIP_SHARE, default off; not on the admin site): one POST, no session, per-IP and global limits.
 		if d.TripShare && d.DB != nil && d.Trips != nil && !d.AdminOnly {
 			ts := newTripShareAPI(d)
