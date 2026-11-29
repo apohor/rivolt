@@ -45,5 +45,5 @@ jobs:
         env:
           MIGRATION_PROBE_NEW: ${{ steps.added.outputs.ids }}
         run: |
-          docker pull postgres:16-alpine
+          docker pull postgres:18-alpine
           go test -tags=integration -count=1 -timeout=15m -run '^TestMigrationProbe$' -v ./internal/db

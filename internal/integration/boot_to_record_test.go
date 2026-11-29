@@ -31,7 +31,7 @@ import (
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
-// startPostgres spins up postgres:16-alpine in a container and
+// startPostgres spins up postgres:18-alpine in a container and
 // returns a DSN reachable from the host. The container is torn down
 // via t.Cleanup. CI without Docker should set RIVOLT_SKIP_INTEGRATION=1.
 func startPostgres(ctx context.Context, t *testing.T) string {

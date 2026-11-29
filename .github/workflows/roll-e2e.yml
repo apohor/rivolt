@@ -50,7 +50,7 @@ jobs:
           cache: true
 
       - name: Pull postgres image
-        run: docker pull postgres:16-alpine
+        run: docker pull postgres:18-alpine
 
       # The web bundle is embedded by internal/web; a stub is enough for these packages.
       - name: Stub the web bundle
