@@ -118,3 +118,36 @@ func TestRecoveryCheckIsCachedAndFollowsThePromotion(t *testing.T) {
 		t.Error("still in recovery after the ttl and a promotion")
 	}
 }
+
+func TestRecoveryCheckKeepsTheLastDefiniteAnswerThroughAnError(t *testing.T) {
+	f := &fakeRecovery{val: true}
+	db := sql.OpenDB(f)
+	defer db.Close()
+	c := newRecoveryCheck(db, 10*time.Millisecond)
+	if !c.inRecovery(context.Background()) {
+		t.Fatal("want in recovery")
+	}
+	f.err = errors.New("connection refused")
+	time.Sleep(20 * time.Millisecond)
+	if !c.inRecovery(context.Background()) {
+		t.Error("a blip flipped a known replica to healthy")
+	}
+}
+
+func TestRecoveryCheckCancelledRequestLeavesTheCacheAlone(t *testing.T) {
+	f := &fakeRecovery{val: true}
+	db := sql.OpenDB(f)
+	defer db.Close()
+	c := newRecoveryCheck(db, time.Minute)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel() // the probe disconnected before the query ran
+	if !c.inRecovery(ctx) {
+		t.Error("cancelled request: want the real answer (in recovery)")
+	}
+	if !c.inRecovery(context.Background()) {
+		t.Error("the cancelled request poisoned the cached answer")
+	}
+	if n := f.calls.Load(); n != 1 {
+		t.Errorf("%d queries, want 1", n)
+	}
+}

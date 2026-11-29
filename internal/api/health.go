@@ -181,13 +181,16 @@ func handleHealth(version string, pool *sql.DB) http.HandlerFunc {
 	}
 }
 
-// recoveryCheck asks Postgres pg_is_in_recovery() at most once per ttl; only a definite true counts, an error keeps the last answer for the ttl as false.
+// recoveryCheck asks Postgres pg_is_in_recovery() at most once per ttl. Only a definite answer is stored: a query that fails keeps the last
+// definite answer (a standby known to be in recovery stays 503 through a blip) and, with none yet, answers false (a primary is not failed
+// by a blip). The query does not inherit the request's cancellation, so a probe that disconnects cannot poison the shared answer.
 type recoveryCheck struct {
-	pool *sql.DB
-	ttl  time.Duration
-	mu   sync.Mutex
-	at   time.Time
-	val  bool
+	pool  *sql.DB
+	ttl   time.Duration
+	mu    sync.Mutex
+	at    time.Time
+	val   bool
+	known bool
 }
 
 func newRecoveryCheck(pool *sql.DB, ttl time.Duration) *recoveryCheck {
@@ -203,14 +206,14 @@ func (c *recoveryCheck) inRecovery(ctx context.Context) bool {
 	if !c.at.IsZero() && time.Since(c.at) < c.ttl {
 		return c.val
 	}
-	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 500*time.Millisecond)
 	defer cancel()
 	var rec bool
-	if err := c.pool.QueryRowContext(ctx, "select pg_is_in_recovery()").Scan(&rec); err != nil {
-		rec = false
+	if err := c.pool.QueryRowContext(ctx, "select pg_is_in_recovery()").Scan(&rec); err == nil {
+		c.val, c.known = rec, true
 	}
-	c.at, c.val = time.Now(), rec
-	return rec
+	c.at = time.Now() // an error is retried after the ttl, not on every probe
+	return c.val
 }
 
 // handleConfig advertises optional runtime knobs to the SPA. Today
