@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -47,7 +48,7 @@ func mountRootProbes(r chi.Router, d Deps) {
 // mountProbes is the whole router of a role with no public routes: the root probes and /api/health, its stable alias.
 func mountProbes(r chi.Router, d Deps) {
 	mountRootProbes(r, d)
-	r.Get("/api/health", handleHealth(d.Version))
+	r.Get("/api/health", handleHealth(d.Version, d.SystemDB))
 }
 
 // draining is set when this pod starts to shut down (the chart's preStop hook, or SIGTERM): /readyz fails from then on, so the pod is out
@@ -156,15 +157,60 @@ func RunningVersion(build string) string {
 	return effectiveVersion(build, podTag)
 }
 
-func handleHealth(version string) http.HandlerFunc {
+// handleHealth answers 200 while this site's database accepts writes. It answers 503 only when Postgres says it is in recovery
+// (pg_is_in_recovery() true, a replica): the Cloudflare load balancer must never send users to a standby whose database is read-only.
+// A query that fails or times out does NOT fail the probe (a database blip must not move traffic), and a nil pool skips the check, so
+// every caller that used /api/health as a plain liveness alias sees no change on a primary. The answer is cached for a few seconds.
+func handleHealth(version string, pool *sql.DB) http.HandlerFunc {
 	effective := RunningVersion(version)
-	return func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"ok":      true,
+	rec := newRecoveryCheck(pool, 5*time.Second)
+	return func(w http.ResponseWriter, r *http.Request) {
+		status, ok := http.StatusOK, true
+		if rec.inRecovery(r.Context()) {
+			status, ok = http.StatusServiceUnavailable, false
+		}
+		out := map[string]any{
+			"ok":      ok,
 			"version": effective,
 			"time":    time.Now().UTC().Format(time.RFC3339),
-		})
+		}
+		if !ok {
+			out["reason"] = "database in recovery (read-only replica)"
+		}
+		writeJSON(w, status, out)
 	}
+}
+
+// recoveryCheck asks Postgres pg_is_in_recovery() at most once per ttl; only a definite true counts, an error keeps the last answer for the ttl as false.
+type recoveryCheck struct {
+	pool *sql.DB
+	ttl  time.Duration
+	mu   sync.Mutex
+	at   time.Time
+	val  bool
+}
+
+func newRecoveryCheck(pool *sql.DB, ttl time.Duration) *recoveryCheck {
+	return &recoveryCheck{pool: pool, ttl: ttl}
+}
+
+func (c *recoveryCheck) inRecovery(ctx context.Context) bool {
+	if c.pool == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.at.IsZero() && time.Since(c.at) < c.ttl {
+		return c.val
+	}
+	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+	defer cancel()
+	var rec bool
+	if err := c.pool.QueryRowContext(ctx, "select pg_is_in_recovery()").Scan(&rec); err != nil {
+		rec = false
+	}
+	c.at, c.val = time.Now(), rec
+	return rec
 }
 
 // handleConfig advertises optional runtime knobs to the SPA. Today
