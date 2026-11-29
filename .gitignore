@@ -56,3 +56,4 @@ __pycache__/
 
 # Output of ops/release/qa-gate/run.mjs when run without --out (never commit it)
 .gate-out/
+/rivian4b

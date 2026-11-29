@@ -486,6 +486,9 @@ func wsCloseClass(code websocket.StatusCode) string {
 // Rivian refused or ended the session, which the tuning of the takeover pacing (G7) and the reconnect handling depend on seeing.
 func (c *LiveClient) noteWSClose(code websocket.StatusCode, err error) {
 	class := wsCloseClass(code)
+	if c.closeCode != nil {
+		c.closeCode(int(code))
+	}
 	if c.results != nil {
 		c.results.OnResult("ws_close", class)
 	}

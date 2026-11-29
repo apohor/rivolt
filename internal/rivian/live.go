@@ -52,6 +52,21 @@ func (c *LiveClient) applyBaseHeaders(h http.Header) {
 	h.Set("X-Rivolt-Version", c.rivoltVersion)
 }
 
+// WithoutRefresh makes the client refuse every a-sess/csrf re-mint after the first (ErrRefreshRefused). Only the cloud probe uses it.
+func (c *LiveClient) WithoutRefresh() *LiveClient {
+	c.refuseRefresh = true
+	return c
+}
+
+// WithCloseCodeObserver receives the raw close code of every subscription WebSocket (nil removes it).
+func (c *LiveClient) WithCloseCodeObserver(f func(code int)) *LiveClient {
+	c.closeCode = f
+	return c
+}
+
+// ErrRefreshRefused is returned instead of minting a new a-sess/csrf pair when the client was built WithoutRefresh.
+var ErrRefreshRefused = errors.New("rivian: session refresh refused by this client")
+
 // ErrMFARequired signals an OTP challenge; resubmit Login on the same
 // client with Credentials.OTP populated.
 var ErrMFARequired = errors.New("rivian: MFA code required")
@@ -88,6 +103,10 @@ type LiveClient struct {
 	breaker *Breaker
 	// results, when set, counts every call's outcome (WithResultObserver).
 	results ResultObserver
+	// refuseRefresh makes every a-sess/csrf re-mint fail with ErrRefreshRefused (WithoutRefresh); the cloud probe sets it, production never.
+	refuseRefresh bool
+	// closeCode, when set, receives the raw WebSocket close code of every subscription connection (WithCloseCodeObserver).
+	closeCode func(code int)
 
 	// rateLimit, when non-nil, gates outbound calls on a global
 	// token bucket. Set via WithRateLimit. Built around an
@@ -701,6 +720,9 @@ func doGraphQLDetached[T any](ctx context.Context, c *LiveClient, req graphQLReq
 // both already do). CreateCSRFToken runs under bypassReauth so a
 // failure here doesn't itself flip the flag we're trying to clear.
 func (c *LiveClient) forceRefreshCSRFLocked(ctx context.Context) error {
+	if c.refuseRefresh {
+		return ErrRefreshRefused
+	}
 	c.csrfToken = ""
 	c.appSessionToken = ""
 	return c.ensureCSRF(withBypassReauth(ctx))

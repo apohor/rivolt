@@ -58,7 +58,7 @@ var modules = map[string]string{
 	"internal/engage": "jobs", "internal/electrafi": "jobs", "internal/demo": "jobs", "internal/backfill": "jobs", "internal/outbox": "jobs",
 
 	// The composition roots: they wire everything.
-	"cmd/rivolt": "root", "cmd/replay": "root", "cmd/sampletruck": "root",
+	"cmd/rivolt": "root", "cmd/replay": "root", "cmd/sampletruck": "root", "cmd/rivian4b": "root",
 }
 
 // moduleOf returns the module of a package path relative to the repository root, by its longest listed prefix.
