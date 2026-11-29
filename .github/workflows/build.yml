@@ -338,6 +338,25 @@ jobs:
           done
           echo "no nulls in rendered Clusters"
 
+      # The standby site's replica cluster (distributed topology): restored from the peer's path, its own archive path, never pruned or deleted by Argo,
+      # and two clusters can never share an archive path (the render refuses).
+      - name: CNPG replica cluster render
+        run: |
+          set -o pipefail
+          f="$CHART/ci/cnpg-replica-values.yaml"
+          out=$(helm template rivolt "$CHART" -f "$f")
+          c() { echo "$out" | yq "select(.kind == \"Cluster\") | $1"; }
+          [ "$(c '.spec.bootstrap.recovery.source')" = rivolt-pg-home ] || { echo "::error::no recovery bootstrap from the peer"; exit 1; }
+          [ "$(c '.spec.bootstrap | has("initdb")')" = false ] || { echo "::error::a replica cluster must not initdb"; exit 1; }
+          [ "$(c '.spec.replica.self + "/" + .spec.replica.primary + "/" + .spec.replica.source')" = rivolt-pg-cloud/rivolt-pg-home/rivolt-pg-home ] || { echo "::error::replica stanza wrong"; exit 1; }
+          [ "$(c '.spec.plugins[0].parameters.serverName')" = rivolt-pg-cloud ] || { echo "::error::own archive path wrong"; exit 1; }
+          [ "$(c '.metadata.annotations["argocd.argoproj.io/sync-options"]')" = "Prune=false,Delete=false" ] || { echo "::error::replica Cluster is not protected from Argo prune and delete"; exit 1; }
+          [ "$(echo "$out" | yq 'select(.kind == "ScheduledBackup") | .metadata.name')" = "" ] || { echo "::error::replica case rendered a ScheduledBackup"; exit 1; }
+          if helm template rivolt "$CHART" -f "$f" --set 'cnpg.externalClusters[0].plugin.parameters.serverName=rivolt-pg-cloud' >/dev/null 2>&1; then echo "::error::two clusters sharing one archive path rendered"; exit 1; fi
+          if helm template rivolt "$CHART" -f "$f" --set cnpg.backup.objectStore.serverName=elsewhere >/dev/null 2>&1; then echo "::error::own path differing from the self entry rendered"; exit 1; fi
+          if helm template rivolt "$CHART" -f "$f" --set cnpg.replica.self=nobody >/dev/null 2>&1; then echo "::error::a self with no externalClusters entry rendered"; exit 1; fi
+          echo "replica cluster: recovery bootstrap, own path, Argo-protected, shared paths refused"
+
       # The pod template's checksum/config and checksum/secret hash only the CONTENT (data / stringData). The helm.sh/chart label moves with every chart
       # version, so hashing the whole rendered file made a version bump alone roll the pods (zero-impact deploys). A copy of the chart with another version must
       # render the same checksums; a changed config value must change them.

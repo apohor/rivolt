@@ -1,0 +1,41 @@
+# CI render: the standby site's CNPG replica cluster (distributed topology): restored from the peer's R2 path, its own archive path, no scheduled backup yet.
+secrets:
+  kek: "v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+cnpg:
+  enabled: true
+  clusterName: rivolt-pg-cloud
+  instances: 1
+  bootstrap:
+    recovery:
+      source: rivolt-pg-home
+  replica:
+    self: rivolt-pg-cloud
+    primary: rivolt-pg-home
+    source: rivolt-pg-home
+  externalClusters:
+    - name: rivolt-pg-home
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: rivolt-pg-r2, serverName: rivolt-pg-r2-pg18}
+    - name: rivolt-pg-cloud
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters: {barmanObjectName: rivolt-pg-r2, serverName: rivolt-pg-cloud}
+  backup:
+    enabled: true
+    method: plugin
+    scheduled: {enabled: false}
+    objectStore:
+      name: rivolt-pg-r2
+      serverName: rivolt-pg-cloud
+      retentionPolicy: "364d"
+      configuration:
+        destinationPath: s3://example-bucket/prod/
+        endpointURL: https://example.r2.cloudflarestorage.com
+        s3Credentials:
+          accessKeyId: {name: example-creds, key: ACCESS_KEY_ID}
+          secretAccessKey: {name: example-creds, key: ACCESS_SECRET_KEY}
+          region: {name: example-creds, key: REGION}
+          sseCustomerKey: {name: example-sse, key: key}
+        wal: {compression: gzip}
+        data: {compression: gzip}

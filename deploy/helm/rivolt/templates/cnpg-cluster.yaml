@@ -1,4 +1,21 @@
 {{- if .Values.cnpg.enabled }}
+{{- /* Archive paths of a two-site topology (plan 5.4): a path is written by exactly one cluster. The externalClusters entry named replica.self is this
+       cluster's own path and must match the plugin serverName; no other entry may share it. */}}
+{{- if .Values.cnpg.replica }}
+{{- $self := required "cnpg.replica.self is required with cnpg.replica" .Values.cnpg.replica.self }}
+{{- $_ := required "cnpg.replica.primary is required with cnpg.replica" .Values.cnpg.replica.primary }}
+{{- $_ := required "cnpg.replica.source is required with cnpg.replica" .Values.cnpg.replica.source }}
+{{- $own := required "cnpg.backup.objectStore.serverName is required with cnpg.replica (this cluster's own archive path)" .Values.cnpg.backup.objectStore.serverName }}
+{{- $seen := false }}
+{{- range .Values.cnpg.externalClusters }}
+{{- $sn := dig "plugin" "parameters" "serverName" "" . }}
+{{- if eq .name $self }}
+{{- $seen = true }}
+{{- if ne $sn $own }}{{ fail (printf "cnpg.externalClusters %q (this cluster) has serverName %q but cnpg.backup.objectStore.serverName is %q" .name $sn $own) }}{{ end }}
+{{- else if eq $sn $own }}{{ fail (printf "cnpg.externalClusters %q shares this cluster's archive path %q: two clusters must never write one path" .name $own) }}{{ end }}
+{{- end }}
+{{- if not $seen }}{{ fail (printf "cnpg.externalClusters has no entry named %q (replica.self)" $self) }}{{ end }}
+{{- end }}
 # CloudNativePG Cluster CR. The CNPG operator (installed separately
 # in the cluster — typically into the `cnpg-system` namespace)
 # reconciles this into a real Postgres StatefulSet, plus the
@@ -35,10 +52,19 @@ spec:
   # CNPG creates the database + owner role on bootstrap and writes
   # the credentials into `<cluster>-app`. The Deployment sources
   # DB_USER / DB_PASSWORD from that Secret via secretKeyRef.
+  {{- /* cnpg.bootstrap.recovery.source (the name of a cnpg.externalClusters entry) restores from that backup instead of initdb: the standby site's
+         replica cluster. database and owner name the app role, as for initdb. */}}
   bootstrap:
+    {{- if .Values.cnpg.bootstrap.recovery.source }}
+    recovery:
+      source: {{ .Values.cnpg.bootstrap.recovery.source | quote }}
+      database: {{ .Values.cnpg.database | quote }}
+      owner: {{ .Values.cnpg.owner | quote }}
+    {{- else }}
     initdb:
       database: {{ .Values.cnpg.database | quote }}
       owner: {{ .Values.cnpg.owner | quote }}
+    {{- end }}
 
   storage:
     size: {{ .Values.cnpg.storage.size | quote }}
@@ -66,6 +92,18 @@ spec:
   # enablePodAntiAffinity / podAntiAffinityType / topologyKey (one instance
   # per node), nodeAffinity, tolerations, and so on.
   affinity:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+
+  {{- with .Values.cnpg.replica }}
+  {{- /* Distributed topology (CNPG replica cluster): self, primary, source, promotionToken. `enabled` is the standalone mode and is not used. */}}
+  replica:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- with .Values.cnpg.externalClusters }}
+  {{- /* Clusters this one reads from and, in a distributed topology, the peer site. With the Barman Cloud plugin an entry is
+         {name, plugin: {name, parameters: {barmanObjectName, serverName}}}; serverName is that cluster's own archive path. */}}
+  externalClusters:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
