@@ -52,6 +52,11 @@ func NewPartitionJanitor(db *sql.DB) *PartitionJanitor {
 	}
 }
 
+// lookaheadTarget is the first of the month i months after now's month.
+func lookaheadTarget(now time.Time, i int) time.Time {
+	return time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC).AddDate(0, i, 0)
+}
+
 // EnsureLookahead creates the current partition plus
 // `lookaheadMonths` future partitions if they don't already exist.
 // Idempotent; safe to call repeatedly. Returns the first error
@@ -63,10 +68,11 @@ func (j *PartitionJanitor) EnsureLookahead(ctx context.Context) error {
 	var firstErr error
 	now := time.Now().UTC()
 	for i := 0; i <= j.lookaheadMonths; i++ {
-		// AddDate with days=0 naturally wraps into the next
-		// month at month boundaries; the SQL helper date_truncs
-		// the value so mid-month clocks land on month_start.
-		target := now.AddDate(0, i, 0)
+		// From the first of the month: AddDate on the 29th to 31st
+		// overflows into the month after the one meant (Nov 29 + 3
+		// months is Mar 1, not Feb), which skipped a partition. The
+		// SQL helper date_truncs the value to month_start anyway.
+		target := lookaheadTarget(now, i)
 		var name string
 		err := j.db.QueryRowContext(ctx,
 			`SELECT rivolt_ensure_vehicle_state_partition($1)`, target,
