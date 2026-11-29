@@ -83,3 +83,23 @@ func TestRun_RespectsContextCancel(t *testing.T) {
 		t.Fatal("Run did not return within 2s of ctx cancel")
 	}
 }
+
+// TestLookaheadTarget_LateInTheMonth: on the 29th to 31st AddDate(0, i, 0) overflowed into the month after the one meant
+// (Nov 29 + 3 months = Mar 1), so a partition was skipped and TestPartitionJanitor_OneReplicaAtATime failed on those days.
+func TestLookaheadTarget_LateInTheMonth(t *testing.T) {
+	cases := []struct {
+		now  time.Time
+		i    int
+		want string
+	}{
+		{time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC), 3, "2027-02"},
+		{time.Date(2026, 8, 31, 23, 59, 0, 0, time.UTC), 1, "2026-09"},
+		{time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC), 1, "2027-02"},
+		{time.Date(2026, 11, 29, 3, 0, 0, 0, time.UTC), 0, "2026-11"},
+	}
+	for _, c := range cases {
+		if got := lookaheadTarget(c.now, c.i).Format("2006-01"); got != c.want {
+			t.Errorf("%s + %d months = %s, want %s", c.now.Format("2006-01-02"), c.i, got, c.want)
+		}
+	}
+}
