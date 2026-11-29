@@ -1112,7 +1112,7 @@ jobs:
         run: |
           # Docker Hub's CDN drops a fetch now and then (main 8719590); retry, the pinned image text stays greppable (migration-compat reads it).
           for i in 1 2 3; do
-            docker pull postgres:16-alpine && exit 0
+            docker pull postgres:18-alpine && exit 0
             sleep $((i * 15))
           done
           exit 1

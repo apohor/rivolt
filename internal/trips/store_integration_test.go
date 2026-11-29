@@ -46,7 +46,7 @@ func jsonEq(t *testing.T, label string, got, want []byte) {
 	}
 }
 
-// pgDSN spins up postgres:16-alpine and returns a host-reachable
+// pgDSN spins up postgres:18-alpine and returns a host-reachable
 // DSN. Same pattern as internal/integration/boot_to_record_test.go;
 // container is torn down via t.Cleanup.
 func pgDSN(ctx context.Context, t *testing.T) string {
