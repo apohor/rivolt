@@ -80,7 +80,8 @@ jobs:
           cache-dependency-path: old/go.sum
       - name: Pull the images the old suite uses
         run: |
-          docker pull postgres:18-alpine
+          # The Postgres image of the tag under test, read from its own testpg (an old tag still starts its own major).
+          grep -ohE 'postgres:[0-9]+-alpine' old/internal/testpg/testpg.go | sort -u | while read -r img; do docker pull "$img"; done
           # Digests of the tag under test, read from its own workflow so a Hydra/Kratos bump in an old tag is followed.
           grep -ohE 'docker pull (oryd/(hydra|kratos):[^ ]+)' old/.github/workflows/build.yml | sort -u | sed 's/^docker pull //' | while read -r img; do docker pull "$img"; done
       - name: Stub web assets for embed
