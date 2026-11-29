@@ -547,6 +547,19 @@ cnpg:
   # needed. Image catalog is operator-managed.
   imageName: "ghcr.io/cloudnative-pg/postgresql:16.4"
 
+  # Restore from a backup instead of initdb: source names a cnpg.externalClusters entry. Used by the standby site's replica cluster.
+  bootstrap:
+    recovery:
+      source: ""
+
+  # Distributed topology (CNPG replica cluster), rendered as spec.replica: {self, primary, source, promotionToken}. Empty = a normal
+  # primary. self is this cluster's name in the topology and needs an externalClusters entry of the same name whose serverName equals
+  # backup.objectStore.serverName (the render fails otherwise, and when another entry shares that archive path).
+  replica: {}
+  # Rendered as spec.externalClusters. With the Barman Cloud plugin:
+  #   - {name: rivolt-pg-home, plugin: {name: barman-cloud.cloudnative-pg.io, parameters: {barmanObjectName: rivolt-pg-r2, serverName: rivolt-pg-r2-pg18}}}
+  externalClusters: []
+
   # Database + owner role created by CNPG on first boot. Rivolt
   # connects as this role; CNPG runs migrations as the superuser
   # behind the scenes.
