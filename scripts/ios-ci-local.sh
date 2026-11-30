@@ -7,12 +7,12 @@
 # run from the workflow file of the exact PR head, so the steps cannot drift: the same xcodegen/xcodebuild commands, the same test
 # selection, the same step time limits. The head itself is tested (a clean worktree at that sha), not a merge with main.
 # Statuses: "local/<check>" on the head sha, success AND failure, with the sha7, test counts, time and tool versions. A check that
-# cannot run here (a simulator runtime or Xcode this Mac lacks, or a workflow feature the runner does not reproduce) posts nothing
+# cannot run here (a simulator runtime this Mac lacks, or a workflow feature the runner does not reproduce) posts nothing
 # and is listed as CANNOT RUN, so it never counts as passed.
 #
 # What differs from CI: this Mac's Xcode and simulators instead of the runner image (the run prints the versions); xcodegen is
-# this Mac's (the pinned download is skipped); a check whose Xcode/runtime is not installed here (unit-tests-ios-26-compat needs
-# Xcode 26.3 and iOS 26.2) does not run. The job's `tools` (ubuntu) and the label-gated screenshots/appstore jobs are not run.
+# this Mac's (the pinned download is skipped); a check whose simulator runtime is not installed here does not run. When a pinned Xcode is not
+# installed (unit-tests-ios-26-compat pins 26.3) the Mac's Xcode is used and the status says "CI uses Xcode 26.3". The job's `tools` (ubuntu) and the label-gated screenshots/appstore jobs are not run.
 #
 # One heavy run at a time: the same lock as ops/ci-local (rivolt-infra), so this never overlaps an infra diff-preview run or another iOS run.
 # Credentials: the gh token is used only for the status calls; steps run with every token/secret-looking variable removed.

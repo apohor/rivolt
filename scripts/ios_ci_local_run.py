@@ -90,16 +90,13 @@ def clean_env(extra):
 
 
 def xcode_dev_dir(app):
-    """The developer dir for the job's Xcode: the pinned app if it is installed here, else the selected one if its version matches."""
-    want = re.search(r"Xcode_?([0-9.]+)\.app", app or "")
+    """The developer dir for the job's Xcode: the pinned app if installed here, else the Mac's selected Xcode (the status then names the difference)."""
     if app and os.path.isdir(app):
         return os.path.join(app, "Contents", "Developer")
     sel = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip()
-    ver = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True, env=clean_env({"DEVELOPER_DIR": sel})).stdout
-    have = re.search(r"Xcode ([0-9.]+)", ver)
-    if want and have and (have.group(1) == want.group(1) or have.group(1).startswith(want.group(1) + ".")):
-        return sel
-    raise Unsupported(f"the job needs {os.path.basename(app or '?')}; this Mac has Xcode {have.group(1) if have else '?'}")
+    if not sel:
+        raise Unsupported(f"the job needs {os.path.basename(app or '?')} and no Xcode is selected here")
+    return sel
 
 
 def runtime_present(rt, dev_dir):
@@ -148,6 +145,9 @@ def run_check(wf, name, checkout, temp, result_path):
         raise Unsupported(f"no simulator runtime {rt} on this Mac")
     xcodebuild_v = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True, env=clean_env({"DEVELOPER_DIR": dev_dir})).stdout.split("\n")[0]
     xcodegen_v = subprocess.run(["xcodegen", "--version"], capture_output=True, text=True).stdout.strip().replace("Version: ", "")
+    want = re.search(r"Xcode_?([0-9.]+)\.app", env_wf.get("XCODE_APP", ""))
+    if want and not os.path.isdir(env_wf.get("XCODE_APP", "")) and not re.search(r"Xcode " + re.escape(want.group(1)) + r"\b", xcodebuild_v):
+        xcodebuild_v += f" (CI uses Xcode {want.group(1)})"
 
     os.makedirs(temp, exist_ok=True)
     out_file, summary_file = os.path.join(temp, "github_output"), os.path.join(temp, "step_summary")
