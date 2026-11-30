@@ -241,7 +241,7 @@ jobs:
 
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
-  # Two jobs by test class, run in parallel: the suite is about 22 minutes of tests plus the build, which left no room under one 30-minute cap (a failed
+  # Three jobs by test class (plus plan-small), run in parallel: the suite is about 22 minutes of tests plus the build, which left no room under one 30-minute cap (a failed
   # run at 29m54s was a real test failure after 27 minutes, not a hang). The "plan" shard names the planner and the two slowest classes; "rest" is every
   # other class (-skip-testing of the same list), so a class added later lands in "rest" and no test is left out of both.
   ui-tests:
@@ -266,12 +266,27 @@ jobs:
             select: >-
               -only-testing:RivoltUITests/PlanSheetUITests
               -only-testing:RivoltUITests/PlannerLayerPinsUITests
+          # The other planner-side classes (17 tests), split off "rest" because rest (47 tests) ran 32 minutes of tests on the runner and hit the step cap.
+          - shard: planner-more
+            select: >-
+              -only-testing:RivoltUITests/PlannerWeatherLabelsUITests
+              -only-testing:RivoltUITests/ForecastRadarUITests
+              -only-testing:RivoltUITests/PlannerGatedUITests
+              -only-testing:RivoltUITests/PlaceSearchUITests
+              -only-testing:RivoltUITests/TripReceiptUITests
+              -only-testing:RivoltUITests/ShareMapToggleUITests
           - shard: rest
             select: >-
               -skip-testing:RivoltUITests/PlanSheetUITests
               -skip-testing:RivoltUITests/PlannerLayerPinsUITests
               -skip-testing:RivoltUITests/ActivityRefreshUITests
               -skip-testing:RivoltUITests/MyVehiclesUITests
+              -skip-testing:RivoltUITests/PlannerWeatherLabelsUITests
+              -skip-testing:RivoltUITests/ForecastRadarUITests
+              -skip-testing:RivoltUITests/PlannerGatedUITests
+              -skip-testing:RivoltUITests/PlaceSearchUITests
+              -skip-testing:RivoltUITests/TripReceiptUITests
+              -skip-testing:RivoltUITests/ShareMapToggleUITests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
