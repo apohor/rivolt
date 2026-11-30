@@ -82,6 +82,7 @@ func (f *recapEngageStore) Claim(_ context.Context, m engage.Msg, _, _ time.Time
 	f.claimed[m.Key] = true
 	return true, false, nil
 }
+func (f *recapEngageStore) Unclaim(context.Context, uuid.UUID, string, string) error { return nil }
 func (f *recapEngageStore) Mark(context.Context, uuid.UUID, string, string, string, time.Time) error {
 	return nil
 }

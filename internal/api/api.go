@@ -336,6 +336,8 @@ type Deps struct {
 	// token lookups, signup, account deletion, admin, signed links, pre-auth GETs. Using it is a decision with a comment at the
 	// site (DA's RLS ruling). nil means DB (tests, and every deployment without the request pool).
 	SystemDB *sql.DB
+	// LeaseHeld, when set (RIVOLT_LEASE_GUARD on), is asked by /api/health: false answers 503 "lease not held". nil: no lease check.
+	LeaseHeld func() bool
 	// RequestPoolOn is set by main when DB is a separate request pool (RIVOLT_REQUEST_DATABASE_URL). With it set, New refuses to build
 	// unless every system-side store is set too: the fallbacks (sysDB, systemSettings, systemSecrets) would otherwise run the system
 	// sites on the request pool, where, for example, account deletion's last-admin count sees only the caller.
@@ -761,7 +763,7 @@ func New(d Deps) http.Handler {
 		// otherwise the browser has no way to log in. /api/health is
 		// kept as a stable alias of /healthz for the preview-version
 		// poller, external monitoring, and any docs that reference it.
-		r.Get("/health", handleHealth(d.Version, d.SystemDB))
+		r.Get("/health", handleHealth(d.Version, d.SystemDB, d.LeaseHeld))
 		// Public shared trip links (RIVOLT_TRIP_SHARE, default off; not on the admin site): one POST, no session, per-IP and global limits.
 		if d.TripShare && d.DB != nil && d.Trips != nil && !d.AdminOnly {
 			ts := newTripShareAPI(d)

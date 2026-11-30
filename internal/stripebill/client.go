@@ -24,6 +24,9 @@ type Client struct {
 	BaseURL   string // default DefaultAPIBase
 	SecretKey string
 	HTTP      *http.Client // default: 10 s timeout
+	// Lease, when set (RIVOLT_LEASE_GUARD), is asked before every request, reads and writes; an error means this site does not hold the HA
+	// lease and nothing is sent. A webhook handler that gets it must answer non-2xx so Stripe retries.
+	Lease func(ctx context.Context) error
 
 	mu     sync.Mutex
 	prices map[string]Price
@@ -89,6 +92,11 @@ const APIVersion = "2026-10-28.endive"
 func (c *Client) do(ctx context.Context, method, path string, form url.Values, idem string, out any) error {
 	if c == nil || c.SecretKey == "" {
 		return ErrNotConfigured
+	}
+	if c.Lease != nil {
+		if err := c.Lease(ctx); err != nil {
+			return err
+		}
 	}
 	var body io.Reader
 	if form != nil {

@@ -70,6 +70,7 @@ import (
 	"github.com/apohor/rivolt/internal/idp"
 	"github.com/apohor/rivolt/internal/kratos"
 	"github.com/apohor/rivolt/internal/launch"
+	"github.com/apohor/rivolt/internal/leaseguard"
 	"github.com/apohor/rivolt/internal/leases"
 	"github.com/apohor/rivolt/internal/leftopen"
 	"github.com/apohor/rivolt/internal/livekeys"
@@ -595,6 +596,17 @@ func runServer() {
 	// appMetrics owns the Prometheus registry. Built before the request pool (its no-user counter), the rivian client
 	// (the breaker observer) and the lease coordinator (the leases gauge), so each can wire in at construction.
 	appMetrics := metrics.New()
+	// The HA lease guard (RIVOLT_LEASE_GUARD, off by default: nil guard, nothing wired). A mode that is on but unusable stops the boot.
+	leaseGuard, err := buildLeaseGuard(os.Getenv, func(client, result string) { appMetrics.OutboundWhileFenced.WithLabelValues(client, result).Inc() })
+	if err != nil {
+		logger.Error("lease guard", "err", err.Error())
+		os.Exit(1)
+	}
+	leaseFirstRead(sigCtx, leaseGuard)
+	if leaseGuard != nil {
+		role.start("lease_guard", func() { leaseGuard.Run(sigCtx) })
+		logger.Info("lease guard on", "mode", string(leaseGuard.Mode()))
+	}
 	api.SetNavRoutePrecisionObserver(func(result string) { appMetrics.NavRoutePrecisionTotal.WithLabelValues(result).Inc() })
 	// The design-key list (features.design_preview): read from RIVOLT_LIVE_KEYS_FILE (the chart's mounted ConfigMap) every 10 s, so a key change needs no restart.
 	// RIVOLT_DESIGN_PREVIEW is the fallback for a pod that starts without a good file (the migration release); a bad value there is fatal, never dropped.
@@ -660,7 +672,7 @@ func runServer() {
 	if pgPool != nil {
 		var sc *stripebill.Client
 		if key := strings.TrimSpace(os.Getenv("RIVOLT_STRIPE_SECRET_KEY")); key != "" {
-			sc = &stripebill.Client{SecretKey: key}
+			sc = &stripebill.Client{SecretKey: key, Lease: leaseCheck(leaseGuard, "stripe")}
 		}
 		stripeClosure = &stripebill.AccountClosure{DB: pgPool, Client: sc, Log: logger, CapPriceID: strings.TrimSpace(os.Getenv("RIVOLT_STRIPE_PRICE_YEARLY")), Report: func(pending int, oldest time.Duration) {
 			appMetrics.StripeCancelPending.Set(float64(pending))
@@ -712,7 +724,7 @@ func runServer() {
 		})
 	}
 	if secret := strings.TrimSpace(os.Getenv("RIVOLT_STRIPE_WEBHOOK_SECRET")); secret != "" && pgPool != nil {
-		wh := &stripebill.Handler{DB: pgPool, Secret: secret, Invalidate: entitlementsSvc.Invalidate, Log: logger,
+		wh := &stripebill.Handler{DB: pgPool, Secret: secret, Invalidate: entitlementsSvc.Invalidate, Log: logger, Lease: leaseCheck(leaseGuard, "stripe"),
 			// The US-only guard: a billing address outside the US is counted and logged (country code only); the account keeps Pro.
 			OnNonUS: func(string) { appMetrics.BillingNonUSTotal.Inc() },
 			// The launch dashboard's counts: deliveries by type and outcome, the lag, and payment failures.
@@ -722,7 +734,7 @@ func runServer() {
 			ObserveLag: func(d time.Duration) { appMetrics.StripeWebhookLag.Observe(d.Seconds()) },
 			OnBilling:  func(kind string) { appMetrics.BillingEvents.WithLabelValues(kind).Inc() }}
 		if key := strings.TrimSpace(os.Getenv("RIVOLT_STRIPE_SECRET_KEY")); key != "" {
-			sc := &stripebill.Client{SecretKey: key}
+			sc := &stripebill.Client{SecretKey: key, Lease: leaseCheck(leaseGuard, "stripe")}
 			wh.Countries = sc
 			wh.Canceller = sc // a full refund also ends the subscription (stripe_cancel_retrier repeats it when Stripe is down)
 		}
@@ -738,7 +750,7 @@ func runServer() {
 			logger.Error("RIVOLT_STRIPE_SECRET_KEY is set but RIVOLT_STRIPE_PRICE_MONTHLY, RIVOLT_STRIPE_PRICE_YEARLY or the public base URL is not; Stripe Checkout stays off")
 		} else {
 			stripeBilling = &stripebill.Service{
-				Client: &stripebill.Client{SecretKey: key}, DB: pgPool, Plans: entitlementsSvc,
+				Client: &stripebill.Client{SecretKey: key, Lease: leaseCheck(leaseGuard, "stripe")}, DB: pgPool, Plans: entitlementsSvc,
 				Prices: prices, BaseURL: strings.TrimRight(publicBaseURL, "/"),
 				AutomaticTax: rivian.ParseBoolEnv(os.Getenv("RIVOLT_STRIPE_AUTOMATIC_TAX")),
 				// The payment method configuration every Checkout session uses (cards, Link, Apple Pay, Google Pay). Unset: Checkout refuses.
@@ -872,7 +884,8 @@ func runServer() {
 			pushSvc = push.NewService(serverPushStore, vapid, logger).
 				ObserveSends(func(channel, service, outcome string) {
 					appMetrics.PushSendsTotal.WithLabelValues(channel, service, outcome).Inc()
-				})
+				}).
+				WithLease(leaseCheck(leaseGuard, "webpush"))
 			if cerr := push.CheckVAPIDSubject(vapid.Subject); cerr != nil {
 				logger.Warn("VAPID_SUBJECT will be refused by Apple web push; set a real mailto: or https: contact", "err", cerr.Error())
 			}
@@ -887,7 +900,7 @@ func runServer() {
 				if a, aerr := push.NewAPNs(apnsCfg); aerr != nil {
 					logger.Warn("APNs disabled", "err", aerr.Error())
 				} else {
-					pushSvc.WithAPNs(a)
+					pushSvc.WithAPNs(a.WithLease(leaseCheck(leaseGuard, "apns")))
 					logger.Info("APNs enabled", "topic", a.Topic())
 					// The charging Live Activity: off unless RIVOLT_APNS_LIVE is set.
 					if live := strings.EqualFold(os.Getenv("RIVOLT_APNS_LIVE"), "true") || os.Getenv("RIVOLT_APNS_LIVE") == "1"; live {
@@ -984,7 +997,7 @@ func runServer() {
 		// Optional: operator notices go here instead of the From address
 		// (preview sets a test sink so its sign-ups never mail the operator).
 		OperatorNoticeTo: os.Getenv("RIVOLT_EMAIL_OPERATOR_NOTICE_TO"),
-	})
+	}).WithLease(leaseCheck(leaseGuard, "resend"))
 	if mailer != nil {
 		logger.Info("email sender enabled", "from", os.Getenv("RIVOLT_EMAIL_FROM"))
 	}
@@ -1273,16 +1286,25 @@ func runServer() {
 			if rivianOverride != nil {
 				lc = rivianOverride(lc)
 			}
-			if flagsStore != nil {
-				// Gate every outbound Rivian call on the kill switch.
+			if flagsStore != nil || leaseGuard != nil {
+				// Gate every outbound Rivian call on the kill switch, then on the HA lease.
 				// Cheap atomic load; returns ErrUpstreamPaused when
 				// the operator has flipped the flag.
-				lc.WithUpstreamGate(func(_ context.Context) error {
-					if ks := flagsStore.KillSwitch(); ks.Paused {
-						return rivian.ErrUpstreamPaused
+				rivianLease := leaseCheck(leaseGuard, "rivian")
+				lc.WithUpstreamGate(func(ctx context.Context) error {
+					if flagsStore != nil {
+						if ks := flagsStore.KillSwitch(); ks.Paused {
+							return rivian.ErrUpstreamPaused
+						}
+					}
+					if rivianLease != nil {
+						return rivianLease(ctx)
 					}
 					return nil
 				})
+			}
+			if leaseGuard != nil && leaseGuard.Mode() == leaseguard.Enforce {
+				lc.WithStreamLease(leaseGuard.Held)
 			}
 			lc.WithBreaker(breaker)
 			lc.WithResultObserver(&rivianResultMetrics{m: appMetrics})
@@ -3229,6 +3251,7 @@ func runServer() {
 	// Telemetry archive (N19): on only when RIVOLT_ARCHIVE_ENV is set; then a
 	// bad config or a missing KEK stops startup rather than skipping it. Read only on the roles that use it (archiveConfig).
 	archiveCfg, archiveOn, err := archiveConfig(role, os.Getenv)
+	archiveCfg.Lease = leaseCheck(leaseGuard, "s3")
 	if err != nil {
 		logger.Error("telemetry archive", "err", err.Error())
 		os.Exit(1)
@@ -3362,6 +3385,7 @@ func runServer() {
 			outboxStore = outbox.NewStore(pgPool, appMetrics.Registry())
 		}
 		outboxSender := outbox.NewSender(outboxStore, appMetrics.Registry())
+		outboxSender.Held = leaseEnforcedHeld(leaseGuard)
 		outboxJanitor := outbox.NewJanitor(pgPool, outboxStore, appMetrics.Registry())
 		role.start("outbox_sender", func() { outboxSender.Run(ctx) })
 		role.start("outbox_purge", func() { outboxJanitor.Run(ctx) })
@@ -3628,6 +3652,7 @@ func runServer() {
 		IOSAppIDs:             iosAppIDs,
 		WebFS:                 webFS,
 		Version:               version,
+		LeaseHeld:             leaseHeldFunc(leaseGuard),
 		DB:                    requestDB,         // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
 		SystemDB:              pgPool,            // login, admin and the other system paths (S2-3 moves them here one by one)
 		LoginForgetter:        rememberedRevoker, // plain sign-out also forgets Hydra's remembered login (shared computers)

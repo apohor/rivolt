@@ -24,7 +24,7 @@ var modules = map[string]string{
 	"internal/email": "platform", "internal/emailshell": "platform", "internal/iosapp": "platform", "internal/ai": "platform", "internal/offpeak": "platform", "internal/stateprice": "platform",
 
 	// ingest: the Rivian wire and connector.
-	"internal/rivian": "ingest", "internal/leases": "ingest", "internal/fence": "ingest", "internal/forward": "ingest",
+	"internal/rivian": "ingest", "internal/leases": "ingest", "internal/fence": "ingest", "internal/leaseguard": "platform", "internal/forward": "ingest",
 	"internal/vehiclelease": "ingest", "internal/vehiclediscovery": "ingest", "internal/secrets": "ingest", "internal/ratelimit": "ingest",
 	"internal/drain": "ingest", "internal/rivianexpiry": "ingest", "internal/chargewatch": "ingest", "internal/fleetbucket": "ingest",
 

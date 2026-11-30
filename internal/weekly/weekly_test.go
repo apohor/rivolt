@@ -265,3 +265,5 @@ func TestScopedSignerKeepsKindsApart(t *testing.T) {
 		t.Errorf("own token: %v %q %v", got, key, err)
 	}
 }
+
+func (c *claims) Unclaim(context.Context, uuid.UUID, string, string) error { return nil }

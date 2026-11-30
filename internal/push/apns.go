@@ -92,6 +92,8 @@ type APNs struct {
 	hc   *http.Client
 	urls map[string]string // environment -> base URL
 	now  func() time.Time
+	// lease, when set (RIVOLT_LEASE_GUARD), is asked before every delivery; an error means this site does not hold the HA lease and nothing is sent.
+	lease func(ctx context.Context) error
 
 	mu    sync.Mutex
 	token string
@@ -202,7 +204,19 @@ type apnsRequest struct {
 // deliver posts one request to the token's path under the environment's host,
 // retrying once when Apple says the provider token expired. The token must already
 // be validated by the caller: it becomes part of the URL path.
+// WithLease installs the HA lease check (nil removes it). The error it returns is passed to the caller unchanged: it is "not attempted", not
+// an Apple refusal, so it never prunes a device token.
+func (a *APNs) WithLease(check func(ctx context.Context) error) *APNs {
+	a.lease = check
+	return a
+}
+
 func (a *APNs) deliver(ctx context.Context, env, token string, r apnsRequest) error {
+	if a.lease != nil {
+		if err := a.lease(ctx); err != nil {
+			return err
+		}
+	}
 	base, ok := a.urls[env]
 	if !ok {
 		return errors.New("apns: unknown environment")

@@ -252,3 +252,5 @@ func TestTheMonthIsDeletedOnceItsEmailIsFinalAndEndedMonthsEveryTime(t *testing.
 		t.Fatalf("deleted a month whose email did not go: %v", src2.cleared)
 	}
 }
+
+func (f *fakeStore) Unclaim(context.Context, uuid.UUID, string, string) error { return nil }

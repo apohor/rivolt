@@ -147,6 +147,9 @@ func (c *LiveClient) acquireMux(ctx context.Context) (*wsMux, error) {
 	// Receiver dispatches all frames for this connection. It runs
 	// until the connection dies or the mux is closed.
 	go mux.receive()
+	if c.streamHeld != nil {
+		go mux.watchLease(c.streamHeld)
+	}
 
 	c.mux = mux
 	c.muxMu.Unlock()
@@ -380,6 +383,26 @@ func (m *wsMux) deliverSubErr(sub *wsSub, err error) {
 // close tears down the mux. Delivers err to every active sub, closes
 // the conn, and marks the mux as shutdown so further subscribe()
 // calls fail fast. Idempotent.
+// leaseWatchEvery is how often an open stream asks whether the site still holds the lease (a memory read).
+const leaseWatchEvery = time.Second
+
+// watchLease closes the mux, with ErrLeaseLost for its subscribers, within one tick of the site losing the lease. It ends with the mux.
+func (m *wsMux) watchLease(held func() bool) {
+	t := time.NewTicker(leaseWatchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-m.doneCh:
+			return
+		case <-t.C:
+			if !held() {
+				m.close(ErrLeaseLost)
+				return
+			}
+		}
+	}
+}
+
 func (m *wsMux) close(err error) {
 	m.mu.Lock()
 	if m.shutdown {

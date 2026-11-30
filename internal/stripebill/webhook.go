@@ -75,6 +75,10 @@ type Handler struct {
 	Invalidate func(uuid.UUID)
 	Now        func() time.Time
 	Log        *slog.Logger
+	// Lease, when set (RIVOLT_LEASE_GUARD), is asked before an event is applied: an error means this site does not hold the HA lease, so the
+	// delivery is answered 503 and recorded nowhere, and Stripe retries it (later, at the site that holds the lease). It is checked BEFORE the
+	// event is stored: a stored event is a duplicate on retry, and its follow-up Stripe calls would be lost.
+	Lease func(ctx context.Context) error
 	// Observe, when set, is told each event's outcome: applied, duplicate, ignored (a type or state that changes nothing), unmapped (no
 	// account for the object), stale (older than what was applied), or rejected (bad signature). A fixed vocabulary; no user data.
 	Observe func(eventType, outcome string)
@@ -179,6 +183,12 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.ObserveLag != nil && ev.Created > 0 {
 		h.ObserveLag(h.now().Sub(time.Unix(ev.Created, 0)))
+	}
+	if h.Lease != nil {
+		if err := h.Lease(r.Context()); err != nil {
+			http.Error(w, "retry", http.StatusServiceUnavailable)
+			return
+		}
 	}
 	var refunded string
 	outcome, uid, err := h.apply(r.Context(), ev, &refunded)

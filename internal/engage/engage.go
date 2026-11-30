@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/apohor/rivolt/internal/leaseguard"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,6 +50,9 @@ const (
 	// Fenced: the claim was refused because this pod no longer holds the account's group lease; the
 	// owner sends it (or already has).
 	Fenced = "fenced"
+	// NotHeld: the HA lease guard refused the delivery (this site does not hold the lease). Nothing was sent and the claim was given back, so the
+	// message goes out later from the site that holds the lease.
+	NotHeld = "not_held"
 )
 
 // Claim statuses a producer may record without sending (see Engage.Skip).
@@ -98,6 +102,8 @@ type Store interface {
 	Claim(ctx context.Context, m Msg, now, since time.Time, limit int) (claimed, overBudget bool, err error)
 	// Mark ends a claim as 'sent' or 'failed'.
 	Mark(ctx context.Context, uid uuid.UUID, kind, key, status string, now time.Time) error
+	// Unclaim removes a claim that is still 'sending' and was never delivered (the HA lease guard refused the send), so a later run can claim it.
+	Unclaim(ctx context.Context, uid uuid.UUID, kind, key string) error
 	// RecordSkip inserts a finished row (skipped_empty, skipped_backfill); false
 	// when the row already exists.
 	RecordSkip(ctx context.Context, uid uuid.UUID, kind, key string, ch Channel, status string, now time.Time) (bool, error)
@@ -209,6 +215,12 @@ func (e *Engage) Send(ctx context.Context, m Msg, deliver func(ctx context.Conte
 	}
 	// 5. Deliver, then mark. A failed delivery is recorded and not retried.
 	if derr := deliver(ctx); derr != nil {
+		if errors.Is(derr, leaseguard.ErrNotHeld) {
+			if uerr := e.Store.Unclaim(ctx, m.User, m.Kind, m.Key); uerr != nil {
+				return done(NotHeld, uerr)
+			}
+			return done(NotHeld, nil)
+		}
 		if merr := e.Store.Mark(ctx, m.User, m.Kind, m.Key, "failed", e.now()); merr != nil {
 			return done(Failed, errors.Join(derr, merr))
 		}

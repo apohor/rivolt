@@ -1,0 +1,18 @@
+[
+ {"name":"one young lab record, others silent","answers":[{"age_ms":10000,"holder":"lab","reply_age_ms":10000,"breakglass":false,"fenced":false},null,null],"held":true,"bound_ms":30000},
+ {"name":"youngest of three wins the bound","answers":[{"age_ms":30000,"holder":"lab","reply_age_ms":30000,"breakglass":false,"fenced":false},{"age_ms":5000,"holder":"lab","reply_age_ms":5000,"breakglass":false,"fenced":false},{"age_ms":20000,"holder":"lab","reply_age_ms":20000,"breakglass":false,"fenced":false}],"held":true,"bound_ms":35000},
+ {"name":"39999 ms is young","answers":[{"age_ms":39999,"holder":"lab","reply_age_ms":39999,"breakglass":false,"fenced":false}],"held":true,"bound_ms":1},
+ {"name":"40000 ms is old","answers":[{"age_ms":40000,"holder":"lab","reply_age_ms":40000,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"one dead renewer does not unhold","answers":[{"age_ms":-1,"holder":"","reply_age_ms":-1,"breakglass":false,"fenced":false},{"age_ms":8000,"holder":"lab","reply_age_ms":8000,"breakglass":false,"fenced":false},null],"held":true,"bound_ms":32000},
+ {"name":"any answering NUC fenced","answers":[{"age_ms":1000,"holder":"lab","reply_age_ms":1000,"breakglass":false,"fenced":true},{"age_ms":1000,"holder":"lab","reply_age_ms":1000,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"fresh handover reply","answers":[{"age_ms":1000,"holder":"lab","reply_age_ms":1000,"breakglass":false,"fenced":false},{"age_ms":3000,"holder":"handover","reply_age_ms":3000,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"fresh cloud reply","answers":[{"age_ms":1000,"holder":"cloud","reply_age_ms":1000,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"old handover reply does not fence","answers":[{"age_ms":2000,"holder":"lab","reply_age_ms":2000,"breakglass":false,"fenced":false},{"age_ms":-1,"holder":"handover","reply_age_ms":60000,"breakglass":false,"fenced":false}],"held":true,"bound_ms":38000},
+ {"name":"all ages old","answers":[{"age_ms":50000,"holder":"lab","reply_age_ms":50000,"breakglass":false,"fenced":false},{"age_ms":90000,"holder":"lab","reply_age_ms":90000,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"young record but holder not lab","answers":[{"age_ms":1000,"holder":"","reply_age_ms":-1,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"break-glass with old ages","answers":[{"age_ms":600000,"holder":"lab","reply_age_ms":600000,"breakglass":true,"fenced":false},null,null],"held":true,"breakglass":true,"bound_ms":10000},
+ {"name":"break-glass plus a fenced NUC","answers":[{"age_ms":600000,"holder":"lab","reply_age_ms":600000,"breakglass":true,"fenced":false},{"age_ms":600000,"holder":"lab","reply_age_ms":600000,"breakglass":false,"fenced":true}],"held":false},
+ {"name":"break-glass plus a fresh handover reply","answers":[{"age_ms":600000,"holder":"lab","reply_age_ms":600000,"breakglass":true,"fenced":false},{"age_ms":600000,"holder":"handover","reply_age_ms":2000,"breakglass":false,"fenced":false}],"held":false},
+ {"name":"young record with break-glass is plain held","answers":[{"age_ms":2000,"holder":"lab","reply_age_ms":2000,"breakglass":true,"fenced":false}],"held":true,"bound_ms":38000},
+ {"name":"malformed answer is not an answer","answers":[{"age_ms":1000,"holder":"lab","reply_age_ms":1000,"breakglass":false}],"held":false}
+]

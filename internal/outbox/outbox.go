@@ -251,6 +251,15 @@ func (s *Store) Release(ctx context.Context, id int64, owner string) error {
 	return one(res, err)
 }
 
+// Return gives a claimed row back unattempted (the HA lease was lost between claim and send): it is due again at once, its attempt count goes
+// back down, and nothing counts against it.
+func (s *Store) Return(ctx context.Context, id int64, owner string) error {
+	res, err := s.db.ExecContext(ctx, `
+		UPDATE outbox SET claimed_by = NULL, claimed_until = NULL, attempts = GREATEST(attempts - 1, 0)
+		 WHERE id = $1 AND claimed_by = $2 AND sent_at IS NULL AND failed_at IS NULL`, id, owner)
+	return one(res, err)
+}
+
 // Drop sets a claimed row aside as failed without a send (a stale intent past its kind's MaxAge).
 func (s *Store) Drop(ctx context.Context, id int64, owner string) error {
 	res, err := s.db.ExecContext(ctx, `

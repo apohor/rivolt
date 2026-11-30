@@ -3,8 +3,11 @@ package push
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
+
+	"github.com/apohor/rivolt/internal/leaseguard"
 )
 
 // WithAPNs turns on delivery to the iPhone app's installs. Chainable; a nil
@@ -50,13 +53,20 @@ func (s *Service) fanAPNs(ctx context.Context, store *Store, p Payload) int {
 // fanAPNsTo is fanAPNs; everyDevice sends to every live install whatever its
 // switches say (the user's own test).
 func (s *Service) fanAPNsTo(ctx context.Context, store *Store, p Payload, everyDevice bool) int {
+	n, _ := s.fanAPNsErr(ctx, store, p, everyDevice)
+	return n
+}
+
+// fanAPNsErr is fanAPNsTo that also says when the HA lease refused the sends: it returns leaseguard.ErrNotHeld (wrapped) when no send was accepted
+// and at least one was refused by the lease, so the caller can report "not attempted" instead of "failed" and the message stays pending.
+func (s *Service) fanAPNsErr(ctx context.Context, store *Store, p Payload, everyDevice bool) (int, error) {
 	if s == nil || s.apns == nil || store == nil {
-		return 0
+		return 0, nil
 	}
 	devs, err := store.ListLiveAPNsDevices(ctx)
 	if err != nil {
 		s.logger.Warn("push: list app devices failed")
-		return 0
+		return 0, nil
 	}
 	var want []APNsDevice
 	for _, d := range devs {
@@ -65,17 +75,18 @@ func (s *Service) fanAPNsTo(ctx context.Context, store *Store, p Payload, everyD
 		}
 	}
 	if len(want) == 0 {
-		return 0
+		return 0, nil
 	}
 	id, err := store.CreateNotification(ctx, p.Kind, p.Title, p.Body, p.URL)
 	if err != nil {
 		s.logger.Warn("push: store notification failed", "kind", p.Kind)
-		return 0
+		return 0, nil
 	}
 	var (
-		wg sync.WaitGroup
-		mu sync.Mutex
-		ok int
+		wg      sync.WaitGroup
+		mu      sync.Mutex
+		ok      int
+		notHeld int
 	)
 	for _, d := range want {
 		wg.Add(1)
@@ -89,6 +100,12 @@ func (s *Service) fanAPNsTo(ctx context.Context, store *Store, p Payload, everyD
 				store.touchAPNsDevice(ctx, d.ID)
 				mu.Lock()
 				ok++
+				mu.Unlock()
+				return
+			}
+			if errors.Is(err, leaseguard.ErrNotHeld) {
+				mu.Lock()
+				notHeld++
 				mu.Unlock()
 				return
 			}
@@ -110,7 +127,10 @@ func (s *Service) fanAPNsTo(ctx context.Context, store *Store, p Payload, everyD
 		}(d)
 	}
 	wg.Wait()
-	return ok
+	if ok == 0 && notHeld > 0 {
+		return 0, fmt.Errorf("push: apns not attempted: %w", leaseguard.ErrNotHeld)
+	}
+	return ok, nil
 }
 
 // APNsTopic is the app bundle id notifications are sent for ("" when off).
