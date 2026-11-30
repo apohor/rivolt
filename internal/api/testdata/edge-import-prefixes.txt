@@ -1,0 +1,4 @@
+# Paths the edge Worker treats as imports (segment-boundary prefixes). Keep identical to IMPORT_PREFIXES in the infra Worker (cloudflare/edge/src/logic.js).
+/api/import
+/api/imports
+/api/data/restore
