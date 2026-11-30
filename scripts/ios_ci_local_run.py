@@ -89,14 +89,30 @@ def clean_env(extra):
     return env
 
 
-def xcode_dev_dir(app):
-    """The developer dir for the job's Xcode: the pinned app if installed here, else the Mac's selected Xcode (the status then names the difference)."""
-    if app and os.path.isdir(app):
-        return os.path.join(app, "Contents", "Developer")
+def vtuple(v):
+    return tuple(int(x) for x in re.findall(r"\d+", v or ""))
+
+
+def selected_xcode():
+    """(developer dir, version string) of the Xcode selected on this Mac, or (None, None)."""
     sel = subprocess.run(["xcode-select", "-p"], capture_output=True, text=True).stdout.strip()
     if not sel:
-        raise Unsupported(f"the job needs {os.path.basename(app or '?')} and no Xcode is selected here")
-    return sel
+        return None, None
+    ver = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True, env=clean_env({"DEVELOPER_DIR": sel})).stdout
+    m = re.search(r"Xcode ([0-9.]+)", ver)
+    return sel, (m.group(1) if m else None)
+
+
+def xcode_dev_dir(app):
+    """The developer dir for the job's Xcode: the pinned app if installed here; else the Mac's selected Xcode only when it is the pinned
+    version or NEWER (the status then names the difference). An older one would post success from a compiler older than the one GitHub uses."""
+    if app and os.path.isdir(app):
+        return os.path.join(app, "Contents", "Developer")
+    want = re.search(r"Xcode_?([0-9.]+)\.app", app or "")
+    sel, have = selected_xcode()
+    if want and sel and have and vtuple(have) >= vtuple(want.group(1)):
+        return sel
+    raise Unsupported(f"the job pins {os.path.basename(app or '?')}; this Mac has Xcode {have or 'none'} (older than the pin or unreadable)")
 
 
 def runtime_present(rt, dev_dir):

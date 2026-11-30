@@ -111,6 +111,20 @@ class T(unittest.TestCase):
         self.go(wf(steps))
         self.assertNotIn("sekrit-value", open(out).read())
 
+    def test_xcode_fallback_only_to_pinned_or_newer(self):
+        import importlib
+        importlib.reload(r)   # setUp replaced xcode_dev_dir with a stub; use the real one here
+        for have, ok in (("26.2", False), ("26.3", True), ("27.2", True)):
+            r.selected_xcode = lambda have=have: ("/sel", have)
+            if ok:
+                self.assertEqual(r.xcode_dev_dir("/Applications/Xcode_26.3_missing.app".replace("_missing", "")), "/sel")
+            else:
+                with self.assertRaises(r.Unsupported):
+                    r.xcode_dev_dir("/Applications/Xcode_26.3.app")
+        r.selected_xcode = lambda: (None, None)
+        with self.assertRaises(r.Unsupported):
+            r.xcode_dev_dir("/Applications/Xcode_26.3.app")
+
     def test_missing_runtime_cannot_run(self):
         r.runtime_present = lambda rt, d: False
         with self.assertRaises(r.Unsupported):
