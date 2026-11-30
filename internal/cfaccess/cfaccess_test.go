@@ -548,3 +548,22 @@ func TestPanickingRefreshDoesNotStickTheFlight(t *testing.T) {
 		t.Errorf("after recovery = %q, %v; want the rotated key to verify", got, err)
 	}
 }
+
+// A verifier for service tokens only (the edge Worker's apps) needs no email allowlist.
+func TestServiceTokensOnlyConfig(t *testing.T) {
+	if _, err := New(Config{TeamDomain: team, Aud: aud, ServiceTokens: []string{" ", ""}}, nil); err == nil {
+		t.Error("blank service tokens accepted as a config")
+	}
+	v, err := New(Config{TeamDomain: team, Aud: aud, ServiceTokens: []string{"abc123.access"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newFixture(t)
+	v.certs, v.now = f.srv.URL, f.v.now
+	if got, err := v.Verify(t.Context(), f.signSvc(f.key, nil)); err != nil || got != "svc:abc123.access" {
+		t.Errorf("service token = %q, %v", got, err)
+	}
+	if got, err := v.Verify(t.Context(), f.sign(f.key, f.kid, f.good())); err == nil {
+		t.Errorf("a user email was accepted by a tokens-only verifier: %q", got)
+	}
+}

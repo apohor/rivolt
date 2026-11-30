@@ -127,8 +127,14 @@ func New(cfg Config, log *slog.Logger) (*Verifier, error) {
 	if strings.TrimSpace(cfg.Aud) == "" {
 		return nil, errors.New("cfaccess: AUD is empty")
 	}
-	if len(cfg.Emails) == 0 {
-		return nil, errors.New("cfaccess: email allowlist is empty")
+	hasToken := false
+	for _, id := range cfg.ServiceTokens {
+		if strings.TrimSpace(id) != "" {
+			hasToken = true
+		}
+	}
+	if len(cfg.Emails) == 0 && !hasToken {
+		return nil, errors.New("cfaccess: email allowlist and service tokens are both empty")
 	}
 	v := &Verifier{
 		issuer:  "https://" + host,

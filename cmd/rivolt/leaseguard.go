@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/apohor/rivolt/internal/cfaccess"
+	"github.com/apohor/rivolt/internal/edgeguard"
 	"github.com/apohor/rivolt/internal/leaseguard"
 )
 
@@ -85,4 +88,53 @@ func leaseEnforcedHeld(g *leaseguard.Guard) func() bool {
 		return nil
 	}
 	return g.Held
+}
+
+// buildEdgeGuard reads the app half of the edge Worker contract. nil (nothing wired) when the lease guard is off.
+//
+//	RIVOLT_EDGE_ACCESS_TEAM_DOMAIN    Cloudflare Access team domain (the Worker's JWTs are checked against it)
+//	RIVOLT_EDGE_ACCESS_AUDS           comma-separated AUD tags of the two origin apps (lab, cloud)
+//	RIVOLT_EDGE_ACCESS_SERVICE_TOKENS comma-separated client ids of the Worker's service token
+//
+// The Worker's visitor-address header is trusted only with a valid JWT for one of those apps and a listed service token. When these
+// are unset the header is never trusted (the lease headers still work). A half-set group stops the boot.
+func buildEdgeGuard(getenv func(string) string, g *leaseguard.Guard, log *slog.Logger) (*edgeguard.Config, error) {
+	if g == nil {
+		return nil, nil
+	}
+	// Every response carries X-Rivolt-Site: the Worker reads an unstamped 401/403 as an Access denial, so a missing or odd value must stop the boot.
+	site := strings.TrimSpace(getenv("RIVOLT_LEASE_SITE"))
+	if site != "lab" && site != "cloud" {
+		return nil, fmt.Errorf("RIVOLT_LEASE_SITE=%q (want lab or cloud)", site)
+	}
+	cfg := &edgeguard.Config{Site: site}
+	team := strings.TrimSpace(getenv("RIVOLT_EDGE_ACCESS_TEAM_DOMAIN"))
+	auds := cfaccess.ParseList(getenv("RIVOLT_EDGE_ACCESS_AUDS"))
+	toks := cfaccess.ParseList(getenv("RIVOLT_EDGE_ACCESS_SERVICE_TOKENS"))
+	if team == "" && len(auds) == 0 && len(toks) == 0 {
+		return cfg, nil
+	}
+	if team == "" || len(auds) == 0 || len(toks) == 0 {
+		return nil, errors.New("RIVOLT_EDGE_ACCESS_TEAM_DOMAIN, _AUDS and _SERVICE_TOKENS must be set together")
+	}
+	var vs []*cfaccess.Verifier
+	for _, aud := range auds {
+		v, err := cfaccess.New(cfaccess.Config{TeamDomain: team, Aud: aud, ServiceTokens: toks}, log)
+		if err != nil {
+			return nil, err
+		}
+		vs = append(vs, v)
+	}
+	cfg.VerifyOrigin = func(ctx context.Context, jwt string) bool {
+		if jwt == "" {
+			return false
+		}
+		for _, v := range vs {
+			if who, err := v.Verify(ctx, jwt); err == nil && strings.HasPrefix(who, "svc:") {
+				return true
+			}
+		}
+		return false
+	}
+	return cfg, nil
 }
