@@ -16,6 +16,9 @@ const (
 	EnvSandbox    = "Sandbox"
 )
 
+// DefaultMinBuild is the first app build (1.5.1) with the purchase UI and the Stripe-billed guard: the default of Config.MinBuild.
+const DefaultMinBuild = 111
+
 // Config is the StoreKit configuration of this deployment. nil from ConfigFromEnv means StoreKit is not configured: no route exists.
 type Config struct {
 	BundleID    string
@@ -31,6 +34,9 @@ type Config struct {
 	// SandboxMinBuild (RIVOLT_APPLE_IAP_SANDBOX_MIN_BUILD, required with AcceptSandbox): the first app build that can buy. Builds before it (1.4.3
 	// shows a paywall whenever billing_enabled and the products are present) are told neither, review or not.
 	SandboxMinBuild int
+	// MinBuild (RIVOLT_APPLE_IAP_MIN_BUILD, optional, default DefaultMinBuild, 0 = no gate): with RIVOLT_BILLING_IOS on, only app builds from this one up are told billing_enabled and
+	// the products. Older builds (1.4.3 and later until 1.5.1) have a purchase sheet without the Stripe-billed guard, so they must never see it.
+	MinBuild int
 }
 
 // ConfigFromEnv reads RIVOLT_APPLE_IAP_BUNDLE_ID, RIVOLT_APPLE_IAP_PRODUCTS (a comma list, REQUIRED when billing is on, so "any product under
@@ -66,6 +72,14 @@ func ConfigFromEnv(getenv func(string) string, billingOn bool) (*Config, error) 
 		}
 		minBuild = n
 	}
+	gate := DefaultMinBuild
+	if v := strings.TrimSpace(getenv("RIVOLT_APPLE_IAP_MIN_BUILD")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return nil, errors.New("RIVOLT_APPLE_IAP_MIN_BUILD must be a build number (0: no gate, empty: the default)")
+		}
+		gate = n
+	}
 	var accounts map[uuid.UUID]bool
 	if accept {
 		accounts = map[uuid.UUID]bool{}
@@ -83,7 +97,7 @@ func ConfigFromEnv(getenv func(string) string, billingOn bool) (*Config, error) 
 			return nil, errors.New("RIVOLT_APPLE_IAP_SANDBOX_ACCOUNTS (the review account) is required with RIVOLT_APPLE_IAP_ACCEPT_SANDBOX")
 		}
 	}
-	return &Config{BundleID: bundle, Products: products, Environment: env, AcceptSandbox: accept, SandboxMinBuild: minBuild, SandboxAccounts: accounts}, nil
+	return &Config{BundleID: bundle, Products: products, Environment: env, AcceptSandbox: accept, SandboxMinBuild: minBuild, MinBuild: gate, SandboxAccounts: accounts}, nil
 }
 
 // ErrRejected is a signed value that is genuine but is not for this deployment: another app, another environment, another product.
