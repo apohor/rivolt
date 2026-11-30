@@ -160,6 +160,10 @@ type Metrics struct {
 	// received it (a delivery that Stripe had to retry shows as a long lag). BillingEvents counts billing moments an operator may need to see
 	// (kind payment_failed: a subscription went past due), pre-created at 0.
 	StripeWebhookEvents *prometheus.CounterVec
+	// OutboundWhileFenced counts outbound calls the HA lease guard refused (or, in log mode, would have refused), by client (rivian, apns,
+	// resend, stripe, s3) and result (refused, would_refuse, allowed_breakglass). Pre-created at 0; a rise on a site that is not the holder
+	// is the alert.
+	OutboundWhileFenced *prometheus.CounterVec
 	StripeWebhookLag    prometheus.Histogram
 	BillingEvents       *prometheus.CounterVec
 	// BillingCheckoutsStarted counts checkouts that returned a Stripe URL, by interval (month, year) and the entry point the person came from
@@ -642,6 +646,10 @@ func New() *Metrics {
 				Help: "Seconds the oldest queued Stripe cancellation of a deleted account has waited (0 when none).",
 			},
 		),
+		OutboundWhileFenced: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rivolt_outbound_calls_while_fenced_total",
+			Help: "Outbound calls the HA lease guard refused or would have refused, by client and result (refused, would_refuse, allowed_breakglass).",
+		}, []string{"client", "result"}),
 		StripeWebhookEvents: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_stripe_webhook_events_total",
 			Help: "Stripe webhook deliveries by event type and outcome (applied, duplicate, ignored, unmapped, stale, rejected).",
@@ -1263,6 +1271,7 @@ func New() *Metrics {
 		m.StripeCancelPending,
 		m.StripeCancelOldestSeconds,
 		m.StripeWebhookEvents,
+		m.OutboundWhileFenced,
 		m.StripeWebhookLag,
 		m.BillingEvents,
 		m.BillingCheckoutsStarted,
@@ -1424,6 +1433,11 @@ func New() *Metrics {
 	for _, kind := range launchnotice.MetricKinds {
 		for _, outcome := range launchnotice.Outcomes {
 			m.DatedNoticesTotal.WithLabelValues(kind, outcome).Add(0)
+		}
+	}
+	for _, c := range []string{"rivian", "apns", "resend", "stripe", "s3"} {
+		for _, r := range []string{"refused", "would_refuse", "allowed_breakglass"} {
+			m.OutboundWhileFenced.WithLabelValues(c, r).Add(0)
 		}
 	}
 	// The Stripe webhook: every (type, outcome) and the billing moments, so the first rejected or unmapped delivery is an increase.

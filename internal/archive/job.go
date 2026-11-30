@@ -50,6 +50,8 @@ type Config struct {
 	SecretKey string
 	// HTTP overrides the S3 client's HTTP client (tests); nil is the default.
 	HTTP *http.Client
+	// Lease, when set (RIVOLT_LEASE_GUARD), is asked before every object write or delete; an error means this site does not hold the HA lease.
+	Lease func(ctx context.Context) error
 }
 
 // userLockSQL is the per-user advisory lock the archive job holds while it
@@ -132,7 +134,7 @@ func NewArchiver(db *sql.DB, cfg Config, sealer crypto.Sealer) (*Archiver, error
 	}
 	return &Archiver{
 		db:     db,
-		store:  &s3.Client{Endpoint: cfg.Endpoint, Region: cfg.Region, Bucket: cfg.Bucket, AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey, HTTP: cfg.HTTP},
+		store:  &s3.Client{Endpoint: cfg.Endpoint, Region: cfg.Region, Bucket: cfg.Bucket, AccessKey: cfg.AccessKey, SecretKey: cfg.SecretKey, HTTP: cfg.HTTP, Lease: cfg.Lease},
 		sealer: sealer,
 		env:    cfg.Env,
 		Now:    time.Now,
