@@ -187,3 +187,5 @@ func TestDeliveryFailureIsRecordedNotRetried(t *testing.T) {
 	e.src.snaps[0].At = e.now
 	_, _ = e.job.Sweep(context.Background())
 }
+
+func (e *engageStore) Unclaim(context.Context, uuid.UUID, string, string) error { return nil }
