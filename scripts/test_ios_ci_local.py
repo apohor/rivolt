@@ -1,0 +1,101 @@
+import json, os, subprocess, sys, tempfile, unittest
+sys.path.insert(0, os.path.dirname(__file__))
+import ios_ci_local_run as r
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def wf(steps, **job):
+    return {"env": {"SIM_RUNTIME": "iOS 27.2"}, "jobs": {"j": {"name": "j (${{ matrix.shard }})", "runs-on": "xcode-27", "timeout-minutes": 5,
+            "strategy": {"matrix": {"include": [{"shard": "a", "select": "-x"}]}}, "steps": steps, **job}}}
+
+
+class T(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+        r.xcode_dev_dir = lambda app: "/x"
+        r.runtime_present = lambda rt, d: True
+        self._run = subprocess.run
+        real = subprocess.run
+        # xcodebuild/xcodegen version probes: answer without those tools
+        def fake(cmd, *a, **k):
+            if cmd and cmd[0] in ("xcodebuild", "xcodegen"):
+                return subprocess.CompletedProcess(cmd, 0, "Xcode 0.0\n" if cmd[0] == "xcodebuild" else "0.0\n", "")
+            return real(cmd, *a, **k)
+        subprocess.run = fake
+        self.addCleanup(lambda: setattr(subprocess, "run", real))
+
+    def go(self, w, name="j (a)"):
+        res = os.path.join(self.tmp, "res.json")
+        rc = r.run_check(w, name, self.tmp, os.path.join(self.tmp, "t"), res)
+        return rc, (json.load(open(res)) if os.path.exists(res) else None)
+
+    def test_expressions(self):
+        ctx = {"matrix": {"device": "iPhone 17e"}, "steps": {"sim": {"outputs": {"udid": "U"}}}, "runner": {"temp": "/t"}}
+        self.assertEqual(r.subst("${{ matrix.device || 'iPhone' }} ${{ steps.sim.outputs.udid }} ${{runner.temp}}", ctx), "iPhone 17e U /t")
+        self.assertEqual(r.subst("${{ matrix.nope || 'iPhone' }}", ctx), "iPhone")
+        for bad in ("github.token", "secrets.X", "matrix.a && matrix.b", "format('x')", "env.X"):
+            with self.assertRaises(r.Unsupported):
+                r.subst("${{ %s }}" % bad, ctx)
+
+    def test_real_workflow_check_names(self):
+        import shutil
+        if not shutil.which("yq"):
+            self.skipTest("no yq")
+        w = json.loads(subprocess.check_output(["yq", "-o=json", ".", os.path.join(ROOT, ".github/workflows/ios.yml")]))
+        names = [c[0] for c in r.checks(w)]
+        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (rest)"):
+            self.assertIn(n, names)
+        self.assertNotIn("tools", names)
+        self.assertNotIn("screenshots", names)
+        self.assertNotIn("appstore", names)
+        self.assertFalse([n for n in names if "${{" in n])
+
+    def test_pass_counts_and_outputs(self):
+        steps = [{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"'},
+                 {"name": "Test", "run": 'echo \'{"passedTests":3,"failedTests":0,"skippedTests":0,"totalTestCount":3}\' > "$RUNNER_TEMP/summary.json"; test "${{ steps.sim.outputs.udid }}" = ABC'}]
+        rc, res = self.go(wf(steps))
+        self.assertEqual(rc, 0)
+        self.assertEqual((res["state"], res["totalTestCount"], res["passedTests"]), ("success", 3, 3))
+
+    def test_failure_is_a_verdict_and_summary_step_still_runs(self):
+        steps = [{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"'},
+                 {"name": "Test", "run": "exit 65"},
+                 {"name": "Skipped", "run": "touch " + os.path.join(self.tmp, "should-not-exist")},
+                 {"name": "Summary", "if": "always() && steps.sim.outcome == 'success'",
+                  "run": 'echo \'{"passedTests":1,"failedTests":2,"skippedTests":0,"totalTestCount":3}\' > "$RUNNER_TEMP/summary.json"'}]
+        rc, res = self.go(wf(steps))
+        self.assertEqual(rc, 1)
+        self.assertEqual((res["state"], res["failedTests"], res["failed_step"]), ("failure", 2, "Test"))
+        self.assertFalse(os.path.exists(os.path.join(self.tmp, "should-not-exist")))
+
+    def test_step_timeout_kills_and_fails(self):
+        steps = [{"name": "Hang", "timeout-minutes": 0.01, "run": "sleep 30"}]
+        rc, res = self.go(wf(steps))
+        self.assertEqual(rc, 1)
+        self.assertEqual(res["failed_step"], "Hang")
+
+    def test_unsupported_features_refuse(self):
+        for steps in ([{"name": "x", "run": "true", "if": "github.event_name == 'push'"}],
+                      [{"name": "x", "run": "echo ${{ secrets.KEY }}"}],
+                      [{"name": "x", "run": "true", "continue-on-error": True}],
+                      [{"name": "x", "uses": "evil/action@v1"}]):
+            with self.assertRaises(r.Unsupported):
+                self.go(wf(steps))
+
+    def test_secrets_not_passed_to_steps(self):
+        os.environ["GH_TOKEN"] = "sekrit-value"
+        self.addCleanup(lambda: os.environ.pop("GH_TOKEN", None))
+        out = os.path.join(self.tmp, "env.txt")
+        steps = [{"name": "Env", "run": f"env > {out}"}]
+        self.go(wf(steps))
+        self.assertNotIn("sekrit-value", open(out).read())
+
+    def test_missing_runtime_cannot_run(self):
+        r.runtime_present = lambda rt, d: False
+        with self.assertRaises(r.Unsupported):
+            self.go(wf([{"name": "x", "run": "true"}]))
+
+
+if __name__ == "__main__":
+    unittest.main()

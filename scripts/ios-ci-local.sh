@@ -1,0 +1,114 @@
+#!/usr/bin/env bash
+# Run a PR's iOS checks (.github/workflows/ios.yml) on this Mac and post a commit status per check, for when the macOS runner queue is slow.
+#
+#   scripts/ios-ci-local.sh <PR number> [--only "build-test,ui-tests (rest)"] [--no-status] [--keep]
+#
+# Checks: every macOS job of ios.yml as GitHub names it (build-test, unit-tests-ios-26-compat, ui-tests (plan), (plan-small), (rest), ...),
+# run from the workflow file of the exact PR head, so the steps cannot drift: the same xcodegen/xcodebuild commands, the same test
+# selection, the same step time limits. The head itself is tested (a clean worktree at that sha), not a merge with main.
+# Statuses: "local/<check>" on the head sha, success AND failure, with the sha7, test counts, time and tool versions. A check that
+# cannot run here (a simulator runtime or Xcode this Mac lacks, or a workflow feature the runner does not reproduce) posts nothing
+# and is listed as CANNOT RUN, so it never counts as passed.
+#
+# What differs from CI: this Mac's Xcode and simulators instead of the runner image (the run prints the versions); xcodegen is
+# this Mac's (the pinned download is skipped); a check whose Xcode/runtime is not installed here (unit-tests-ios-26-compat needs
+# Xcode 26.3 and iOS 26.2) does not run. The job's `tools` (ubuntu) and the label-gated screenshots/appstore jobs are not run.
+#
+# One heavy run at a time: the same lock as ops/ci-local (rivolt-infra), so this never overlaps an infra diff-preview run or another iOS run.
+# Credentials: the gh token is used only for the status calls; steps run with every token/secret-looking variable removed.
+# Cancelling the queued GitHub run stays a manual step. Work happens in a worktree under ~/rivolt-worktrees (removed on exit unless --keep).
+set -uo pipefail
+
+REPO_SLUG="apohor/rivolt"
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+MAIN_REPO="$(git -C "$SELF_DIR" rev-parse --show-toplevel)"
+LOCK=${CI_LOCAL_LOCK:-$HOME/rivolt-worktrees/_shared/lead-backup/.ci-local.lock}
+
+pr="" ; post_status=1 ; keep=0 ; only=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --no-status) post_status=0 ;;
+    --keep) keep=1 ;;
+    --only) only="${2:?--only needs a comma list}"; shift ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -*) echo "unknown flag $1" >&2; exit 2 ;;
+    *) [ -z "$pr" ] || { echo "one PR only" >&2; exit 2; }; pr="$1" ;;
+  esac
+  shift
+done
+[[ "$pr" =~ ^[0-9]{1,6}$ ]] || { echo "usage: scripts/ios-ci-local.sh <PR number> [--only a,b] [--no-status] [--keep]" >&2; exit 2; }
+for t in git gh yq python3 xcodegen xcodebuild; do command -v "$t" >/dev/null 2>&1 || { echo "missing tool: $t" >&2; exit 2; }; done
+
+head_sha="$(gh pr view "$pr" -R "$REPO_SLUG" --json headRefOid -q .headRefOid)" || exit 2
+sha7="${head_sha:0:7}"
+git -C "$MAIN_REPO" fetch -q origin "+refs/pull/$pr/head:refs/ci-local/pr-$pr-head" || exit 2
+[ "$(git -C "$MAIN_REPO" rev-parse "refs/ci-local/pr-$pr-head")" = "$head_sha" ] || { echo "PR head moved while fetching; run again" >&2; exit 2; }
+
+# --- the lock: one heavy run at a time, shared with ops/ci-local (a diff-preview run too) ---------------------------------------
+me="${CLAUDE_TEAMMATE:-${USER:-?}} pid $$ args ios-ci-local $pr"
+deadline=$(( $(date +%s) + 7200 ))
+mkdir -p "$(dirname "$LOCK")"
+until mkdir "$LOCK" 2>/dev/null; do
+  opid=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$LOCK/owner" 2>/dev/null)
+  if [ -n "$opid" ] && ! kill -0 "$opid" 2>/dev/null; then echo "lock: owner pid $opid is gone, taking over"; rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null; continue; fi
+  [ "$(date +%s)" -ge "$deadline" ] && { echo "lock: gave up after 2 h; held by: $(cat "$LOCK/owner" 2>/dev/null)"; exit 75; }
+  echo "lock: waiting for: $(cat "$LOCK/owner" 2>/dev/null)"; sleep 30
+done
+echo "$me since $(date -u +%H:%M:%SZ)" > "$LOCK/owner"
+work="$HOME/rivolt-worktrees/ios-ci-local-$pr-$sha7"
+temp_root=""
+cleanup() {
+  [ -z "$temp_root" ] || rm -rf "$temp_root"
+  if [ "$keep" != 1 ]; then git -C "$MAIN_REPO" worktree remove --force "$work" >/dev/null 2>&1; git -C "$MAIN_REPO" worktree prune --expire now >/dev/null 2>&1; fi
+  rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null
+}
+trap cleanup EXIT
+while [ -n "$(docker ps -q --filter label=io.x-k8s.kind.cluster=argocd-diff-preview 2>/dev/null)" ] && [ "$(date +%s)" -lt "$deadline" ]; do
+  echo "lock: a diff-preview cluster started without the lock is still up; waiting"; sleep 30
+done
+
+# --- a clean worktree at the exact head -----------------------------------------------------------------------------------------
+git -C "$MAIN_REPO" worktree remove --force "$work" >/dev/null 2>&1 || true
+rm -rf "$work"; git -C "$MAIN_REPO" worktree prune --expire now
+git -C "$MAIN_REPO" worktree add -q --detach "$work" "$head_sha" || exit 2
+[ "$(git -C "$work" rev-parse HEAD)" = "$head_sha" ] || { echo "worktree is not at the head" >&2; exit 2; }
+echo "== PR #$pr head $sha7 in $work"
+
+temp_root="$(mktemp -d "$HOME/rivolt-worktrees/ios-ci-local-tmp.XXXXXX")"
+wf_json="$temp_root/ios.json"
+yq -o=json '.' "$work/.github/workflows/ios.yml" > "$wf_json" || exit 2
+runner="$SELF_DIR/ios_ci_local_run.py"   # the runner of the checkout this script runs from, never the one in the PR under test
+
+post() { # <check> <state> <description>
+  [ "$post_status" = 1 ] || return 0
+  gh api "repos/$REPO_SLUG/statuses/$head_sha" -f state="$2" -f context="local/$1" -f description="${3:0:140}" >/dev/null 2>&1 \
+    || echo "warning: could not post status local/$1" >&2
+}
+
+declare -a summary; overall=0
+while IFS= read -r check; do
+  [ -n "$check" ] || continue
+  if [ -n "$only" ]; then case ",$only," in *",$check,"*) ;; *) continue ;; esac; fi
+  echo; echo "=== $check"
+  tdir="$temp_root/$(printf '%s' "$check" | tr -c 'A-Za-z0-9' '_')"; res="$tdir.result.json"
+  python3 -I "$runner" run "$wf_json" "$check" --checkout "$work" --temp "$tdir" --result "$res"; rc=$?
+  case $rc in
+    0|1)
+      state=success; [ $rc = 1 ] && state=failure
+      desc="$(python3 -I - "$res" "$sha7" "$state" <<'PY'
+import json, sys
+r = json.load(open(sys.argv[1])); sha7, state = sys.argv[2], sys.argv[3]
+t = r.get("totalTestCount")
+counts = f"{r.get('passedTests')} passed, {r.get('failedTests')} failed of {t}" if t is not None else ("tests did not report" if state == "success" else f"failed in '{r.get('failed_step')}'")
+print(f"{'passed' if state == 'success' else 'FAILED'} locally on head {sha7}: {counts}; {r['seconds'] // 60} min; {r['xcode']}, xcodegen {r['xcodegen']}")
+PY
+)"
+      post "$check" "$state" "$desc"
+      if [ $rc = 0 ]; then summary+=("PASS        $check  ($desc)"); else summary+=("FAIL        $check  ($desc)"); overall=1; fi ;;
+    *) summary+=("CANNOT RUN  $check  (no status posted; see the line above)"); overall=1 ;;
+  esac
+done < <(python3 -I "$runner" list "$wf_json")
+
+echo; echo "=== summary for PR #$pr $sha7"
+printf '%s\n' "${summary[@]}"
+exit $overall
