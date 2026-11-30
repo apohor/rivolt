@@ -24,6 +24,12 @@
   "constraints": { "npm": "^12.0.0" },
   "packageRules": [
     {
+      "description": "Postgres majors are a planned project (window, standby re-seed, new backup lineage), never a Renovate PR; 18.x minor/patch only",
+      "matchPackageNames": ["postgres"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Image tag in the Helm chart is owned by CI (retag/promote release flow), never by Renovate",
       "matchManagers": ["helm-values"],
       "enabled": false
