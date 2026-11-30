@@ -398,11 +398,10 @@ The same tabs work at phone width, and the main tabs have a light theme.
 
 ---
 
-## Rivolt on iPhone (TestFlight)
+## Rivolt on iPhone
 
-A native iPhone app is in internal testing. Access is **by invitation from the
-maintainer through TestFlight**, with no public link and no App Store listing
-yet, so most people will use the web app above for now.
+The iPhone app is on the App Store: [Download Rivolt for iPhone](https://apps.apple.com/us/app/rivolt/id6825161352)
+(US storefront).
 
 What it does today:
 
