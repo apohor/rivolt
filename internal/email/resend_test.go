@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -231,5 +232,23 @@ func TestOperatorAddress(t *testing.T) {
 	var nilClient *Client
 	if got := nilClient.OperatorAddress(); got != "" {
 		t.Errorf("nil client: OperatorAddress() = %q, want empty", got)
+	}
+}
+
+func TestSendRefusedWithoutTheLease(t *testing.T) {
+	c, calls := newTestClient(t, 200, `{"id":"x"}`, nil)
+	refuse := errors.New("not held")
+	c.WithLease(func(context.Context) error { return refuse })
+	err := c.Send(context.Background(), Message{To: "a@example.com", Subject: "s", Text: "t"})
+	if !errors.Is(err, refuse) || atomic.LoadInt32(calls) != 0 {
+		t.Fatalf("err=%v calls=%d: a refused send must not reach the provider", err, *calls)
+	}
+	c.WithLease(nil)
+	if err := c.Send(context.Background(), Message{To: "a@example.com", Subject: "s", Text: "t"}); err != nil || atomic.LoadInt32(calls) != 1 {
+		t.Fatalf("lease removed: err=%v calls=%d", err, *calls)
+	}
+	var nilClient *Client
+	if nilClient.WithLease(nil) != nil {
+		t.Error("WithLease on a nil client must stay nil")
 	}
 }

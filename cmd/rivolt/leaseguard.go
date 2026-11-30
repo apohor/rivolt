@@ -62,20 +62,28 @@ func leaseCheck(g *leaseguard.Guard, client string) func(context.Context) error 
 	return func(ctx context.Context) error { return g.Check(ctx, client) }
 }
 
-// leaseStart reads the lease once so the first request does not see "not held" for a full period, then keeps it fresh until ctx ends.
-func leaseStart(ctx context.Context, g *leaseguard.Guard) {
+// leaseFirstRead reads the lease once so the first request does not see "not held" for a full period. The refresh loop is the registered
+// starter "lease_guard".
+func leaseFirstRead(ctx context.Context, g *leaseguard.Guard) {
 	if g == nil {
 		return
 	}
 	fctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	g.Refresh(fctx)
 	cancel()
-	go g.Run(ctx)
 }
 
 // leaseHeldFunc is what /api/health asks; nil (no lease check at all) when the guard is off.
 func leaseHeldFunc(g *leaseguard.Guard) func() bool {
 	if g == nil {
+		return nil
+	}
+	return g.Held
+}
+
+// leaseEnforcedHeld is the "may background work start" read: nil unless the guard is in enforce mode (log mode refuses nothing).
+func leaseEnforcedHeld(g *leaseguard.Guard) func() bool {
+	if g == nil || g.Mode() != leaseguard.Enforce {
 		return nil
 	}
 	return g.Held

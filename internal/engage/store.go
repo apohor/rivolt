@@ -142,6 +142,11 @@ func (s *pgStore) Mark(ctx context.Context, uid uuid.UUID, kind, key, status str
 	return err
 }
 
+func (s *pgStore) Unclaim(ctx context.Context, uid uuid.UUID, kind, key string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM engagement_sends WHERE user_id = $1 AND kind = $2 AND key = $3 AND status = 'sending'`, uid, kind, key)
+	return err
+}
+
 func (s *pgStore) RecordSkip(ctx context.Context, uid uuid.UUID, kind, key string, ch Channel, status string, now time.Time) (bool, error) {
 	if tok, guarded := fence.From(ctx); guarded {
 		var created bool

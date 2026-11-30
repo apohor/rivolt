@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/apohor/rivolt/internal/leaseguard"
 	"log/slog"
 	"os"
 	"sort"
@@ -34,6 +35,9 @@ type Sender struct {
 	Interval time.Duration
 	Batch    int
 	Lease    time.Duration
+	// Held, when set (RIVOLT_LEASE_GUARD enforce), says whether this site holds the HA lease. While it is false a tick claims nothing: no row is
+	// leased and no attempt is counted.
+	Held func() bool
 
 	mu       sync.Mutex
 	handlers map[string]Handler
@@ -87,6 +91,9 @@ func (s *Sender) registered() ([]string, map[string]Handler) {
 
 // Once runs one tick and returns the rows it handled. Safe on any number of pods: a claim is SKIP LOCKED and leased.
 func (s *Sender) Once(ctx context.Context) (int, error) {
+	if s.Held != nil && !s.Held() {
+		return 0, nil
+	}
 	ks, hs := s.registered()
 	rows, err := s.store.ClaimKinds(ctx, s.owner, ks, s.Batch, s.Lease)
 	if err != nil {
@@ -111,6 +118,9 @@ func (s *Sender) handle(ctx context.Context, r Row, h Handler) {
 	switch {
 	case err == nil:
 		s.finish(ctx, r, "sent", s.store.MarkSent(ctx, r.ID, s.owner))
+	case errors.Is(err, leaseguard.ErrNotHeld):
+		// Not attempted: the lease went between the claim and the send. Hand the row back as if never claimed.
+		s.finish(ctx, r, "", s.store.Return(ctx, r.ID, s.owner))
 	case errors.Is(err, ErrMoot):
 		s.finish(ctx, r, "dropped", s.store.Drop(ctx, r.ID, s.owner))
 	default:
@@ -126,7 +136,9 @@ func (s *Sender) finish(ctx context.Context, r Row, result string, err error) {
 		slog.WarnContext(ctx, "outbox row not recorded", "id", r.ID, "kind", r.Kind, "result", result, "err_not_claimed", errors.Is(err, ErrNotClaimed))
 		return
 	}
-	s.processed.WithLabelValues(r.Kind, result).Inc()
+	if result != "" {
+		s.processed.WithLabelValues(r.Kind, result).Inc()
+	}
 }
 
 // Run ticks until ctx ends.

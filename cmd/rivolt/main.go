@@ -602,8 +602,9 @@ func runServer() {
 		logger.Error("lease guard", "err", err.Error())
 		os.Exit(1)
 	}
-	leaseStart(sigCtx, leaseGuard)
+	leaseFirstRead(sigCtx, leaseGuard)
 	if leaseGuard != nil {
+		role.start("lease_guard", func() { leaseGuard.Run(sigCtx) })
 		logger.Info("lease guard on", "mode", string(leaseGuard.Mode()))
 	}
 	api.SetNavRoutePrecisionObserver(func(result string) { appMetrics.NavRoutePrecisionTotal.WithLabelValues(result).Inc() })
@@ -723,7 +724,7 @@ func runServer() {
 		})
 	}
 	if secret := strings.TrimSpace(os.Getenv("RIVOLT_STRIPE_WEBHOOK_SECRET")); secret != "" && pgPool != nil {
-		wh := &stripebill.Handler{DB: pgPool, Secret: secret, Invalidate: entitlementsSvc.Invalidate, Log: logger,
+		wh := &stripebill.Handler{DB: pgPool, Secret: secret, Invalidate: entitlementsSvc.Invalidate, Log: logger, Lease: leaseCheck(leaseGuard, "stripe"),
 			// The US-only guard: a billing address outside the US is counted and logged (country code only); the account keeps Pro.
 			OnNonUS: func(string) { appMetrics.BillingNonUSTotal.Inc() },
 			// The launch dashboard's counts: deliveries by type and outcome, the lag, and payment failures.
@@ -3383,6 +3384,7 @@ func runServer() {
 			outboxStore = outbox.NewStore(pgPool, appMetrics.Registry())
 		}
 		outboxSender := outbox.NewSender(outboxStore, appMetrics.Registry())
+		outboxSender.Held = leaseEnforcedHeld(leaseGuard)
 		outboxJanitor := outbox.NewJanitor(pgPool, outboxStore, appMetrics.Registry())
 		role.start("outbox_sender", func() { outboxSender.Run(ctx) })
 		role.start("outbox_purge", func() { outboxJanitor.Run(ctx) })

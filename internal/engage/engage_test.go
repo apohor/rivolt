@@ -3,6 +3,8 @@ package engage
 import (
 	"context"
 	"errors"
+	"fmt"
+	"github.com/apohor/rivolt/internal/leaseguard"
 	"sync"
 	"testing"
 	"time"
@@ -59,6 +61,15 @@ func (f *fakeStore) Claim(_ context.Context, m Msg, now, since time.Time, limit 
 	}
 	f.rows[k] = row{"sending", !m.Utility, now}
 	return true, false, nil
+}
+func (f *fakeStore) Unclaim(_ context.Context, _ uuid.UUID, kind, key string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	k := [2]string{kind, key}
+	if f.rows[k].status == "sending" {
+		delete(f.rows, k)
+	}
+	return nil
 }
 func (f *fakeStore) Mark(_ context.Context, _ uuid.UUID, kind, key, status string, _ time.Time) error {
 	f.mu.Lock()
@@ -312,5 +323,20 @@ func TestFencedClaimSendsNothing(t *testing.T) {
 	}
 	if len(seen) != 1 || seen[0] != "k:fenced" {
 		t.Errorf("observed %v", seen)
+	}
+}
+
+// A delivery the lease guard refused is not a failed one: the claim is given back, so the same message is claimed and sent later.
+func TestLeaseRefusedDeliveryIsGivenBackNotFailed(t *testing.T) {
+	f := newFake("UTC", true)
+	e, _ := engine(f, at(12))
+	m := Msg{User: uuid.New(), Kind: "recap", Key: "w", Channel: Email, Toggle: on}
+	out, err := e.Send(context.Background(), m, func(context.Context) error { return fmt.Errorf("send: %w", leaseguard.ErrNotHeld) })
+	if out != NotHeld || err != nil || len(f.rows) != 0 {
+		t.Fatalf("%s %v %v", out, err, f.rows)
+	}
+	var n int
+	if out, _ := send(e, m, &n); out != Sent || n != 1 {
+		t.Errorf("after the lease came back: %s delivered %d", out, n)
 	}
 }
