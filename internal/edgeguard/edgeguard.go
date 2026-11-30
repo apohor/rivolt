@@ -4,7 +4,8 @@
 //
 //   - X-Rivolt-Not-Executed is emitted by THIS middleware only, before any handler runs: "lease" when this site does not hold the lease,
 //     "recovery" when its database is a read-only replica. Anything a handler or a proxied (Ory) response sets for that header is removed
-//     before it reaches the client, so the edge can trust the header to mean "no handler ran".
+//     before it reaches the client, so the edge can trust the header to mean "no handler ran". This covers the app's own handlers and the
+//     reverse proxies behind this router (maps). Ory (auth host) is not behind this middleware: the Worker ignores the header there.
 //   - X-Rivolt-Site names the site that answered.
 //   - X-Rivolt-Visitor-Ip, set by the edge Worker, replaces the visitor address ONLY on a request that carries a valid Access JWT of the
 //     Worker's service token for one of the two origin apps. Without one the header is ignored (and removed), so a visitor cannot choose
@@ -81,7 +82,10 @@ func Middleware(c Config) func(http.Handler) http.Handler {
 					return
 				}
 			}
-			next.ServeHTTP(&stripWriter{ResponseWriter: w}, r)
+			sw := &stripWriter{ResponseWriter: w}
+			next.ServeHTTP(sw, r)
+			// A handler that sets the header and returns without writing gets an implicit 200 from net/http: strip before that goes out.
+			sw.strip()
 		})
 	}
 }

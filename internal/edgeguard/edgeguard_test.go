@@ -100,6 +100,15 @@ func TestHandlerCannotEmitTheSignal(t *testing.T) {
 	}
 }
 
+// A handler that sets the header and returns without writing: net/http sends an implicit 200 with it.
+func TestHeaderSetWithoutAnyWriteIsStripped(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Header().Set(NotExecutedHeader, "lease") })
+	rec := run(t, Config{Site: "lab"}, h, "POST", "10.0.0.1:1", nil)
+	if rec.Result().Header.Get(NotExecutedHeader) != "" {
+		t.Fatal("implicit 200 leaked the header")
+	}
+}
+
 func TestProxiedResponseCannotEmitTheSignal(t *testing.T) {
 	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set(NotExecutedHeader, "lease")

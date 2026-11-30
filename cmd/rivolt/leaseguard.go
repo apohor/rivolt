@@ -102,7 +102,12 @@ func buildEdgeGuard(getenv func(string) string, g *leaseguard.Guard, log *slog.L
 	if g == nil {
 		return nil, nil
 	}
-	cfg := &edgeguard.Config{Site: strings.TrimSpace(getenv("RIVOLT_LEASE_SITE"))}
+	// Every response carries X-Rivolt-Site: the Worker reads an unstamped 401/403 as an Access denial, so a missing or odd value must stop the boot.
+	site := strings.TrimSpace(getenv("RIVOLT_LEASE_SITE"))
+	if site != "lab" && site != "cloud" {
+		return nil, fmt.Errorf("RIVOLT_LEASE_SITE=%q (want lab or cloud)", site)
+	}
+	cfg := &edgeguard.Config{Site: site}
 	team := strings.TrimSpace(getenv("RIVOLT_EDGE_ACCESS_TEAM_DOMAIN"))
 	auds := cfaccess.ParseList(getenv("RIVOLT_EDGE_ACCESS_AUDS"))
 	toks := cfaccess.ParseList(getenv("RIVOLT_EDGE_ACCESS_SERVICE_TOKENS"))
