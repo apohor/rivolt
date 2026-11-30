@@ -363,6 +363,10 @@ export default function LandingPage() {
             Rivian is a trademark of Rivian Automotive, LLC. Rivolt is an independent, open-source project and is not affiliated with, endorsed by
             or sponsored by Rivian.
           </p>
+          <p>
+            Apple and the Apple logo are trademarks of Apple Inc., registered in the U.S. and other countries. App Store is a service mark of Apple
+            Inc., registered in the U.S. and other countries.
+          </p>
           {hosted && <p>Operated by ZeroDowntime LLC · support@rivolt.dev</p>}
         </div>
       </footer>

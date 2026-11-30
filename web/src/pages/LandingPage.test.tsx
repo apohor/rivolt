@@ -41,6 +41,7 @@ describe("LandingPage", () => {
     expect(link).toHaveAttribute("href", "https://apps.apple.com/us/app/rivolt/id6825161352");
     expect(link).toHaveAttribute("rel", "noopener");
     expect(link).not.toHaveAttribute("target");
+    expect(screen.getByText(/Apple and the Apple logo are trademarks of Apple Inc\./)).toBeTruthy();
   });
 
   it("hides the demo links on a self-host without the demo, and always offers connect", () => {
