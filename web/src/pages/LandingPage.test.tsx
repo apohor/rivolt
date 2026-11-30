@@ -34,6 +34,15 @@ describe("LandingPage", () => {
     expect(screen.getByRole("heading", { name: "The route, the stops, the bill." })).toBeTruthy();
   });
 
+  it("offers the iPhone app with Apple's App Store badge", () => {
+    renderPage();
+    expect(screen.getByRole("heading", { name: "The iPhone app is here." })).toBeTruthy();
+    const link = screen.getByRole("img", { name: "Download on the App Store" }).closest("a");
+    expect(link).toHaveAttribute("href", "https://apps.apple.com/us/app/rivolt/id6825161352");
+    expect(link).toHaveAttribute("rel", "noopener");
+    expect(link).not.toHaveAttribute("target");
+  });
+
   it("hides the demo links on a self-host without the demo, and always offers connect", () => {
     renderPage();
     expect(screen.queryByRole("link", { name: /demo|sample trip/i })).toBeNull();

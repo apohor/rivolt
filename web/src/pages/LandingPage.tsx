@@ -8,6 +8,7 @@ import Terrain from "./landing/Terrain";
 import PhoneTour from "./landing/PhoneTour";
 import PlannerShots from "./landing/PlannerShots";
 import { visitSourceProps } from "../lib/visitSource";
+import appStoreBadge from "../assets/landing/app-store-badge.svg";
 import "../styles/landing.css";
 
 // Public main page for signed-out visitors, rendered at "/" only when the
@@ -21,6 +22,10 @@ const REPO = "https://github.com/apohor/rivolt";
 // The public sample-truck demo lives on its own host. On the hosted
 // instance the page links there; a self-host has no such host and shows
 // its in-app /demo only when its operator enabled it.
+// The iPhone app's App Store page (US storefront). The badge is Apple's
+// unmodified black "Download on the App Store" artwork (Apple Marketing
+// Resources), shown at 48 px high with the clear space Apple asks for.
+const APP_STORE_URL = "https://apps.apple.com/us/app/rivolt/id6825161352";
 const DEMO_URL = "https://demo.rivolt.dev";
 // The hero's sample trip (Las Vegas weekend, internal/demo/trips): the CTA
 // opens that same plan, cost included, in the demo planner.
@@ -293,28 +298,26 @@ export default function LandingPage() {
           <div className="wrap">
             <div className="head rv">
               <p className="tag">
-                <b>Coming next</b>
+                <b>New</b>
               </p>
               <h2 id="lp-next-h">
-                The <em>iPhone</em> app.
+                The <em>iPhone</em> app is here.
               </h2>
             </div>
             <div className="lp-bento" style={{ maxWidth: 860 }}>
-              <Tile
-                title={
-                  <>
-                    iPhone app <span className="lp-soon">Coming next</span>
-                  </>
-                }
-                icon={
-                  <>
-                    <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
-                    <path d="M11 18.5h2" />
-                  </>
-                }
-              >
-                The trip planner and your truck, in your pocket.
-              </Tile>
+              <article className="lp-tile rv">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="7" y="2.5" width="10" height="19" rx="2.5" />
+                  <path d="M11 18.5h2" />
+                </svg>
+                <div>
+                  <h3>iPhone app</h3>
+                  <p>Your truck, drives and charges in your pocket: widgets, the charging Live Activity and push alerts.</p>
+                  <a className="lp-appstore" href={APP_STORE_URL} rel="noopener">
+                    <img src={appStoreBadge} alt="Download on the App Store" height={48} />
+                  </a>
+                </div>
+              </article>
             </div>
           </div>
         </section>
