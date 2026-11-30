@@ -37,6 +37,8 @@ while [ $# -gt 0 ]; do
   shift
 done
 [[ "$pr" =~ ^[0-9]{1,6}$ ]] || { echo "usage: scripts/ios-ci-local.sh <PR number> [--only a,b] [--no-status] [--keep]" >&2; exit 2; }
+# A fork PR runs its own steps, project and build phases as this user: refuse unless GitHub says the head is in this repo (fail closed).
+[ "$(gh pr view "$pr" -R "$REPO_SLUG" --json isCrossRepository -q .isCrossRepository 2>/dev/null)" = "false" ] || { echo "refusing PR #$pr: not confirmed as a same-repo PR (fork PRs and API errors are refused)" >&2; exit 2; }
 for t in git gh yq python3 xcodegen xcodebuild; do command -v "$t" >/dev/null 2>&1 || { echo "missing tool: $t" >&2; exit 2; }; done
 
 head_sha="$(gh pr view "$pr" -R "$REPO_SLUG" --json headRefOid -q .headRefOid)" || exit 2
@@ -99,7 +101,7 @@ while IFS= read -r check; do
 import json, sys
 r = json.load(open(sys.argv[1])); sha7, state = sys.argv[2], sys.argv[3]
 t = r.get("totalTestCount")
-counts = f"{r.get('passedTests')} passed, {r.get('failedTests')} failed of {t}" if t is not None else ("tests did not report" if state == "success" else f"failed in '{r.get('failed_step')}'")
+counts = f"{r.get('passedTests')} passed, {r.get('failedTests')} failed, {r.get('skippedTests')} skipped of {t}" if t is not None else ("tests did not report" if state == "success" else f"failed in '{r.get('failed_step')}'")
 print(f"{'passed' if state == 'success' else 'FAILED'} locally on head {sha7}: {counts}; {r['seconds'] // 60} min; {r['xcode']}, xcodegen {r['xcodegen']}")
 PY
 )"

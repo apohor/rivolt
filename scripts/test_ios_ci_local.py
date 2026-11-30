@@ -70,10 +70,30 @@ class T(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.tmp, "should-not-exist")))
 
     def test_step_timeout_kills_and_fails(self):
-        steps = [{"name": "Hang", "timeout-minutes": 0.01, "run": "sleep 30"}]
+        marker = os.path.join(self.tmp, "child-survived")
+        # a child process (as xcodebuild spawns) must die with the step, not keep running
+        steps = [{"name": "Hang", "timeout-minutes": 0.01, "run": f"(sleep 3; touch {marker}) & sleep 30"}]
         rc, res = self.go(wf(steps))
         self.assertEqual(rc, 1)
         self.assertEqual(res["failed_step"], "Hang")
+        import time; time.sleep(4)
+        self.assertFalse(os.path.exists(marker))
+
+    def test_steps_run_with_pipefail_like_github(self):
+        rc, res = self.go(wf([{"name": "Pipe", "run": "false | cat"}]))
+        self.assertEqual(rc, 1)
+        self.assertEqual(res["failed_step"], "Pipe")
+
+    def test_script_refuses_fork_and_api_errors(self):
+        for out, want_rc in (("true", 2), ("", 2)):
+            d = tempfile.mkdtemp()
+            with open(os.path.join(d, "gh"), "w") as f:
+                f.write("#!/bin/sh\n" + ("echo true\n" if out else "exit 1\n"))
+            os.chmod(os.path.join(d, "gh"), 0o755)
+            env = dict(os.environ, PATH=d + ":" + os.environ["PATH"])
+            p = self._run(["bash", os.path.join(ROOT, "scripts", "ios-ci-local.sh"), "123"], env=env, capture_output=True, text=True)
+            self.assertEqual(p.returncode, want_rc)
+            self.assertIn("refusing PR #123", p.stderr)
 
     def test_unsupported_features_refuse(self):
         for steps in ([{"name": "x", "run": "true", "if": "github.event_name == 'push'"}],

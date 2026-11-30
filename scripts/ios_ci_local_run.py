@@ -106,9 +106,9 @@ def runtime_present(rt, dev_dir):
 
 
 def run_step(script, cwd, env, log, timeout):
-    """bash -e -c SCRIPT; output to the log file; the whole process group is killed on timeout. Returns the exit code."""
+    """bash --noprofile --norc -eo pipefail -c SCRIPT (the flags GitHub uses); output to the log file; the whole process group is killed on timeout. Returns the exit code."""
     with open(log, "ab") as lf:
-        p = subprocess.Popen(["bash", "-e", "-c", script], cwd=cwd, env=env, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
+        p = subprocess.Popen(["bash", "--noprofile", "--norc", "-eo", "pipefail", "-c", script], cwd=cwd, env=env, stdout=lf, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             return p.wait(timeout=timeout)
         except subprocess.TimeoutExpired:
