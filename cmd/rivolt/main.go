@@ -602,6 +602,11 @@ func runServer() {
 		logger.Error("lease guard", "err", err.Error())
 		os.Exit(1)
 	}
+	edgeGuard, err := buildEdgeGuard(os.Getenv, leaseGuard, logger)
+	if err != nil {
+		logger.Error("edge guard", "err", err.Error())
+		os.Exit(1)
+	}
 	leaseFirstRead(sigCtx, leaseGuard)
 	if leaseGuard != nil {
 		role.start("lease_guard", func() { leaseGuard.Run(sigCtx) })
@@ -3653,6 +3658,7 @@ func runServer() {
 		WebFS:                 webFS,
 		Version:               version,
 		LeaseHeld:             leaseHeldFunc(leaseGuard),
+		EdgeGuard:             edgeGuard,
 		DB:                    requestDB,         // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
 		SystemDB:              pgPool,            // login, admin and the other system paths (S2-3 moves them here one by one)
 		LoginForgetter:        rememberedRevoker, // plain sign-out also forgets Hydra's remembered login (shared computers)

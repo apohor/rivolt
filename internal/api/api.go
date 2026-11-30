@@ -35,6 +35,7 @@ import (
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/demo"
 	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/edgeguard"
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/engage"
 	"github.com/apohor/rivolt/internal/entitlements"
@@ -338,6 +339,10 @@ type Deps struct {
 	SystemDB *sql.DB
 	// LeaseHeld, when set (RIVOLT_LEASE_GUARD on), is asked by /api/health: false answers 503 "lease not held". nil: no lease check.
 	LeaseHeld func() bool
+	// EdgeGuard, when set (the lease guard is on), wires the app half of the edge Worker contract (internal/edgeguard): X-Rivolt-Site, the
+	// X-Rivolt-Not-Executed refusals (enforce mode only, from LeaseHeld and the database's recovery state), and the Worker's visitor address,
+	// trusted only with a valid Access JWT. nil: nothing is wired.
+	EdgeGuard *edgeguard.Config
 	// RequestPoolOn is set by main when DB is a separate request pool (RIVOLT_REQUEST_DATABASE_URL). With it set, New refuses to build
 	// unless every system-side store is set too: the fallbacks (sysDB, systemSettings, systemSecrets) would otherwise run the system
 	// sites on the request pool, where, for example, account deletion's last-admin count sees only the caller.
@@ -618,6 +623,15 @@ func New(d Deps) http.Handler {
 	// proxy sent it (chi's RealIP trusted forwarding headers from anyone, and
 	// left every visitor behind the load balancer sharing one address).
 	r.Use(clientip.Middleware)
+	if d.EdgeGuard != nil {
+		cfg := *d.EdgeGuard
+		cfg.Held = d.LeaseHeld
+		if cfg.Held != nil && d.SystemDB != nil {
+			cfg.InRecovery = newRecoveryCheck(d.SystemDB, 5*time.Second).inRecovery
+		}
+		cfg.CFHeaderToo = true
+		r.Use(edgeguard.Middleware(cfg))
+	}
 	r.Use(middleware.RequestID)
 	// HTTPMiddleware (a) copies chi's RequestID into our context so
 	// the slog ContextHandler stamps it on every log line, and (b)
