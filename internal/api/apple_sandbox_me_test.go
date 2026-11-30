@@ -57,7 +57,7 @@ func TestAuthMeBillingEnabledForReviewAccount(t *testing.T) {
 			req.Header.Set("X-Rivolt-App-Build", c.build)
 		}
 		rec := httptest.NewRecorder()
-		handleMeEnrichedPlan(newMeAuth(t), nil, false, nil, false, ent, c.iosBilling, c.review)(rec, req)
+		handleMeEnrichedPlan(newMeAuth(t), nil, false, nil, false, ent, c.iosBilling, 0, c.review)(rec, req)
 		var body map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 			t.Fatalf("%s: %v: %s", c.name, err, rec.Body.String())

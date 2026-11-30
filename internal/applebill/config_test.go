@@ -132,3 +132,26 @@ func TestConfigAcceptSandbox(t *testing.T) {
 		t.Errorf("sandbox deployment accepted production: %v", err)
 	}
 }
+
+// RIVOLT_APPLE_IAP_MIN_BUILD gates RIVOLT_BILLING_IOS by build; unset or 0 is no gate, anything else that is not a number is a startup error.
+func TestConfigMinBuild(t *testing.T) {
+	base := map[string]string{"RIVOLT_APPLE_IAP_BUNDLE_ID": "dev.example.test", "RIVOLT_APPLE_IAP_PRODUCTS": "p"}
+	with := func(v string) map[string]string {
+		m := map[string]string{"RIVOLT_APPLE_IAP_MIN_BUILD": v}
+		for a, b := range base {
+			m[a] = b
+		}
+		return m
+	}
+	for v, want := range map[string]int{"": 0, "0": 0, "111": 111, " 111 ": 111} {
+		c, err := ConfigFromEnv(env(with(v)), true)
+		if err != nil || c.MinBuild != want {
+			t.Errorf("%q: %+v %v, want %d", v, c, err, want)
+		}
+	}
+	for _, v := range []string{"abc", "-1", "1.5"} {
+		if _, err := ConfigFromEnv(env(with(v)), true); err == nil {
+			t.Errorf("%q was accepted", v)
+		}
+	}
+}

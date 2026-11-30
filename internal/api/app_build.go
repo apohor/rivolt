@@ -87,6 +87,14 @@ func appBuildAtLeast(r *http.Request, min int) bool {
 	return err == nil && n >= min
 }
 
+// iosMinBuild is RIVOLT_APPLE_IAP_MIN_BUILD (0: no gate), the first build RIVOLT_BILLING_IOS applies to.
+func (d Deps) iosMinBuild() int {
+	if t := d.AppleIAPTransaction; t != nil && t.Config != nil {
+		return t.Config.MinBuild
+	}
+	return 0
+}
+
 // reviewConfig is the StoreKit config while Apple's Sandbox is accepted (App Review window), else nil.
 func (d Deps) reviewConfig() *applebill.Config {
 	if t := d.AppleIAPTransaction; t != nil && t.Config != nil && t.Config.AcceptSandbox {
