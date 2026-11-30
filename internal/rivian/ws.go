@@ -184,6 +184,17 @@ func subscribeLoop(ctx context.Context, run func(context.Context) error, hold Re
 		if errors.Is(err, errWSUnauthenticated) {
 			return err
 		}
+		// The HA lease refused the dial or closed the stream: nothing was attempted against Rivian and nothing is wrong with the feed. A fixed short
+		// wait, no step up the backoff and no hold check, so the stream is back within leaseRefusalDelay (plus jitter) of the lease returning.
+		if isLeaseRefusal(err) {
+			bo.attempt = 0
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-after(jitter(leaseRefusalDelay)):
+			}
+			continue
+		}
 		// Back off 1s → 2s → 4s → … capped at 5m with jitter, HA-
 		// rivian's behaviour; reset after a healthy session (reconnect.go).
 		wait := bo.next()

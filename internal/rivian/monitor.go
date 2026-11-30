@@ -1954,10 +1954,18 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 
 		// Flap detection: a burst of short sessions means a competing
 		// subscriber to the same VIN keeps kicking us (see noteSubEnd).
-		m.noteSubEnd(vehicleID, sessionDur, nudged)
+		// A lease refusal is not a competing subscriber: it is neither a flap nor a backoff step.
+		leaseRefused := isLeaseRefusal(err)
+		if !leaseRefused {
+			m.noteSubEnd(vehicleID, sessionDur, nudged)
+		}
 
 		noteWSReconnect(wsReconnectReason(nudged, watchdogKilled, frames, sessionDur, err))
 		switch {
+		case leaseRefused:
+			m.logger.Info("rivian ws not attempted: this site does not hold the lease",
+				"vehicle", vehicleID, "session_dur", sessionDur.Round(time.Second).String())
+			backoff = leaseRefusalDelay
 		case nudged:
 			// Wake-up nudge from periodicRefresh. Reset backoff so
 			// the next Subscribe call fires immediately.
@@ -2026,7 +2034,9 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		case <-ctx.Done():
 		case <-time.After(jitter(backoff)):
 		}
-		if backoff < 60*time.Second {
+		if leaseRefused {
+			// fixed delay: do not climb the staircase while the lease is elsewhere
+		} else if backoff < 60*time.Second {
 			backoff *= 2
 			if backoff > 60*time.Second {
 				backoff = 60 * time.Second

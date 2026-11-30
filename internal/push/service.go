@@ -66,8 +66,17 @@ type Service struct {
 	// "shot finished" 4 days later.
 	ttlSeconds int
 
+	// lease, when set (RIVOLT_LEASE_GUARD), is asked before every web push send; an error means this site does not hold the HA lease and nothing is sent.
+	lease func(ctx context.Context) error
+
 	// observe, when set, is told the outcome of every send to a push service (see ObserveSends).
 	observe func(channel, host, outcome string)
+}
+
+// WithLease installs the HA lease check for web push sends (nil removes it).
+func (s *Service) WithLease(check func(ctx context.Context) error) *Service {
+	s.lease = check
+	return s
 }
 
 // NewService builds a Service. Callers should only construct one per
@@ -152,8 +161,12 @@ func (s *Service) DeliverPlugInReminder(ctx context.Context, store *Store, soc, 
 		}
 		ok++
 	}
-	ok += s.fanAPNs(ctx, store, p)
+	n, aerr := s.fanAPNsErr(ctx, store, p, false)
+	ok += n
 	if ok == 0 {
+		if aerr != nil {
+			return 0, aerr // the lease refused the sends: not attempted, not failed
+		}
 		if last == nil {
 			last = errors.New("push: no subscription has the plug-in reminder on")
 		}
@@ -272,8 +285,12 @@ func (s *Service) DeliverTireLow(ctx context.Context, store *Store, model string
 		}
 		ok++
 	}
-	ok += s.fanAPNs(ctx, store, p)
+	n, aerr := s.fanAPNsErr(ctx, store, p, false)
+	ok += n
 	if ok == 0 {
+		if aerr != nil {
+			return 0, aerr // the lease refused the sends: not attempted, not failed
+		}
 		if last == nil {
 			last = errors.New("push: no device has the tire-low alert on")
 		}
@@ -348,8 +365,12 @@ func (s *Service) DeliverLeftOpen(ctx context.Context, store *Store, model strin
 		}
 		ok++
 	}
-	ok += s.fanAPNs(ctx, store, p)
+	n, aerr := s.fanAPNsErr(ctx, store, p, false)
+	ok += n
 	if ok == 0 {
+		if aerr != nil {
+			return 0, aerr // the lease refused the sends: not attempted, not failed
+		}
 		if last == nil {
 			last = errors.New("push: no device has the left-open alert on")
 		}
@@ -382,8 +403,12 @@ func (s *Service) DeliverMilestone(ctx context.Context, store *Store, title, bod
 		}
 		ok++
 	}
-	ok += s.fanAPNs(ctx, store, p)
+	n, aerr := s.fanAPNsErr(ctx, store, p, false)
+	ok += n
 	if ok == 0 {
+		if aerr != nil {
+			return 0, aerr // the lease refused the sends: not attempted, not failed
+		}
 		if last == nil {
 			last = errors.New("push: no subscription has milestones on")
 		}
@@ -426,8 +451,12 @@ func (s *Service) DeliverTripRecap(ctx context.Context, store *Store, p Payload)
 		}
 		ok++
 	}
-	ok += s.fanAPNsTo(ctx, store, p, true)
+	n, aerr := s.fanAPNsErr(ctx, store, p, true)
+	ok += n
 	if ok == 0 {
+		if aerr != nil {
+			return 0, aerr // the lease refused the sends: not attempted, not failed
+		}
 		if last == nil {
 			last = errors.New("push: no device has notifications on")
 		}
@@ -559,6 +588,11 @@ func (s *Service) broadcast(store *Store, p Payload, sel selector) {
 // service reports the subscription is gone (404/410) we purge it via
 // the supplied per-user store so the DB doesn't accumulate dead rows.
 func (s *Service) sendOne(ctx context.Context, store *Store, sub Subscription, p Payload) error {
+	if s.lease != nil {
+		if err := s.lease(ctx); err != nil {
+			return err // "not attempted": passed up unchanged, never counted as a push-service refusal and never prunes a subscription
+		}
+	}
 	body, err := json.Marshal(p)
 	if err != nil {
 		return err

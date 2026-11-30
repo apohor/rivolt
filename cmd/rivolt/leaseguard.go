@@ -73,12 +73,10 @@ func leaseFirstRead(ctx context.Context, g *leaseguard.Guard) {
 	cancel()
 }
 
-// leaseHeldFunc is what /api/health asks; nil (no lease check at all) when the guard is off.
+// leaseHeldFunc is what /api/health asks; nil (no lease check at all) unless the guard is in enforce mode. Log mode only counts: a fault in the
+// view (agents unreachable, the time before the first answer) must not turn into a 503 that makes the load balancer drop the lab site.
 func leaseHeldFunc(g *leaseguard.Guard) func() bool {
-	if g == nil {
-		return nil
-	}
-	return g.Held
+	return leaseEnforcedHeld(g)
 }
 
 // leaseEnforcedHeld is the "may background work start" read: nil unless the guard is in enforce mode (log mode refuses nothing).

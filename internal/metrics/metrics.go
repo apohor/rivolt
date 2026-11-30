@@ -1435,7 +1435,7 @@ func New() *Metrics {
 			m.DatedNoticesTotal.WithLabelValues(kind, outcome).Add(0)
 		}
 	}
-	for _, c := range []string{"rivian", "apns", "resend", "stripe", "s3"} {
+	for _, c := range []string{"rivian", "apns", "webpush", "resend", "stripe", "s3"} {
 		for _, r := range []string{"refused", "would_refuse", "allowed_breakglass"} {
 			m.OutboundWhileFenced.WithLabelValues(c, r).Add(0)
 		}
@@ -1597,7 +1597,7 @@ var RivianPermitOps = []string{"__Introspect", "CreateCSRFToken", "GetChargingSc
 	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "SupportedFeatures", "ws_dial", "other"}
 
 // RivianWSReconnectReasons are the label values of rivolt_rivian_ws_reconnects_total; rivian.WSReconnectReasons must list the same (a test in cmd/rivolt).
-var RivianWSReconnectReasons = []string{"nudge", "watchdog", "no_frames", "error", "clean"}
+var RivianWSReconnectReasons = []string{"nudge", "watchdog", "no_frames", "error", "clean", "lease"}
 
 var LeaseFencedKinds = []string{"samples", "drives", "charges", "sends", "redis", "rivian", "vehicle_info"}
 

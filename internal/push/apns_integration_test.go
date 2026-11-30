@@ -18,6 +18,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/leaseguard"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
@@ -558,5 +560,37 @@ func TestAPNsTokenGuardHoldsOnTheRequestPool(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("negative control: %d rows for the token, want 2 (the duplicate this change prevents)", n)
+	}
+}
+
+// A lease refusal is "not attempted": DeliverMilestone returns ErrNotHeld (so engage leaves the message pending, not failed), Apple is not asked,
+// and the device is not pruned.
+func TestDeliverMilestoneLeaseRefusalIsNotAFailure(t *testing.T) {
+	ctx, pool := apnsDB(t)
+	uid, _ := db.EnsureUser(ctx, pool, "apns-lease-a")
+	st, _ := OpenStore(pool, uid)
+	sess := session(t, ctx, pool, uid)
+	if err := st.UpsertAPNsDevice(ctx, sess, APNsDevice{Token: tok(0), Env: EnvProduction, BundleID: "me.apoh.rivolt"}); err != nil {
+		t.Fatal(err)
+	}
+	yes := true
+	if ok, err := st.SetAPNsOptIns(ctx, tok(0), nil, &yes); err != nil || !ok {
+		t.Fatalf("opt-in: %v %v", ok, err)
+	}
+	key, pemKey := testKey(t)
+	var hits int32
+	a := apnsServer(t, key, pemKey, func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&hits, 1) })
+	a.WithLease(func(context.Context) error { return leaseguard.ErrNotHeld })
+	svc := &Service{apns: a, logger: untimedLogger(&bytes.Buffer{})}
+	n, err := svc.DeliverMilestone(ctx, st, "t", "b")
+	if n != 0 || !errors.Is(err, leaseguard.ErrNotHeld) || atomic.LoadInt32(&hits) != 0 {
+		t.Fatalf("n=%d err=%v hits=%d: want 0, ErrNotHeld, no Apple call", n, err, hits)
+	}
+	if devs, _ := st.ListLiveAPNsDevices(ctx); len(devs) != 1 {
+		t.Fatalf("device pruned on a lease refusal: %d left", len(devs))
+	}
+	a.WithLease(nil)
+	if n, err := svc.DeliverMilestone(ctx, st, "t", "b"); err != nil || n != 1 {
+		t.Fatalf("lease held again: n=%d err=%v", n, err)
 	}
 }

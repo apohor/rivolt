@@ -10,7 +10,7 @@ import (
 )
 
 // outboundRE matches the ways this codebase makes an outbound HTTP or WebSocket call.
-var outboundRE = regexp.MustCompile(`\.Do\((req|r|hreq|httpReq|request)\w*\)|websocket\.Dial\(|http\.(Get|Post|Head|PostForm)\(|\.PostForm\(`)
+var outboundRE = regexp.MustCompile(`\.Do\((req|r|hreq|httpReq|request)\w*\)|websocket\.Dial\(|http\.(Get|Post|Head|PostForm)\(|\.PostForm\(|http\.NewRequest(WithContext)?\(|\.SendNotification\(|httputil\.ReverseProxy|smtp\.SendMail\(`)
 
 // inventory lists every non-test file that makes outbound calls and what the HA lease guard does about it. A file that is not here fails the
 // test: whoever adds an outbound call decides, in review, whether it is gated. "guarded:" values name the metric client label.
@@ -18,6 +18,7 @@ var inventory = map[string]string{
 	"internal/rivian/live.go":        "guarded:rivian (checkUpstream, via WithUpstreamGate)",
 	"internal/rivian/ws_mux.go":      "guarded:rivian (acquireMux calls checkUpstream; open streams cut by watchLease)",
 	"internal/push/apns.go":          "guarded:apns (deliver)",
+	"internal/push/service.go":       "guarded:webpush (sendOne, via Service.WithLease)",
 	"internal/email/resend.go":       "guarded:resend (Send)",
 	"internal/stripebill/client.go":  "guarded:stripe (do)",
 	"internal/archive/s3/s3.go":      "guarded:s3 (Put, Delete; reads are not gated)",
@@ -33,6 +34,7 @@ var inventory = map[string]string{
 	"internal/preflight/preflight.go":     "not gated: launch pre-flight probes (reads)",
 	"internal/preflight/alertrules.go":    "not gated: launch pre-flight probes (reads)",
 	"internal/changelog/changelog.go":     "not gated: reads release notes",
+	"internal/maps/proxy.go":              "not gated: reverse proxy to the in-cluster routing and tile services, read only, nothing leaves the cluster",
 	"internal/maps/valhalla.go":           "not gated: routing lookup, read only",
 	"internal/chargers/archive.go":        "not gated: charger data read",
 	"internal/geocoding/photon.go":        "not gated: place search read",

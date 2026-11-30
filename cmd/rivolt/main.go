@@ -884,7 +884,8 @@ func runServer() {
 			pushSvc = push.NewService(serverPushStore, vapid, logger).
 				ObserveSends(func(channel, service, outcome string) {
 					appMetrics.PushSendsTotal.WithLabelValues(channel, service, outcome).Inc()
-				})
+				}).
+				WithLease(leaseCheck(leaseGuard, "webpush"))
 			if cerr := push.CheckVAPIDSubject(vapid.Subject); cerr != nil {
 				logger.Warn("VAPID_SUBJECT will be refused by Apple web push; set a real mailto: or https: contact", "err", cerr.Error())
 			}
