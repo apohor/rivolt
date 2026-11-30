@@ -289,7 +289,7 @@ export default function LandingPage() {
             </Claim>
           </div>
           <p className="fine">
-            Subscribe on the web; iPhone purchase coming soon. Web payments through Stripe; Rivolt never sees your card. Web purchases need a US billing address for now. Self-hosting is complete and free. Unofficial, not affiliated with Rivian.
+            Subscribe on the web or in the iPhone app. Web payments through Stripe; Rivolt never sees your card. Web purchases need a US billing address for now. Self-hosting is complete and free. Unofficial, not affiliated with Rivian.
           </p>
           </div>
         </section>

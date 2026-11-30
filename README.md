@@ -35,7 +35,7 @@ affiliated with, endorsed by or sponsored by Rivian.
 
 The hosted service at rivolt.dev has
 a **free tier** and a **Pro tier**, at $3.99 a month or $34.99 a year. Subscribe on
-the web; iPhone purchase coming soon. Nothing is tracked to sell
+the web or in the iPhone app. Nothing is tracked to sell
 it; counts come from the billing table only.
 
 - **Free:** every drive and charge on every connected vehicle recorded and
