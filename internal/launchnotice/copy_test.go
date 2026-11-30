@@ -85,7 +85,7 @@ func TestLaunchCopyIsPlanV6(t *testing.T) {
 	if strings.Contains(launch, "forecast radar") {
 		t.Error("the launch email's Pro list names forecast radar, which is not live on prod")
 	}
-	if !strings.Contains(free, "iPhone purchase coming soon; the app has no link out to buy.") || strings.Contains(free, "or in the iPhone app") {
-		t.Error("the end-of-year email must be web-first with no iPhone purchase path")
+	if !strings.Contains(free, "on the web (sign in first) or in the iPhone app, $3.99 a month or $34.99 a year") || strings.Contains(free, "coming soon") || strings.Contains(free, "no link out") {
+		t.Error("the end-of-year email must offer the web and the iPhone app, with no coming-soon or no-link wording")
 	}
 }
