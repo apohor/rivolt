@@ -133,7 +133,7 @@ func TestConfigAcceptSandbox(t *testing.T) {
 	}
 }
 
-// RIVOLT_APPLE_IAP_MIN_BUILD gates RIVOLT_BILLING_IOS by build; unset or 0 is no gate, anything else that is not a number is a startup error.
+// RIVOLT_APPLE_IAP_MIN_BUILD gates RIVOLT_BILLING_IOS by build; unset is the default 111, 0 is no gate, anything else that is not a number is a startup error.
 func TestConfigMinBuild(t *testing.T) {
 	base := map[string]string{"RIVOLT_APPLE_IAP_BUNDLE_ID": "dev.example.test", "RIVOLT_APPLE_IAP_PRODUCTS": "p"}
 	with := func(v string) map[string]string {
@@ -143,7 +143,7 @@ func TestConfigMinBuild(t *testing.T) {
 		}
 		return m
 	}
-	for v, want := range map[string]int{"": 0, "0": 0, "111": 111, " 111 ": 111} {
+	for v, want := range map[string]int{"": DefaultMinBuild, "0": 0, "111": 111, " 111 ": 111} {
 		c, err := ConfigFromEnv(env(with(v)), true)
 		if err != nil || c.MinBuild != want {
 			t.Errorf("%q: %+v %v, want %d", v, c, err, want)
