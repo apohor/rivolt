@@ -48,7 +48,7 @@ func mountRootProbes(r chi.Router, d Deps) {
 // mountProbes is the whole router of a role with no public routes: the root probes and /api/health, its stable alias.
 func mountProbes(r chi.Router, d Deps) {
 	mountRootProbes(r, d)
-	r.Get("/api/health", handleHealth(d.Version, d.SystemDB))
+	r.Get("/api/health", handleHealth(d.Version, d.SystemDB, d.LeaseHeld))
 }
 
 // draining is set when this pod starts to shut down (the chart's preStop hook, or SIGTERM): /readyz fails from then on, so the pod is out
@@ -161,13 +161,23 @@ func RunningVersion(build string) string {
 // (pg_is_in_recovery() true, a replica): the Cloudflare load balancer must never send users to a standby whose database is read-only.
 // A query that fails or times out does NOT fail the probe (a database blip must not move traffic), and a nil pool skips the check, so
 // every caller that used /api/health as a plain liveness alias sees no change on a primary. The answer is cached for a few seconds.
-func handleHealth(version string, pool *sql.DB) http.HandlerFunc {
+//
+// With the lease guard on (Deps.LeaseHeld set) it also answers 503 "lease not held" while this site does not hold the HA lease, so the load
+// balancer sends nobody here. /healthz and /readyz are not touched: a fenced pod stays alive and ready and is not restart-looped.
+func handleHealth(version string, pool *sql.DB, leaseHeld ...func() bool) http.HandlerFunc {
 	effective := RunningVersion(version)
 	rec := newRecoveryCheck(pool, 5*time.Second)
+	var held func() bool
+	if len(leaseHeld) > 0 {
+		held = leaseHeld[0]
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		status, ok := http.StatusOK, true
+		reason := ""
 		if rec.inRecovery(r.Context()) {
-			status, ok = http.StatusServiceUnavailable, false
+			status, ok, reason = http.StatusServiceUnavailable, false, "database in recovery (read-only replica)"
+		} else if held != nil && !held() {
+			status, ok, reason = http.StatusServiceUnavailable, false, "lease not held"
 		}
 		out := map[string]any{
 			"ok":      ok,
@@ -175,7 +185,7 @@ func handleHealth(version string, pool *sql.DB) http.HandlerFunc {
 			"time":    time.Now().UTC().Format(time.RFC3339),
 		}
 		if !ok {
-			out["reason"] = "database in recovery (read-only replica)"
+			out["reason"] = reason
 		}
 		writeJSON(w, status, out)
 	}
