@@ -14,7 +14,7 @@
 # this Mac's (the pinned download is skipped); a check whose simulator runtime is not installed here does not run. When a pinned Xcode is not
 # installed (unit-tests-ios-26-compat pins 26.3) the Mac's Xcode is used and the status says "CI uses Xcode 26.3". The job's `tools` (ubuntu) and the label-gated screenshots/appstore jobs are not run.
 #
-# One heavy run at a time: the same lock as ops/ci-local (rivolt-infra), so this never overlaps an infra diff-preview run or another iOS run.
+# One heavy run at a time: the same lock as ops/ci-local (rivolt-infra). An iOS run takes the lock for its whole run and waits for the infra diff-preview slots in use to end; an infra diff-preview waits while this runs.
 # Credentials: the gh token is used only for the status calls; steps run with every token/secret-looking variable removed.
 # Cancelling the queued GitHub run stays a manual step. Work happens in a worktree under ~/rivolt-worktrees (removed on exit unless --keep).
 set -uo pipefail
@@ -65,8 +65,19 @@ cleanup() {
   rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null
 }
 trap cleanup EXIT
-while [ -n "$(docker ps -q --filter label=io.x-k8s.kind.cluster=argocd-diff-preview 2>/dev/null)" ] && [ "$(date +%s)" -lt "$deadline" ]; do
-  echo "lock: a diff-preview cluster started without the lock is still up; waiting"; sleep 30
+# Holding $LOCK stops new infra diff-preview runs from taking a slot (they take the lock only to claim one); wait here for the slots in use
+# ($LOCK.slots/<k>/owner, "<who> pid N ...") and for any diff-preview kind cluster (argocd-diff-preview or argocd-diff-preview-<pr>-<pid>) to end.
+diff_busy() {
+  local o p
+  for o in "$LOCK".slots/*/owner; do
+    [ -f "$o" ] || continue
+    p=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$o" 2>/dev/null)
+    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then return 0; fi
+  done
+  docker ps --format '{{.Label "io.x-k8s.kind.cluster"}}' 2>/dev/null | grep -q '^argocd-diff-preview'
+}
+while diff_busy && [ "$(date +%s)" -lt "$deadline" ]; do
+  echo "lock: a diff-preview run is still using the Mac; waiting"; sleep 30
 done
 
 # --- a clean worktree at the exact head -----------------------------------------------------------------------------------------

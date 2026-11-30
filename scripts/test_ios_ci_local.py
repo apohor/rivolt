@@ -131,5 +131,38 @@ class T(unittest.TestCase):
             self.go(wf([{"name": "x", "run": "true"}]))
 
 
+class DiffBusy(unittest.TestCase):
+    """The iOS run holds the Mac lock and waits for infra diff-preview slots (ops/ci-local/lock.sh in rivolt-infra) to end."""
+
+    def run_fn(self, slots, clusters):
+        import re
+        src = open(os.path.join(ROOT, "scripts", "ios-ci-local.sh")).read()
+        fn = re.search(r"(?ms)^diff_busy\(\) \{.*?^\}", src).group(0)
+        t = tempfile.mkdtemp()
+        os.makedirs(os.path.join(t, "bin"))
+        with open(os.path.join(t, "bin", "docker"), "w") as f:
+            f.write("#!/bin/sh\nprintf '%s\\n' " + " ".join(f"'{c}'" for c in clusters) + "\n")
+        os.chmod(os.path.join(t, "bin", "docker"), 0o755)
+        lock = os.path.join(t, "lock")
+        for k, pid in slots.items():
+            os.makedirs(f"{lock}.slots/{k}")
+            open(f"{lock}.slots/{k}/owner", "w").write(f"x pid {pid} args 1 since 0\n")
+        env = dict(os.environ, PATH=os.path.join(t, "bin") + ":" + os.environ["PATH"])
+        return subprocess.run(["bash", "-c", f'LOCK="{lock}"\n{fn}\ndiff_busy; echo rc=$?'], env=env, capture_output=True, text=True).stdout.strip()
+
+    def test_idle(self):
+        self.assertEqual(self.run_fn({}, ["unrelated"]), "rc=1")
+
+    def test_live_slot_is_busy(self):
+        self.assertEqual(self.run_fn({"1": os.getpid()}, []), "rc=0")
+
+    def test_dead_slot_is_not_busy(self):
+        self.assertEqual(self.run_fn({"1": 999999}, []), "rc=1")
+
+    def test_per_run_and_legacy_cluster_names_are_busy(self):
+        self.assertEqual(self.run_fn({}, ["argocd-diff-preview-880-123"]), "rc=0")
+        self.assertEqual(self.run_fn({}, ["argocd-diff-preview"]), "rc=0")
+
+
 if __name__ == "__main__":
     unittest.main()
