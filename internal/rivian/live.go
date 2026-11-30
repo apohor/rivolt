@@ -79,6 +79,9 @@ type LiveClient struct {
 
 	// upstreamGate, when non-nil, short-circuits outbound calls with its error.
 	upstreamGate func(ctx context.Context) error
+	// streamHeld, when set (RIVOLT_LEASE_GUARD enforce), says whether this site still holds the HA lease. A WebSocket that is already up is
+	// closed within a second of it turning false; new dials are refused by upstreamGate.
+	streamHeld func() bool
 
 	// breaker, when non-nil, observes every classified outcome and
 	// can short-circuit calls before they hit the network. Distinct
@@ -260,6 +263,16 @@ var ErrNeedsReauth = errors.New("rivian: re-authentication required")
 // calls when it returns non-nil. Pass nil to remove.
 func (c *LiveClient) WithUpstreamGate(gate func(ctx context.Context) error) *LiveClient {
 	c.upstreamGate = gate
+	return c
+}
+
+// ErrLeaseLost is the error the subscribers of a WebSocket see when the site lost the HA lease and the stream was closed. It is not a Rivian
+// failure: it must not count against the breaker or the account.
+var ErrLeaseLost = errors.New("rivian: stream closed, this site no longer holds the lease")
+
+// WithStreamLease installs the "does this site hold the lease" read used to cut open streams (nil removes it). Reads memory only.
+func (c *LiveClient) WithStreamLease(held func() bool) *LiveClient {
+	c.streamHeld = held
 	return c
 }
 

@@ -33,6 +33,8 @@ var ErrNotFound = errors.New("s3: no such key")
 
 // Client is one bucket on one endpoint.
 type Client struct {
+	// Lease, when set (RIVOLT_LEASE_GUARD), is asked before every write (Put, Delete); reads are not gated.
+	Lease func(ctx context.Context) error
 	// Endpoint is the service URL, e.g. http://minio.minio.svc:9000.
 	Endpoint  string
 	Region    string // e.g. us-east-1
@@ -72,6 +74,11 @@ func (c *Client) now() time.Time {
 
 // Put stores body under key.
 func (c *Client) Put(ctx context.Context, key string, body []byte, contentType string) error {
+	if c.Lease != nil {
+		if err := c.Lease(ctx); err != nil {
+			return err
+		}
+	}
 	h := http.Header{}
 	if contentType != "" {
 		h.Set("Content-Type", contentType)
@@ -107,6 +114,11 @@ func (c *Client) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 
 // Delete removes key; deleting a missing key is not an error (S3 semantics).
 func (c *Client) Delete(ctx context.Context, key string) error {
+	if c.Lease != nil {
+		if err := c.Lease(ctx); err != nil {
+			return err
+		}
+	}
 	resp, err := c.do(ctx, http.MethodDelete, key, nil, nil, nil)
 	if err != nil {
 		return err

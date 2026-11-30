@@ -41,6 +41,8 @@ type Client struct {
 	hc      *http.Client
 	base    string // override target for tests
 	counter Counter
+	// lease, when set (RIVOLT_LEASE_GUARD), is asked before every send; an error means this site does not hold the HA lease and nothing is sent.
+	lease func(ctx context.Context) error
 	// operatorTo is where operator notices go; empty means the From address.
 	operatorTo string
 }
@@ -130,6 +132,11 @@ func (c *Client) OperatorAddress() string {
 // Send posts a single message. Returns nil on 2xx; the Resend body is
 // surfaced verbatim in the error otherwise so admin logs can show why.
 func (c *Client) Send(ctx context.Context, m Message) error {
+	if c != nil && c.lease != nil {
+		if err := c.lease(ctx); err != nil {
+			return err
+		}
+	}
 	if c == nil {
 		// "not_configured" lands as its own status so the alert
 		// rule can tell "we tried to email but no client wired"
@@ -209,4 +216,13 @@ func safeHeaders(in map[string]string) map[string]string {
 		out[k] = v
 	}
 	return out
+}
+
+// WithLease installs the HA lease check (nil removes it). A refused send returns the check's error unchanged, so the caller's normal
+// "send failed" path runs and nothing is delivered. Safe on a nil client.
+func (c *Client) WithLease(check func(ctx context.Context) error) *Client {
+	if c != nil {
+		c.lease = check
+	}
+	return c
 }
