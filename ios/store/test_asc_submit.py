@@ -45,7 +45,7 @@ class FakeApi:
         if path.startswith("/v1/apps?filter"):
             return 200, {"data": [{"id": "APP", "attributes": {}}]}
         if path.startswith("/v1/apps/APP/appStoreVersions"):
-            doc = {"data": [{"id": "V1", "attributes": {"appVersionState": self.version_state, "appStoreState": self.version_state}}]}
+            doc = {"data": [{"id": "V1", "attributes": {"versionString": "1.5.1", "appVersionState": self.version_state, "appStoreState": self.version_state}}]}
             if self.build:
                 doc["included"] = [{"type": "builds", "id": "B", "attributes": {"version": "111"}}]
             return 200, doc
@@ -90,6 +90,7 @@ class Plan(unittest.TestCase):
         self.assertIn("submission D1: IOS state READY_FOR_REVIEW", text)
         self.assertIn("item I1: subscriptionGroupVersion GV1", text)
         self.assertIn("reuse draft D1", text)
+        self.assertIn("versions on record: 1.5.1 PREPARE_FOR_SUBMISSION", text)
         self.assertIn("already in the draft: subscriptionGroupVersion GV1", text)
         for want in ("add appStoreVersion V1", "add subscriptionVersion SVm", "add subscriptionVersion SVy"):
             self.assertIn("WOULD POST /v1/reviewSubmissionItems " + want, text)

@@ -132,6 +132,11 @@ def lookups(r, d, version, out, blockers):
     builds = [b for b in (found.get("included") or []) if b.get("type") == "builds"]
     L["version"] = v["id"]
     out(f"  appStoreVersion {v['id']}: state {state} (appStoreState {attrs.get('appStoreState')}), build {', '.join((b.get('attributes') or {}).get('version', '?') for b in builds) or 'NONE'}")
+    # Every iOS version on record, so a reader can tell whether any earlier build was ever on the App Store (read only, no blocker).
+    hist = r.get(f"/v1/apps/{app}/appStoreVersions?filter[platform]={PLATFORM}&limit=200")
+    out("  versions on record: " + (", ".join(f"{(h.get('attributes') or {}).get('versionString', '?')} "
+                                              f"{(h.get('attributes') or {}).get('appVersionState') or (h.get('attributes') or {}).get('appStoreState')}"
+                                              for h in _data(hist)) or "none"))
     if state not in EDITABLE_VERSION:
         blockers.append(f"app version {version} is {state}: only {sorted(EDITABLE_VERSION)} can go into a new submission")
     if not builds:
