@@ -40,6 +40,7 @@ jobs:
           cache: false
 
       - name: Create release with commit-derived notes
+        id: create
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
@@ -87,8 +88,18 @@ jobs:
             cp "release-notes/${TAG}.md" /tmp/notes.md
           fi
           gh release create "$TAG" --title "$TAG" --notes-file /tmp/notes.md "${flags[@]}"
+          # Only the run that creates a finals release gets here (a re-run exits above): the Discord step below keys on this.
+          if [ "$kind" = final ]; then echo "created_final=true" >> "$GITHUB_OUTPUT"; fi
           # Which merges move Rivian sessions when they roll (S19 9g). It goes to the job summary, not the public release body, and it is
           # a record: a failure drops the line, not the release.
           if [ -n "$PREV" ] && roles=$(go run ./internal/arch/cmd/mergeroles -from "$PREV" | tail -n 1); then
             echo "$roles" >> "$GITHUB_STEP_SUMMARY"
           fi
+
+      # A finals short notes also go to Discord #releases, once. The secret is only in this step. Empty secret = skipped; a failed post is a
+      # warning (the script always exits 0), never a failed release. Never for an rc.
+      - name: Post the final notes to Discord
+        if: ${{ steps.create.outputs.created_final == 'true' }}
+        env:
+          DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
+        run: bash .github/scripts/discord-release.sh "$GITHUB_REF_NAME"
