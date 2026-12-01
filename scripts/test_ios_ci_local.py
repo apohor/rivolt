@@ -159,8 +159,11 @@ class DiffBusy(unittest.TestCase):
     def test_dead_slot_is_not_busy(self):
         self.assertEqual(self.run_fn({"1": 999999}, []), "rc=1")
 
-    def test_per_run_and_legacy_cluster_names_are_busy(self):
-        self.assertEqual(self.run_fn({}, ["argocd-diff-preview-880-123"]), "rc=0")
+    def test_per_run_cluster_is_busy_only_while_its_pid_is_alive(self):
+        self.assertEqual(self.run_fn({}, [f"argocd-diff-preview-880-{os.getpid()}"]), "rc=0")
+        self.assertEqual(self.run_fn({}, ["argocd-diff-preview-880-999999"]), "rc=1")
+
+    def test_legacy_cluster_name_is_busy(self):
         self.assertEqual(self.run_fn({}, ["argocd-diff-preview"]), "rc=0")
 
 

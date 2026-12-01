@@ -74,7 +74,15 @@ diff_busy() {
     p=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$o" 2>/dev/null)
     if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then return 0; fi
   done
-  docker ps --format '{{.Label "io.x-k8s.kind.cluster"}}' 2>/dev/null | grep -q '^argocd-diff-preview'
+  # a per-run cluster counts only while its run (the pid in its name) is alive; the infra script sweeps orphans on its next run
+  local n
+  for n in $(docker ps --format '{{.Label "io.x-k8s.kind.cluster"}}' 2>/dev/null | sort -u); do
+    case "$n" in
+      argocd-diff-preview) return 0 ;;
+      argocd-diff-preview-*-[0-9]*) kill -0 "${n##*-}" 2>/dev/null && return 0 ;;
+    esac
+  done
+  return 1
 }
 while diff_busy && [ "$(date +%s)" -lt "$deadline" ]; do
   echo "lock: a diff-preview run is still using the Mac; waiting"; sleep 30
