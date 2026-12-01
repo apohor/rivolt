@@ -30,6 +30,8 @@ struct PlanMapScreen: View {
     @State private var detentBeforeMove: PlanSheetDetent?
     /// How far down the map the layer chips reach (with the overlays' padding): the route and its labels are fitted below them.
     @State private var chipsBottom: CGFloat = 0
+    /// The frames of the chips with the status line, the Weather toggle and the Radar button, in the map's space: a pin's label never sits under one.
+    @State private var overlayFrames: [String: CGRect] = [:]
 
     private var metric: Bool { NowFormat.usesMetric }
     /// The Radar button's state lives with the session, so the server is asked once what it has.
@@ -100,6 +102,7 @@ struct PlanMapScreen: View {
             ZStack(alignment: .bottom) {
                 map(coverHeight: cover)
                     .overlay(alignment: .topLeading) { overlays }
+                    .coordinateSpace(name: "planMap")
                 if let v = model.moving {
                     // The stop follows the middle of the map: a crosshair there, and a bar to say what it does and to finish.
                     Image(systemName: "plus.circle").font(.system(size: 30, weight: .light)).foregroundStyle(Theme.accent)
@@ -185,9 +188,12 @@ struct PlanMapScreen: View {
         VStack(alignment: .leading, spacing: 8) {
             PlanLayerChips(model: model)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { chipsBottom = $0 > 0 ? 12 + $0 + 8 : 0 }
+                .measuredOverlay("chips", into: $overlayFrames)
             WeatherToggle(model: model)
+                .measuredOverlay("weather", into: $overlayFrames)
             // The corner stack under the chips: Weather, then Radar (its legend is the strip on the sheet's edge).
             RadarControls(model: radar) { Task { await radar.toggle(source: state.client) } }
+                .measuredOverlay("radar", into: $overlayFrames)
             if model.updating {
                 HStack(spacing: 8) { ProgressView().tint(Theme.textSecondary); Text("Updating route…").themeText(.subline, color: Theme.textPrimary) }
                     .padding(.horizontal, 12).frame(minHeight: 36)
@@ -217,13 +223,13 @@ struct PlanMapScreen: View {
             PlanMap(content: .days(.init(days: trip.days, day: day, weatherOn: model.weatherOn)), focus: model.focusedStop,
                     onStop: { pickLeg(nil); model.focusedStop = $0 }, onLegTag: { pickLeg($0) }, along: model.markers,
                     onLine: { line, fromOrigin in Task { await model.setDayLines(line, startsAtOrigin: fromOrigin, source: state.client) } },
-                    radar: radarLayer, fills: true, bottomInset: coverHeight, topInset: chipsBottom, reframe: reframe, showsCredit: false)
+                    radar: radarLayer, fills: true, bottomInset: coverHeight, topInset: chipsBottom, overlayFrames: overlayFrames.keys.sorted().compactMap { overlayFrames[$0] }, reframe: reframe, showsCredit: false)
         } else if let route = model.plan?.best {
             PlanMap(content: .route(.init(route: route, weather: model.weatherOn ? PlanRouteLogic.Weather(model.plan)?.forecasting(state.designPreview.contains("radar_forecast")) : nil, vias: model.vias,
                                           pendingVias: model.pendingVias, previewLine: model.previewLine)),
                     focus: model.focusedStop, onStop: { pickLeg(nil); model.focusedStop = $0 }, onLegTag: { pickLeg($0) },
                     cursorShare: model.elevationCursor, onCursorShare: PlanElevation.shown(model.plan?.elevationProfile, designPreview: state.designPreview) == nil ? nil : { model.elevationCursor = $0 }, along: model.markers,
-                    onLine: { line, _ in Task { await model.setRoadLine(line, source: state.client) } }, radar: radarLayer, truckAt: forecastOn ? forecastSlot?.t : nil, fills: true, bottomInset: coverHeight, topInset: chipsBottom,
+                    onLine: { line, _ in Task { await model.setRoadLine(line, source: state.client) } }, radar: radarLayer, truckAt: forecastOn ? forecastSlot?.t : nil, fills: true, bottomInset: coverHeight, topInset: chipsBottom, overlayFrames: overlayFrames.keys.sorted().compactMap { overlayFrames[$0] },
                     showsCredit: false, onLongPress: { model.dropPin(lat: $0.lat, lon: $0.lon) },
                     onCenter: model.moving == nil ? nil : { model.moveCenter($0, source: state.client) })
         }
@@ -792,5 +798,15 @@ struct PlanSheetEdge: View {
             }
         }
         .padding(.horizontal, 8).padding(.bottom, 4)
+    }
+}
+
+extension View {
+    /// Reports this view's frame in the plan map's space under `key` (nothing when it draws nothing), padded a little: pins' labels keep clear of it.
+    func measuredOverlay(_ key: String, into frames: Binding<[String: CGRect]>) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .named("planMap")) } action: { f in
+            let padded: CGRect? = f.width > 1 && f.height > 1 ? f.insetBy(dx: -4, dy: -4) : nil
+            if frames.wrappedValue[key] != padded { frames.wrappedValue[key] = padded }
+        }
     }
 }
