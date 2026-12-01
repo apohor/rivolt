@@ -217,6 +217,8 @@ var notOwnerSide = map[string]string{
 	"db.RecordAppleRevokeFailure":             "account deletion",
 	"db.ClaimDueStripeCancels":                "account deletion / retry queue for a deleted account's Stripe subscriptions (internal/stripebill), not an owner-side recorder write",
 	"db.EnqueueStripeRefundCancel":            "refund cancel queue for Stripe subscriptions (internal/stripebill), written by the Stripe webhook: not an owner-side recorder write",
+	"db.QueueGraceEndCancels":                 "payment-grace cancel sweep of the Stripe retrier (internal/stripebill): queues Stripe cancels in the retry queue, not an owner-side recorder write",
+	"db.enqueueStripeGraceCancel":             "payment-grace cancel sweep of the Stripe retrier (internal/stripebill): queues Stripe cancels in the retry queue, not an owner-side recorder write",
 	"db.ResolveStripeRefundCancel":            "refund cancel queue for Stripe subscriptions (internal/stripebill), written by the Stripe webhook: not an owner-side recorder write",
 	"db.MarkStripeCustomerClosed":             "account deletion / retry queue for a deleted account's Stripe subscriptions (internal/stripebill), not an owner-side recorder write",
 	"db.PurgeClosedStripeCustomers":           "account deletion / retry queue for a deleted account's Stripe subscriptions (internal/stripebill), not an owner-side recorder write",
