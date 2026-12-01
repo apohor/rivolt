@@ -385,14 +385,18 @@ export default function TripPlanPage() {
                 </>
               }
               submit={
-                <div className="space-y-2" data-plan-submit-wrap>
+                <>
                   <div className="flex items-center gap-3" data-plan-submit>
                     {planButtonEl}
                     {planSpinnerEl}
                   </div>
-                  {/* Right under the button that was pressed, not under the result area far below it. */}
-                  {(planMutation.error || multidayMutation.isError) && <PlanError error={planMutation.error ?? multidayMutation.error} overnight={!planMutation.error && hasOvernightStops} />}
-                </div>
+                  {/* Right under the button that was pressed, not under the result area far below it; it stays in the flow when the button is pinned. */}
+                  {(planMutation.error || multidayMutation.isError) && (
+                    <div data-plan-submit-error>
+                      <PlanError error={planMutation.error ?? multidayMutation.error} overnight={!planMutation.error && hasOvernightStops} />
+                    </div>
+                  )}
+                </>
               }
             />
         </form>
