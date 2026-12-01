@@ -182,8 +182,9 @@ struct NowCard: View {
                         NowParkedGraph(model: parked)
                         Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                     }
+                    // The charging card: the graph first, the session's figures after it (as the web's phone card).
+                    if soft { NowChargeGraph(model: graphModel); Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true) }
                     NowSlotView(model: slot, soft: soft, noMap: parkedNoMap, pulse: pulseState)
-                    if soft { Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true); NowChargeGraph(model: graphModel) }
                     if let drive, !slot.isParked {
                         Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                         NowDriveGraph(model: drive, destination: isLive ? destination.flatMap { $0.hasFix ? NowDriveGraphModel.destinationLine($0) : nil } : nil)

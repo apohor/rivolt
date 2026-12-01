@@ -75,14 +75,21 @@ struct NowDriveGraph: View {
                     Self.dot(&ctx, now)
                 }
                 if let top = model.top {
-                    let p = at(top.pt)
-                    text(top.label, x: min(max(p.x, padL + 24), now.x - 40), y: max(p.y - 8, 12), anchor: .center, w: w, h: h, color: Theme.textTertiary, halo: true)
+                    let spot = Self.topLabelCenter(top: at(top.pt), label: top.label, speed: speed, soc: soc, now: now, w: w, base: base)
+                    text(top.label, x: spot.x, y: spot.y, anchor: .center, w: w, h: h, color: Theme.textTertiary, halo: true)
                         .accessibilityIdentifier("now-drive-top")
                 }
                 text(w >= 260 ? "Left \(model.startTime)" : model.startTime, x: padL, y: h - 8, anchor: .leading, w: w, h: h, color: Theme.textTertiary)
                 if labelNow { text("now", x: now.x, y: h - 8, anchor: .center, w: w, h: h, color: Theme.textTertiary) }
             }
         }
+    }
+
+    /// Where the top-speed label goes: above its reading as before, but never on the speed or battery line (the nearest free spot when that one is taken).
+    static func topLabelCenter(top: CGPoint, label: String, speed: [CGPoint], soc: [CGPoint], now: CGPoint, w: CGFloat, base: CGFloat, padL: CGFloat = 6) -> CGPoint {
+        let size = NowGraphLabelPlacement.size(of: label)
+        let preferred = CGPoint(x: min(max(top.x, padL + 24), now.x - 40), y: max(top.y - 12, 10))
+        return NowGraphLabelPlacement.place(preferred: preferred, size: size, lines: [speed, soc], bounds: CGRect(x: 0, y: 0, width: w, height: base - 2))
     }
 
     private var legend: some View {

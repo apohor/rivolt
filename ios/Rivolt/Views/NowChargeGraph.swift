@@ -81,9 +81,14 @@ struct NowChargeGraph: View {
             let nowAnchorLeft = !valueLeft || nowBelow
             let nowTextY = nowBelow ? now.y + 24 : max(now.y - 12, 12)
             let nowBox = Self.box(x: nowBelow ? belowX : (valueLeft ? now.x - 10 : now.x + 10), y: nowTextY, tw: nowW, leading: nowAnchorLeft)
-            let startY = max((soc.first?.y ?? 0) - 14, 12)
+            // The start value ("40%") is moved off the pack and power lines when its first spot is on one.
+            let startSize = NowGraphLabelPlacement.size(of: "\(m.startShown)%")
+            let startPref = CGPoint(x: (soc.first?.x ?? 0) + 2 + startSize.width / 2, y: max((soc.first?.y ?? 0) - 14, 12))
+            let startAt = NowGraphLabelPlacement.place(preferred: startPref, size: startSize, lines: [soc, pack, pow], bounds: CGRect(x: 0, y: 0, width: w, height: base - 2))
+            let startX = startAt.x - startSize.width / 2
+            let startY = startAt.y
             let packSpot = Self.packSpot(m: m, pack: pack, soc: soc, pow: pow, now: now, nowBox: nowBox, end: end, pillLeft: pillLeft, pillMidY: pillMidY,
-                                         startBox: labelStartValue ? soc.first.map { Self.box(x: $0.x + 2, y: startY, tw: CGFloat("\(m.startShown)%".count) * 7 * textScale, leading: true) } : nil,
+                                         startBox: labelStartValue ? soc.first.map { _ in Self.box(x: startX, y: startY, tw: CGFloat("\(m.startShown)%".count) * 7 * textScale, leading: true) } : nil,
                                          w: w, h: h, base: base, padL: padL, padR: padR, textScale: textScale)
             ZStack(alignment: .topLeading) {
                 Canvas { ctx, _ in
@@ -132,8 +137,8 @@ struct NowChargeGraph: View {
                 if let end, let pill = m.estimate?.pill {
                     pillView(pill).padding(.trailing, padR).padding(.top, max(end.y - 30, 2)).frame(width: w, height: h, alignment: .topTrailing)
                 }
-                if labelStartValue, let s = soc.first {
-                    text("\(m.startShown)%", x: s.x + 2, y: startY, anchor: .leading, w: w, h: h, color: Theme.textSecondary, strong: false)
+                if labelStartValue, soc.first != nil {
+                    text("\(m.startShown)%", x: startX, y: startY, anchor: .leading, w: w, h: h, color: Theme.textSecondary, strong: false)
                 }
                 if let spot = packSpot, let packNow = m.packNow {
                     text(packNow, x: spot.x, y: spot.y, anchor: spot.leading ? .leading : .trailing, w: w, h: h, color: packInk, strong: true)

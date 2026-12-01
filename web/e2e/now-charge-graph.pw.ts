@@ -112,6 +112,18 @@ test("the time axis gives the session its true share of the charge, never under 
   }
 });
 
+test("on a phone the graph comes before the figures; from 900 px it sits beside them @webkit", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 1000 });
+  await open(page, CASES.ac);
+  const g = (await page.getByTestId("now-charge-graph").boundingBox())!;
+  const slot = (await page.getByTestId("now-slot").boundingBox())!;
+  expect(g.y + g.height).toBeLessThanOrEqual(slot.y + 1);
+  await page.setViewportSize({ width: 1280, height: 1000 });
+  const g2 = (await page.getByTestId("now-charge-graph").boundingBox())!;
+  const slot2 = (await page.getByTestId("now-slot").boundingBox())!;
+  expect(g2.x).toBeGreaterThan(slot2.x + slot2.width - 1);
+});
+
 test("the graph is compact: a fixed height on a phone and on desktop, not the column's @webkit", async ({ page }) => {
   for (const [w, max] of [[393, 160], [1280, 210]] as const) {
     await page.setViewportSize({ width: w, height: 1000 });
