@@ -53,6 +53,7 @@ export function RouteBar({
   const typed = soc.value.trim() !== "" ? Number(soc.value) : null;
   const shown = typed != null && Number.isFinite(typed) ? typed : soc.live;
   const live = typed == null || !Number.isFinite(typed);
+  // No truck: there is no live charge to fall back on (and the server needs a charge to plan), so the slider says to set one, with no "Use live".
   return (
     <>
       <div data-plan-endpoints>
@@ -68,11 +69,11 @@ export function RouteBar({
         <div data-plan-soc-head>
           <span id={`${moreId}-soc`}>Starting SoC</span>
           <output aria-live="polite" htmlFor={`${moreId}-soc-range`}>
-            {shown == null ? "auto" : `${Math.round(shown)}%${live ? " (live)" : ""}`}
+            {shown == null ? "set a charge" : `${Math.round(shown)}%${live ? " (live)" : ""}`}
           </output>
           {!live && (
             <button type="button" data-plan-soc-reset onClick={() => soc.onChange("")}>
-              Use live
+              {soc.live == null ? "Clear" : "Use live"}
             </button>
           )}
         </div>
@@ -83,7 +84,7 @@ export function RouteBar({
           max={100}
           step={1}
           aria-label="Starting SoC"
-          aria-valuetext={shown == null ? "auto" : `${Math.round(shown)} percent${live ? ", live" : ""}`}
+          aria-valuetext={shown == null ? "not set" : `${Math.round(shown)} percent${live ? ", live" : ""}`}
           value={shown ?? 80}
           onChange={(e) => soc.onChange(e.target.value)}
           className="ui-range"

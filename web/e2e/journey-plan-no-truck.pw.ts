@@ -54,7 +54,7 @@ for (const theme of ["dark", "light"] as const) {
       await page.getByRole("link", { name: "Plan" }).click();
       await expect(page).toHaveURL(/\/trips\/plan/);
       await expect(page.locator("[data-plan-form]")).toBeVisible();
-      await expect(page.getByText("Connect your Rivian to get started")).toBeVisible();
+      await expect(page.locator("[data-connect-strip]")).toBeVisible();
       await expect(from.getByRole("button", { name: /Home/ })).toHaveCount(0);
       await shot(page, theme, "01-form");
     });
@@ -137,13 +137,13 @@ for (const theme of ["dark", "light"] as const) {
 
     await test.step("starting charge: with no truck there is no live value, so the slider is the only way", async () => {
       const soc = page.getByRole("slider", { name: "Starting SoC" });
-      await expect(soc).toHaveAttribute("aria-valuetext", "auto");
+      await expect(soc).toHaveAttribute("aria-valuetext", "not set");
+      await expect(page.getByRole("button", { name: "Use live" })).toHaveCount(0);
       await soc.fill("70");
       await expect(soc).toHaveValue("70");
       await expect(page.getByRole("status").filter({ hasText: "70%" })).toBeVisible();
-      await expect(page.getByRole("button", { name: "Use live" })).toBeVisible();
-      await page.getByRole("button", { name: "Use live" }).click();
-      await expect(soc).toHaveAttribute("aria-valuetext", "auto");
+      await page.getByRole("button", { name: "Clear", exact: true }).click();
+      await expect(soc).toHaveAttribute("aria-valuetext", "not set");
       await soc.fill("70");
     });
 

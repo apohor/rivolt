@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { act, cleanup, renderHook } from "@testing-library/react";
-import { formatResultSummaryParts, formatRouteSummary, geocodePlace, useRouteBarCollapse, useRouteBarState, type RouteEnd } from "./routeBar";
+import { formatResultSummaryParts, formatRouteSummary, geocodePlace, placeOfLabel, useRouteBarCollapse, useRouteBarState, type RouteEnd } from "./routeBar";
 
 afterEach(cleanup);
 
@@ -136,5 +136,14 @@ describe("formatResultSummaryParts", () => {
     // A saved place keeps its own label, comma and all; a geocoder locality beats the street.
     expect(route("Denver, Colorado, United States", "Mom's house, Austin", "Mom's house, Austin")).toBe("Denver → Mom's house, Austin");
     expect(route("Denver, Colorado, United States", "12 Main St, Austin, TX, United States", "Austin")).toBe("Denver → Austin");
+  });
+});
+
+describe("placeOfLabel", () => {
+  it("skips a street part so the map end reads as the summary does", () => {
+    expect(placeOfLabel("500 South, St. George, UT, USA")).toBe("St. George");
+    expect(placeOfLabel("Main St & 5th Ave, Austin, TX")).toBe("Austin");
+    expect(placeOfLabel("Fort Collins, CO")).toBe("Fort Collins");
+    expect(placeOfLabel("12 Elm St")).toBe("12 Elm St");
   });
 });

@@ -30,10 +30,13 @@ import { CONNECT_TRUST_LINE, ConnectTrustLines } from "./ConnectTrustLines";
 export default function ConnectRivianPrompt({
   context,
   inline = false,
+  compact = false,
 }: {
   // Page-specific phrase appended to the headline. Keep it short.
   context?: string;
   inline?: boolean;
+  // A strip, not a card: one line and the button, no trust paragraph or sample card. The planner uses it so the form stays on the first screen.
+  compact?: boolean;
 }) {
   const demoEnabled = useDemoEnabled();
   const signupV2 = useDesignPreview("signup_v2");
@@ -65,7 +68,7 @@ export default function ConnectRivianPrompt({
     if (dstate === "found") void owned.refetch();
   }, [dstate]); // eslint-disable-line react-hooks/exhaustive-deps
   // The connect state under signup_v2 (a truckless, signed-out-of-Rivian account): the banner above says nothing more than this card does.
-  useMarkConnectPromptShown(signupV2 && !!status.data?.enabled && !authenticated);
+  useMarkConnectPromptShown((signupV2 || compact) && !!status.data?.enabled && !authenticated);
   if (status.isLoading || !status.data || !status.data.enabled) return null;
   if (authenticated && !noVehicles) return null;
   if (dview) {
@@ -100,6 +103,23 @@ export default function ConnectRivianPrompt({
   const blurb = noVehicles
     ? "Your Rivian sign-in worked, but that account doesn't list a vehicle yet, so there's nothing to record."
     : CONNECT_TRUST_LINE;
+
+  if (compact && !noVehicles) {
+    return (
+      <div data-connect-strip className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-neutral-800 bg-neutral-900/60 px-3 py-2">
+        <div className="min-w-0 text-sm">
+          <span className="font-semibold text-neutral-100">Connect your Rivian</span>
+          {context && <span className="text-neutral-400"> {context}</span>}
+        </div>
+        <Link
+          to="/settings?tab=account#rivian"
+          className="shrink-0 rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white transition hover:bg-emerald-500"
+        >
+          Connect Rivian
+        </Link>
+      </div>
+    );
+  }
 
   // signup_v2: the short card. The Now card is the one form (the same as the onboarding step); the other pages' prompt is a title, one line and a
   // button. The sample truck is inside the form, so there is no second link to it.

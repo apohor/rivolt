@@ -713,7 +713,7 @@ export default function TripPlanPage() {
   ];
   return (
     <div data-plan-next>
-      <ConnectRivianPrompt context="The planner uses your truck's pack, current SoC, and adapter config — connect first for accurate routes." />
+      <ConnectRivianPrompt compact context="for routes that use your truck's real charge." />
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-semibold tracking-tight text-neutral-50">Trip planner</h1>
         <PlanTabs tabs={tabs} value={planTab} onChange={setPlanTab} />
