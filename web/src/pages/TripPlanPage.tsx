@@ -546,6 +546,8 @@ export default function TripPlanPage() {
               plan={displayPlan}
               originLabel={origin?.label ?? ""}
               destLabel={destination?.label ?? ""}
+              originPlace={origin?.place}
+              destPlace={destination?.place}
               advice={displayAdvice}
               adviceLoading={adviceMutation.isPending}
               onAnalyze={() => fireAdvice(displayPlan)}

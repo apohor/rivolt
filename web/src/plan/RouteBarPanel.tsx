@@ -85,10 +85,11 @@ export function RouteBar({
           step={1}
           aria-label="Starting SoC"
           aria-valuetext={shown == null ? "not set" : `${Math.round(shown)} percent${live ? ", live" : ""}`}
-          value={shown ?? 80}
+          value={shown ?? 5}
+          data-unset={shown == null ? "true" : undefined}
           onChange={(e) => soc.onChange(e.target.value)}
           className="ui-range"
-          style={{ "--fill": `${Math.max(0, Math.min(100, (((shown ?? 80) - 5) / 95) * 100))}%` } as React.CSSProperties}
+          style={{ "--fill": `${Math.max(0, Math.min(100, (((shown ?? 5) - 5) / 95) * 100))}%` } as React.CSSProperties}
         />
       </div>
       <div data-plan-more data-open={open ? "true" : undefined}>

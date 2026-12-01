@@ -16,6 +16,8 @@ export function TripPlanResult({
   plan,
   originLabel,
   destLabel,
+  originPlace,
+  destPlace,
   advice,
   adviceLoading,
   onAnalyze,
@@ -32,6 +34,8 @@ export function TripPlanResult({
   plan: TripPlan;
   originLabel: string;
   destLabel: string;
+  originPlace?: string;
+  destPlace?: string;
   advice?: TripAdvice;
   adviceLoading?: boolean;
   onAnalyze?: () => void;
@@ -83,6 +87,8 @@ export function TripPlanResult({
               afterItinerary={afterItinerary}
               allRoutes={plan.Routes}
               originLabel={originLabel}
+              originPlace={originPlace}
+              destPlace={destPlace}
               destLabel={destLabel}
               onAddStop={onAddStop}
               onAddOvernight={onAddOvernight}

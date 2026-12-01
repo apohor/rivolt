@@ -138,12 +138,17 @@ for (const theme of ["dark", "light"] as const) {
     await test.step("starting charge: with no truck there is no live value, so the slider is the only way", async () => {
       const soc = page.getByRole("slider", { name: "Starting SoC" });
       await expect(soc).toHaveAttribute("aria-valuetext", "not set");
+      // Unset reads as unset: the thumb rests at the bottom, not at a value (80) that was never chosen, and any move from there sets the charge.
+      await expect(soc).toHaveValue("5");
       await expect(page.getByRole("button", { name: "Use live" })).toHaveCount(0);
       await soc.fill("70");
       await expect(soc).toHaveValue("70");
       await expect(page.getByRole("status").filter({ hasText: "70%" })).toBeVisible();
       await page.getByRole("button", { name: "Clear", exact: true }).click();
       await expect(soc).toHaveAttribute("aria-valuetext", "not set");
+      await expect(soc).toHaveValue("5");
+      await soc.fill("80");
+      await expect(page.getByRole("status").filter({ hasText: "80%" })).toBeVisible();
       await soc.fill("70");
     });
 

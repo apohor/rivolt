@@ -143,6 +143,8 @@ export function TripRouteMap({
   startsAtOrigin = true,
   originLabel,
   destLabel,
+  originPlace,
+  destPlace,
   legWeather,
   sheetSnap,
   cursorShare = null,
@@ -175,6 +177,9 @@ export function TripRouteMap({
   // The names on the origin and destination pills; without them the waypoints' own names.
   originLabel?: string;
   destLabel?: string;
+  /** The short place name set at the pick: the end pill shows it before it reads the label. */
+  originPlace?: string;
+  destPlace?: string;
   // The weather on each leg (leg i runs from waypoint i to i+1; null where there is none): drawn as a badge on the route, with a "Weather" chip.
   legWeather?: (LegWeatherInfo | null)[];
   // The phone's bottom sheet height (peek, half, full): once it settles, the map's fit and its credits follow the sheet's edge.
@@ -855,7 +860,7 @@ export function TripRouteMap({
           const away = pillAwayFromLine(map.project(ll), awayPoint(i === 0), view.w);
           const name = (i === 0 ? originLabel : destLabel) || w.Name || (i === 0 ? "Origin" : "Destination");
           // An end reads as its place, as the summary names it: a street pick shows its city, not "500 South".
-          const text = shortName(placeOfLabel(name) || name);
+          const text = shortName((i === 0 ? originPlace : destPlace)?.trim() || placeOfLabel(name) || name);
           const size = measurePill(text, true);
           // Away from the line, unless that runs past the map's edge or over a pin or badge: then the first side that fits (else where it was).
           // Nowhere clear of the pins and badges: a place clear of what floats over the map (a pill under the chips or the totals card is not seen), even over a pin.
@@ -1119,7 +1124,7 @@ export function TripRouteMap({
     })().catch((err) => console.warn("map failed to start:", err instanceof Error ? err.message : err));
 
     return () => { for (const c of cleanups.reverse()) c(); };
-  }, [supported, route, fill, dayLabel, originLabel, destLabel, planV2]);
+  }, [supported, route, fill, dayLabel, originLabel, destLabel, originPlace, destPlace, planV2]);
 
   // The charger overlay is one GeoJSON source drawn as circles on the map's canvas: hundreds of chargers cost no DOM nodes.
   function addChargerLayer(map: MLMap) {
