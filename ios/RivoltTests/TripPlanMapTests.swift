@@ -414,5 +414,10 @@ extension TripPlanMapTests {
         XCTAssertEqual(a(360, 393, 22), "bottom-right")
         XCTAssertEqual(a(20, 393, 22), "bottom-left")
         XCTAssertEqual(a(200, 393, 4), "bottom")
+        // A long label wraps at 10 ems (110 pt), so it is 110 pt wide: at 50 pt from either edge it still passes it.
+        XCTAssertEqual(a(50, 393, 30), "bottom-left")
+        XCTAssertEqual(a(393 - 50, 393, 30), "bottom-right")
+        XCTAssertEqual(a(50, 393, 17), "bottom-left")
+        XCTAssertEqual(a(200, 393, 30), "bottom")
     }
 }

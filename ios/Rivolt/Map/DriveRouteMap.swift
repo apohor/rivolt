@@ -895,7 +895,8 @@ struct RouteMapView: UIViewRepresentable {
 
         /// The anchor of each pin's label (`a` on the feature): centred over the pin, or hung from its left or right edge when the text would pass the map's edge.
         static func stopLabelAnchor(x: CGFloat, width: CGFloat, chars: Int) -> String {
-            let half = CGFloat(min(chars, 10)) * 6.4 / 2 + 8
+            // The text wraps at MapLibre's default 10 ems (110 pt at the 11 pt caption): a long label is that wide, not 10 characters.
+            let half = min(CGFloat(chars) * 6.4, 110) / 2 + 8
             if x - half < 0 { return "bottom-left" }
             if x + half > width { return "bottom-right" }
             return "bottom"
