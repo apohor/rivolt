@@ -169,11 +169,11 @@ struct NowCard: View {
             VStack(alignment: .leading, spacing: soft ? 8 : 12) {
                 heroGaugeV2(pictureShown: slot == nil)
                 if parkedSoft, let line = subline { Text(line).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
-                if tidy, driving, isLive, let destination, destination.hasFix {
+                // Now keeps the drive's summary (speed, figures, graph with the destination line); the route map and the destination block are Live's,
+                // so the two screens no longer show the same frame. Without a graph the destination is one block of text, no map.
+                if tidy, driving, isLive, let destination, destination.hasFix, (drive == nil && start == nil) || slot == nil {
                     Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
-                    // With the graph the destination is its one line; the block would say it twice.
-                    if (drive == nil && start == nil) || slot == nil { NowDestinationBlock(destination: destination) }
-                    LiveDestinationMap(destination: destination, height: 180)
+                    NowDestinationBlock(destination: destination)
                 }
                 if let slot {
                     // The rule between the gauge and the slot, as the web's.
@@ -182,8 +182,9 @@ struct NowCard: View {
                         NowParkedGraph(model: parked)
                         Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                     }
+                    // The charging card: the graph first, the session's figures after it (as the web's phone card).
+                    if soft { NowChargeGraph(model: graphModel); Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true) }
                     NowSlotView(model: slot, soft: soft, noMap: parkedNoMap, pulse: pulseState)
-                    if soft { Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true); NowChargeGraph(model: graphModel) }
                     if let drive, !slot.isParked {
                         Rectangle().fill(Theme.border).frame(height: 1).accessibilityHidden(true)
                         NowDriveGraph(model: drive, destination: isLive ? destination.flatMap { $0.hasFix ? NowDriveGraphModel.destinationLine($0) : nil } : nil)

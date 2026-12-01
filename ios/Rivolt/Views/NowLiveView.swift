@@ -67,7 +67,10 @@ struct NowLiveView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Back to Now")
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Back")
+        .accessibilityHint("Returns to Now")
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("live-back")
     }
 

@@ -65,6 +65,10 @@ final class NowChargeGraphUITests: XCTestCase {
         XCTAssertTrue(graph.label.contains("pack temperature"), "the graph says the pack now: \(graph.label)")
         XCTAssertFalse(card.label.contains(" pack."), "no hero pack figure: \(card.label)")
         XCTAssertFalse(card.label.contains("Pack temperature"), "no pack temperature row: \(card.label)")
+        // The graph comes first, the session's figures after it.
+        let figures = element(app, "now-slot-figures")
+        XCTAssertTrue(figures.exists)
+        XCTAssertLessThanOrEqual(graph.frame.maxY, figures.frame.minY + 1, "the charge graph is above the figures, not below")
         shot(app, "now-charge-graph-top")
         let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
         from.press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25)))
