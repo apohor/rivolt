@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/entitlements"
 )
 
 // AccountClosure is the Stripe step of every account deletion (self-service, admin and the inactive purge): before the account's rows go,
@@ -150,6 +151,12 @@ func (c *AccountClosure) RunRetrier(ctx context.Context, interval time.Duration)
 
 // RetryOnce runs one pass: retry what is due, purge old tombstones, report the backlog.
 func (c *AccountClosure) RetryOnce(ctx context.Context) {
+	// Grace that has run out: queue the cancel first, so the claim below picks it up in this pass.
+	if n, err := db.QueueGraceEndCancels(ctx, c.DB, entitlements.Grace, retryBatch); err != nil {
+		c.logger().Warn("stripe cancel: grace-end sweep failed", "err", err.Error())
+	} else if n > 0 {
+		c.logger().Info("stripe cancel: queued after the payment grace ended", "count", n)
+	}
 	if c.Client != nil {
 		due, err := db.ClaimDueStripeCancels(ctx, c.DB, retryBatch)
 		if err != nil {

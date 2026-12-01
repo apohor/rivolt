@@ -39,6 +39,59 @@ func EnqueueStripeRefundCancel(ctx context.Context, tx *sql.Tx, customer string)
 	return err
 }
 
+// QueueGraceEndCancels queues, once, the Stripe cancel of every paid subscription whose renewal failed and whose grace (grace after its period
+// end) has run out, so Stripe's own payment retries cannot charge a person whose Pro has ended. It reuses the refund cancel (subscriptions
+// only; the account and the Stripe customer stay). Each row is marked in the transaction that queues it, and rows are taken with SKIP LOCKED,
+// so a repeated pass or a second replica never queues one twice. A row that went back to active (a payment inside the grace) is never taken.
+// It returns how many were queued.
+func QueueGraceEndCancels(ctx context.Context, d *sql.DB, grace time.Duration, limit int) (int, error) {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	rows, err := tx.QueryContext(ctx, `
+		SELECT e.user_id, c.stripe_customer_id
+		  FROM entitlements e
+		  JOIN billing_customers c ON c.user_id = e.user_id
+		 WHERE e.source = 'stripe' AND e.status = 'past_due' AND e.current_period_end IS NOT NULL
+		   AND e.current_period_end + make_interval(secs => $1) <= now()
+		   AND e.grace_cancel_queued_at IS NULL
+		   AND c.stripe_customer_id LIKE 'cus\_%'
+		 ORDER BY e.current_period_end
+		 LIMIT $2
+		   FOR UPDATE OF e SKIP LOCKED`, grace.Seconds(), limit)
+	if err != nil {
+		return 0, err
+	}
+	type due struct {
+		user     uuid.UUID
+		customer string
+	}
+	var list []due
+	for rows.Next() {
+		var x due
+		if err := rows.Scan(&x.user, &x.customer); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		list = append(list, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, x := range list {
+		if err := EnqueueStripeRefundCancel(ctx, tx, x.customer); err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE entitlements SET grace_cancel_queued_at = now() WHERE user_id = $1 AND source = 'stripe'`, x.user); err != nil {
+			return 0, err
+		}
+	}
+	return len(list), tx.Commit()
+}
+
 // ResolveStripeRefundCancel removes a customer's queued refund cancellation once it has been done.
 func ResolveStripeRefundCancel(ctx context.Context, d *sql.DB, customer string) error {
 	_, err := d.ExecContext(ctx, `DELETE FROM idp_delete_failures WHERE kind = 'stripe' AND username = $1 AND error LIKE $2`, stripeQueueKey(customer), refundMarker+"%")
