@@ -88,7 +88,7 @@ func TestBaselineOnAnEmptyDatabaseThenNoWrites(t *testing.T) {
 	}
 }
 
-// A database that has some of what the baseline covers is refused, naming the release to upgrade to, and is not touched.
+// A database that is missing one of the migrations the baseline covers (the newest of them: later migrations are not covered) is refused, naming the release to upgrade to, and is not touched.
 func TestBaselineRefusesAPartialDatabase(t *testing.T) {
 	ctx := context.Background()
 	d, err := db.OpenNoMigrate(ctx, testpg.Fresh(ctx, t))
@@ -99,7 +99,7 @@ func TestBaselineRefusesAPartialDatabase(t *testing.T) {
 	if err := db.Migrate(ctx, d); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.ExecContext(ctx, `DELETE FROM migrations WHERE id IN (SELECT id FROM migrations ORDER BY id DESC LIMIT 1 OFFSET 3)`); err != nil {
+	if _, err := d.ExecContext(ctx, `DELETE FROM migrations WHERE id = (SELECT id FROM migrations WHERE id <= '0123_trip_shares' ORDER BY id DESC LIMIT 1)`); err != nil {
 		t.Fatal(err)
 	}
 	before := migrationStamps(t, ctx, d)
