@@ -27,11 +27,11 @@ enum NowGraphLabelPlacement {
     }
 
     /// The centre for a label of `size`: `preferred` when its box is clear of every line, else the nearest clear spot (tried above, then beside, then below, nearer first)
-    /// inside `bounds`; `preferred` again when nothing is clear.
-    static func place(preferred: CGPoint, size: CGSize, lines: [[CGPoint]], bounds: CGRect) -> CGPoint {
+    /// inside `bounds` and within `maxDx`/`maxDy` of `preferred` (a label that names a point stays by that point); `preferred` again when nothing is clear.
+    static func place(preferred: CGPoint, size: CGSize, lines: [[CGPoint]], bounds: CGRect, maxDx: CGFloat = 90, maxDy: CGFloat = 60) -> CGPoint {
         var tried: [CGPoint] = [preferred]
-        for dy in stride(from: CGFloat(0), through: 60, by: 6) {
-            for dx in [CGFloat(0), -1, 1].flatMap({ s in stride(from: CGFloat(0), through: 90, by: 10).map { $0 * s } }) {
+        for dy in stride(from: CGFloat(0), through: maxDy, by: 6) {
+            for dx in [CGFloat(0), -1, 1].flatMap({ s in stride(from: CGFloat(0), through: maxDx, by: 10).map { $0 * s } }) {
                 for sign in [CGFloat(-1), 1] where !(dy == 0 && sign > 0) {
                     tried.append(CGPoint(x: preferred.x + dx, y: preferred.y + sign * dy))
                 }

@@ -84,7 +84,7 @@ struct NowChargeGraph: View {
             // The start value ("40%") is moved off the pack and power lines when its first spot is on one.
             let startSize = NowGraphLabelPlacement.size(of: "\(m.startShown)%")
             let startPref = CGPoint(x: (soc.first?.x ?? 0) + 2 + startSize.width / 2, y: max((soc.first?.y ?? 0) - 14, 12))
-            let startAt = NowGraphLabelPlacement.place(preferred: startPref, size: startSize, lines: [soc, pack, pow], bounds: CGRect(x: 0, y: 0, width: w, height: base - 2))
+            let startAt = NowGraphLabelPlacement.place(preferred: startPref, size: startSize, lines: [soc, pack, pow], bounds: CGRect(x: 0, y: 0, width: w, height: base - 2), maxDx: 20, maxDy: 30)
             let startX = startAt.x - startSize.width / 2
             let startY = startAt.y
             let packSpot = Self.packSpot(m: m, pack: pack, soc: soc, pow: pow, now: now, nowBox: nowBox, end: end, pillLeft: pillLeft, pillMidY: pillMidY,

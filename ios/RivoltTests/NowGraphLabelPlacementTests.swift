@@ -41,4 +41,17 @@ final class NowGraphLabelPlacementTests: XCTestCase {
         XCTAssertEqual(spot, CGPoint(x: 100, y: 68))
         XCTAssertFalse(NowGraphLabelPlacement.hits(NowGraphLabelPlacement.box(spot, size), lines: [speed]))
     }
+
+    /// The charging graph's start label ("40%") names the start of the battery line: when the pack line crosses its first spot it moves a little, never along the plot to the current point.
+    func testTheStartLabelStaysByTheStartPointNotTheCurrentOne() {
+        let start = CGPoint(x: 6, y: 100), now = CGPoint(x: 150, y: 60)
+        let soc = [start, CGPoint(x: 80, y: 80), now]
+        let pack = [CGPoint(x: 6, y: 96), CGPoint(x: 30, y: 80), CGPoint(x: 80, y: 52), now]
+        let size = NowGraphLabelPlacement.size(of: "40%")
+        let pref = CGPoint(x: start.x + 2 + size.width / 2, y: start.y - 14)
+        let spot = NowGraphLabelPlacement.place(preferred: pref, size: size, lines: [soc, pack], bounds: CGRect(x: 0, y: 0, width: w, height: base), maxDx: 20, maxDy: 30)
+        XCTAssertLessThanOrEqual(abs(spot.x - pref.x), 20, "within reach of its own point")
+        XCTAssertLessThanOrEqual(abs(spot.y - pref.y), 30)
+        XCTAssertLessThan(hypot(spot.x - start.x, spot.y - start.y), hypot(spot.x - now.x, spot.y - now.y), "nearer the start point than the current one")
+    }
 }
