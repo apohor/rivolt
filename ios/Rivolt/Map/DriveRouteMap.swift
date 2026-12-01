@@ -599,7 +599,7 @@ struct RouteMapView: UIViewRepresentable {
             let stops: [MLNPointFeature] = d.stops.enumerated().map { i, s in
                 let f = MLNPointFeature()
                 f.coordinate = CLLocationCoordinate2D(latitude: s.coord.lat, longitude: s.coord.lon)
-                f.attributes = ["i": i, "label": MapGlyphs.drawable(s.label)]
+                f.attributes = ["i": i, "label": MapGlyphs.drawable(s.label), "a": "bottom"]
                 return f
             }
             let along: [MLNPointFeature] = d.along.enumerated().map { i, s in
@@ -641,6 +641,7 @@ struct RouteMapView: UIViewRepresentable {
             MapLoadWatch.clear(style, prefix: RouteMapView.sourceID)
             sources = [:]
             legTagSides = []
+            stopAnchors = []
             for (name, shape) in Self.shapes(drawing) {
                 let s = MLNShapeSource(identifier: "\(RouteMapView.sourceID)-\(name)", shape: shape, options: nil)
                 style.addSource(s)
@@ -731,7 +732,8 @@ struct RouteMapView: UIViewRepresentable {
                 text.textColor = NSExpression(forConstantValue: UIColor(Theme.textPrimary))
                 text.textHaloColor = NSExpression(forConstantValue: UIColor(Theme.background))
                 text.textHaloWidth = NSExpression(forConstantValue: 1.5)
-                text.textAnchor = NSExpression(forConstantValue: "bottom")
+                // "a" is the side the label hangs from its pin (reflowStopLabels): centred, or pulled in from the map's edge so it is not cut off.
+                text.textAnchor = NSExpression(forKeyPath: "a")
                 text.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -1.1)))
                 style.addLayer(text)
                 // The weather on each leg, as a label beside the line: a label that would lie over another is left out by the map itself.
@@ -857,6 +859,7 @@ struct RouteMapView: UIViewRepresentable {
             guard !sources.isEmpty else { return }
             for (name, shape) in Self.shapes(d) { sources[name]?.shape = shape }
             legTagSides = []
+            stopAnchors = []
             // The snapped line replaced the recorded one: its runs (and so its gradient layers) are different ones. Start the map's layers over.
             if runsChanged, let style = map.style { styleLoaded(map, style) }
             // Picking a stop only moves the ring: the camera stays where the person left it, except that on a map that can be panned a stop
@@ -890,9 +893,36 @@ struct RouteMapView: UIViewRepresentable {
             source.shape = MLNShapeCollectionFeature(shapes: tags)
         }
 
+        /// The anchor of each pin's label (`a` on the feature): centred over the pin, or hung from its left or right edge when the text would pass the map's edge.
+        static func stopLabelAnchor(x: CGFloat, width: CGFloat, chars: Int) -> String {
+            let half = CGFloat(min(chars, 10)) * 6.4 / 2 + 8
+            if x - half < 0 { return "bottom-left" }
+            if x + half > width { return "bottom-right" }
+            return "bottom"
+        }
+        private var stopAnchors: [String] = []
+        private func reflowStopLabels(_ map: MLNMapView) {
+            let w = map.bounds.width
+            guard w > 0, let source = sources["stops"] else { return }
+            let anchors = drawing.stops.map { s -> String in
+                let x = map.convert(CLLocationCoordinate2D(latitude: s.coord.lat, longitude: s.coord.lon), toPointTo: map).x
+                return Self.stopLabelAnchor(x: x, width: w, chars: s.label.count)
+            }
+            guard anchors != stopAnchors, anchors.count == drawing.stops.count else { return }
+            stopAnchors = anchors
+            let stops: [MLNPointFeature] = drawing.stops.enumerated().map { i, s in
+                let f = MLNPointFeature()
+                f.coordinate = CLLocationCoordinate2D(latitude: s.coord.lat, longitude: s.coord.lon)
+                f.attributes = ["i": i, "label": MapGlyphs.drawable(s.label), "a": anchors[i]]
+                return f
+            }
+            source.shape = MLNShapeCollectionFeature(shapes: stops)
+        }
+
         private var drawnLegTags: [DrawnLabel]?
         override func rendered(_ map: MLNMapView) {
             reflowLegTags(map)
+            reflowStopLabels(map)
             guard let onDrawnLegTags else { return }
             let drawn = map.visibleFeatures(in: map.bounds, styleLayerIdentifiers: Self.legTagLayers).compactMap { f -> DrawnLabel? in
                 guard let text = f.attribute(forKey: "t") as? String else { return nil }

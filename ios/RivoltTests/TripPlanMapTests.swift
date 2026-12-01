@@ -406,4 +406,13 @@ extension TripPlanMapTests {
         XCTAssertEqual(d.legTags, [tag])
         XCTAssertEqual(d.pieces, base.pieces, "the line itself is not touched")
     }
+
+    /// #2582: a pin's label ("Night: <hotel>") is hung from the pin's side when its text would pass the map's edge.
+    func testStopLabelAnchorKeepsTheTextInsideTheMap() {
+        let a = RouteMapView.Coordinator.stopLabelAnchor
+        XCTAssertEqual(a(200, 393, 22), "bottom")
+        XCTAssertEqual(a(360, 393, 22), "bottom-right")
+        XCTAssertEqual(a(20, 393, 22), "bottom-left")
+        XCTAssertEqual(a(200, 393, 4), "bottom")
+    }
 }
