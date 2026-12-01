@@ -24,7 +24,7 @@ func graceRig(t *testing.T, name string, periodEndAgo time.Duration) (*rig, *fak
 		INSERT INTO entitlements (user_id, source, status, current_period_end, external_id)
 		VALUES ($1, 'stripe', 'past_due', now() - $2::interval, $3)
 		ON CONFLICT (user_id, source) DO UPDATE SET status = 'past_due', current_period_end = EXCLUDED.current_period_end, grace_cancel_queued_at = NULL`,
-		r.uid, periodEndAgo.String(), "sub_"+r.uid.String()[:8]); err != nil {
+		r.uid, periodEndAgo.String(), "sub_a"); err != nil {
 		t.Fatal(err)
 	}
 	f := newFakeStripe(t)
@@ -124,4 +124,34 @@ func TestActiveWebhookClearsTheMark(t *testing.T) {
 		t.Error("an active row keeps the queued mark")
 	}
 	_ = cust
+}
+
+// A person who subscribed again after the grace (a new live subscription B on the same customer) keeps B: the grace cancel is only for the
+// subscription that was past due.
+func TestGraceCancelLeavesANewSubscriptionAlone(t *testing.T) {
+	r, f, cust := graceRig(t, "grace-new-sub", entitlements.Grace+time.Hour)
+	f.fail = true
+	var pending int
+	c := closureFor(r, f, &pending)
+	c.RetryOnce(context.Background()) // queued, Stripe down
+	f.fail = false
+	f.subs[cust] = [][2]string{{"sub_a", "past_due"}, {"sub_b", "active"}}
+	if _, err := r.pool.Exec(`UPDATE idp_delete_failures SET last_tried = now() - interval '2 hours' WHERE kind = 'stripe' AND username = $1`, "stripe:"+cust); err != nil {
+		t.Fatal(err)
+	}
+	c.RetryOnce(context.Background())
+	if strings.Join(f.deleted, ",") != "sub_a" {
+		t.Fatalf("cancelled %v, want only sub_a", f.deleted)
+	}
+}
+
+// Paid at Stripe after the grace but before the cancel ran: nothing is cancelled and the row is resolved.
+func TestGraceCancelSkipsASubscriptionPaidInTheMeantime(t *testing.T) {
+	r, f, cust := graceRig(t, "grace-paid", entitlements.Grace+time.Hour)
+	f.subs[cust] = [][2]string{{"sub_a", "active"}}
+	var pending int
+	closureFor(r, f, &pending).RetryOnce(context.Background())
+	if len(f.deleted) != 0 || r.queuedCancels(cust) != 0 {
+		t.Fatalf("cancelled %v queued=%d, want nothing cancelled and the row resolved", f.deleted, r.queuedCancels(cust))
+	}
 }

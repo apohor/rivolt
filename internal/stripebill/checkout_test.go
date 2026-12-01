@@ -212,6 +212,17 @@ func newFakeStripe(t *testing.T) *fakeStripe {
 			f.gone[id] = true
 			f.customersDeleted = append(f.customersDeleted, id)
 			_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "deleted": true})
+		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/subscriptions/"):
+			id := strings.TrimPrefix(r.URL.Path, "/v1/subscriptions/")
+			for _, list := range f.subs {
+				for _, sb := range list {
+					if sb[0] == id {
+						_ = json.NewEncoder(w).Encode(map[string]any{"id": id, "status": sb[1]})
+						return
+					}
+				}
+			}
+			http.NotFound(w, r)
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/v1/subscriptions/"):
 			id := strings.TrimPrefix(r.URL.Path, "/v1/subscriptions/")
 			f.deleted = append(f.deleted, id)

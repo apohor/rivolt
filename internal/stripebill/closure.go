@@ -166,7 +166,10 @@ func (c *AccountClosure) RetryOnce(ctx context.Context) {
 			cctx, cancel := context.WithTimeout(ctx, cancelTimeout)
 			var rep CloseReport
 			var cerr error
-			if it.Refund {
+			if it.GraceSub != "" {
+				// The payment grace ended: only that subscription, only if it is still unpaid at Stripe.
+				_, cerr = c.Client.CancelSubscriptionIfUnpaid(cctx, it.GraceSub)
+			} else if it.Refund {
 				// A refunded customer keeps the account and the Stripe customer: only the subscriptions end.
 				_, cerr = c.Client.CancelCustomerSubscriptions(cctx, it.Customer)
 			} else {

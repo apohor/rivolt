@@ -212,6 +212,34 @@ func (c *Client) Price(ctx context.Context, id string) (Price, error) {
 	return p, nil
 }
 
+// CancelSubscriptionIfUnpaid cancels one subscription at once (no proration, no invoice) only while Stripe still reports it past_due or
+// unpaid, and says whether it did. A subscription that was paid since, was cancelled already, or is gone is left alone. Used when the payment
+// grace ends: it never touches another subscription of the same customer.
+func (c *Client) CancelSubscriptionIfUnpaid(ctx context.Context, sub string) (bool, error) {
+	var out struct {
+		Status string `json:"status"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/v1/subscriptions/"+url.PathEscape(sub), nil, "", &out); err != nil {
+		var se *Error
+		if errors.As(err, &se) && se.Status == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	if out.Status != "past_due" && out.Status != "unpaid" {
+		return false, nil
+	}
+	form := url.Values{"invoice_now": {"false"}, "prorate": {"false"}}
+	if err := c.do(ctx, http.MethodDelete, "/v1/subscriptions/"+url.PathEscape(sub)+"?"+form.Encode(), nil, "", nil); err != nil {
+		var se *Error
+		if errors.As(err, &se) && se.Status == http.StatusNotFound {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
 // CancelCustomerSubscriptions cancels, at once and without proration or an invoice, every subscription of a customer that is not already
 // over, and returns how many it cancelled. A customer Stripe does not know (404) has nothing to cancel. Idempotent: a subscription
 // cancelled by an earlier attempt is no longer listed as live. Used when an account is deleted: a deleted account is never charged again.
