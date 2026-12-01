@@ -212,6 +212,16 @@
 :root [data-plan-form] [data-plan-submit] > button {
   padding-block: 0.65rem;
 }
+/* On a phone the Plan button stays above the tab bar while the form is taller than the screen (a short phone, Safari's bars, a large text size):
+   pinned 0.5rem over the 3.5rem tab bar, and back in its place once the page is scrolled to it. */
+/* (Not on a screen under 30rem tall, such as Safari at its largest text size: there a pinned button would cover the fields.) */
+@media (max-width: 767.98px) and (min-height: 30rem) {
+  :root [data-plan-form] [data-plan-submit-wrap] {
+    position: sticky;
+    bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.5rem);
+    z-index: 5;
+  }
+}
 
 
 /* Plan tabs (plumbing defaults; the look is ux's): a segmented control. */

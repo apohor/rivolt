@@ -385,7 +385,7 @@ export default function TripPlanPage() {
                 </>
               }
               submit={
-                <div className="space-y-2">
+                <div className="space-y-2" data-plan-submit-wrap>
                   <div className="flex items-center gap-3" data-plan-submit>
                     {planButtonEl}
                     {planSpinnerEl}
