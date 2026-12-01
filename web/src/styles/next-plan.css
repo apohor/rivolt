@@ -216,15 +216,16 @@
   order: 4;
 }
 /* On a phone the Plan button stays above the tab bar while the form is taller than the screen (a short phone, Safari's bars, a large text size):
-   pinned 0.5rem over the 3.5rem tab bar on the form's own surface, and back in its place once the page is scrolled to it. A field tabbed to
+   pinned to the 3.5rem tab bar on the form's own surface, and back in its place once the page is scrolled to it. A field tabbed to
    scrolls in clear of the button and the tab bar. Not on a screen under 30rem tall (Safari at its largest text size): there a pinned button
    would cover the fields. */
 @media (max-width: 767.98px) and (min-height: 30rem) {
   :root [data-plan-form] [data-plan-submit] {
     position: sticky;
-    bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px) + 0.5rem);
+    bottom: calc(3.5rem + env(safe-area-inset-bottom, 0px));
     z-index: 5;
-    padding-block: 0.5rem;
+    /* Solid from well above the button (a slider thumb's glow reaches up to 1rem) down to the tab bar: nothing scrolls into view around it. */
+    padding-block: 1rem 0.5rem;
     background: var(--color-neutral-900);
   }
   :root[data-theme='light'] [data-plan-form] [data-plan-submit] {

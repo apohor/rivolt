@@ -39,6 +39,18 @@ test("phone 320x568: tabbing through the form keeps the focused field above the 
   const shots = process.env.PLAN_V2_SHOTS || path.join(process.cwd(), "e2e", "__screenshots__");
   fs.mkdirSync(shots, { recursive: true });
   await page.screenshot({ path: path.join(shots, "plan-submit-mid-scroll-320x568.png") });
+  // Mid-scroll the row is solid from above the button to the tab bar: no gap under it, room above it for a slider thumb's glow, and what is at
+  // each point of that band is the row itself.
+  const band = await page.evaluate(() => {
+    const r = document.querySelector("[data-plan-submit]")!.getBoundingClientRect();
+    const btn = document.querySelector("[data-plan-submit] button")!.getBoundingClientRect();
+    const tabs = Array.from(document.querySelectorAll("nav")).pop()!.getBoundingClientRect();
+    const hits = [0.1, 0.5, 0.9].flatMap((fx) => [r.top + 1, (r.top + btn.top) / 2, btn.bottom + 2, tabs.top - 2].map((y) => !!document.elementFromPoint(r.left + r.width * fx, y)?.closest("[data-plan-submit]")));
+    return { gapBelow: tabs.top - r.bottom, roomAbove: btn.top - r.top, hits };
+  });
+  expect(band.gapBelow).toBeLessThanOrEqual(1);
+  expect(band.roomAbove).toBeGreaterThanOrEqual(14);
+  expect(band.hits.every(Boolean), JSON.stringify(band)).toBe(true);
   await page.getByRole("button", { name: "Swap From and To" }).focus();
   let seen = 0;
   for (let i = 0; i < 40; i++) {
@@ -57,4 +69,25 @@ test("phone 320x568: tabbing through the form keeps the focused field above the 
     expect(at.top, at.name).toBeGreaterThanOrEqual(0);
   }
   expect(seen).toBeGreaterThan(3);
+});
+
+// A failed plan puts its error text under the button, in the flow: it is not inside the pinned row and not pinned itself.
+test("phone 320x568: a plan error is not pinned with the button", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await stubApi(page, { designPreview: ["plan_v2"], rivian: "disconnected", parkedPlace: "unknown" });
+  await page.route("**/api/vehicles", (r) => r.fulfill(j([])));
+  await page.route("**/api/settings/planner/favorites", (r) => r.fulfill(j([])));
+  await page.route("**/api/geocode*", (r) => r.fulfill({ json: [{ name: new URL(r.request().url()).searchParams.get("q") ?? "", admin1: "CA", country: "US", latitude: 34.1, longitude: -118.2 }] }));
+  await page.route("**/api/trips/plan", (r) => r.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "planner unavailable" }) }));
+  await page.goto("/trips/plan");
+  for (const [heading, q] of [["From", "Pasadena"], ["To", "Mammoth"]]) {
+    await page.locator(`[data-plan-field][data-heading='${heading}']`).getByPlaceholder(new RegExp(heading)).fill(q);
+    await page.getByRole("button", { name: new RegExp(q) }).first().click();
+  }
+  await page.getByRole("button", { name: "Plan trip" }).click();
+  const err = page.locator("[data-plan-submit-error]");
+  await expect(err).toBeVisible();
+  await expect(page.locator("[data-plan-submit] [data-plan-submit-error]")).toHaveCount(0);
+  const pinned = await err.evaluate((el) => { for (let n: Element | null = el; n && n.tagName !== "BODY"; n = n.parentElement) if (getComputedStyle(n).position === "sticky") return true; return false; });
+  expect(pinned).toBe(false);
 });
