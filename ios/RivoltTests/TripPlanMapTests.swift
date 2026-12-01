@@ -409,7 +409,7 @@ extension TripPlanMapTests {
 
     /// #2582: a pin's label ("Night: <hotel>") is hung from the pin's side when its text would pass the map's edge.
     func testStopLabelAnchorKeepsTheTextInsideTheMap() {
-        let a = RouteMapView.Coordinator.stopLabelAnchor
+        let a: (CGFloat, CGFloat, Int) -> String = { RouteMapView.Coordinator.stopLabelAnchor(x: $0, width: $1, chars: $2) }
         XCTAssertEqual(a(200, 393, 22), "bottom")
         XCTAssertEqual(a(360, 393, 22), "bottom-right")
         XCTAssertEqual(a(20, 393, 22), "bottom-left")
@@ -419,5 +419,27 @@ extension TripPlanMapTests {
         XCTAssertEqual(a(393 - 50, 393, 30), "bottom-right")
         XCTAssertEqual(a(50, 393, 17), "bottom-left")
         XCTAssertEqual(a(200, 393, 30), "bottom")
+    }
+
+    /// The QA shot (two-day whole trip): Day 1's night label sat under the chargers status line. The overlays are obstacles: the label goes below its pin.
+    func testStopLabelGoesBelowThePinWhenTheRoomAboveIsUnderAnOverlay() {
+        let place: (CGFloat, CGFloat, CGFloat, Int, [CGRect]) -> (anchor: String, below: Bool) = { RouteMapView.Coordinator.stopLabelPlace(x: $0, y: $1, width: $2, chars: $3, obstacles: $4) }
+        for width in [375.0, 393.0] {   // 17e and 17
+            let w = CGFloat(width)
+            // The chips row and the status line over the map's top, as measured (padded), the Weather toggle and the Radar button under them.
+            let chips = CGRect(x: 8, y: 56, width: w - 16, height: 80)
+            let radar = CGRect(x: 8, y: 144, width: 56, height: 56)
+            let night = place(w - 70, 142, w, 26, [chips, radar])
+            XCTAssertTrue(night.below, "the label under the pill goes below its pin")
+            XCTAssertEqual(night.anchor, "top")
+            // Clear of every overlay: above the pin, as before.
+            XCTAssertEqual(place(w / 2, 400, w, 12, [chips, radar]).anchor, "bottom")
+            XCTAssertFalse(place(w / 2, 400, w, 12, [chips, radar]).below)
+            // The room below under an overlay too: it stays above (it was drawn there already).
+            let both = place(100, 190, w, 12, [CGRect(x: 0, y: 150, width: w, height: 30), CGRect(x: 0, y: 190, width: w, height: 40)])
+            XCTAssertFalse(both.below)
+        }
+        // Edge anchoring still applies below the pin.
+        XCTAssertEqual(place(20, 134, 393, 22, [CGRect(x: 0, y: 90, width: 393, height: 40)]).anchor, "top-left")
     }
 }

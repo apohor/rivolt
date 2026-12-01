@@ -277,6 +277,8 @@ struct PlanMapCanvas: View {
     var bottomInset: CGFloat = 0
     /// What the layer chips over the map's top take: the camera fits below it.
     var topInset: CGFloat = 0
+    /// The frames of what is drawn over the map, in its space: a pin's label keeps clear of them.
+    var overlayFrames: [CGRect] = []
     /// Bump to frame the drawing again.
     var reframe = 0
     var showsCredit = true
@@ -298,7 +300,7 @@ struct PlanMapCanvas: View {
             if health == .failed {
                 MapMessage(text: "Map unavailable.")
             } else if let drawing, let style = MapStyle.json(dark: scheme == .dark, server: state.mapServer) {
-                RouteMapView(styleJSON: style, drawing: drawing, onHealth: { health = $0 }, interactive: fills, recenter: reframe, radar: radar, cursor: cursor, cursorIsTruck: cursorIsTruck, bottomInset: bottomInset, topInset: topInset, onStop: onStop, onLegTag: onLegTag.map { cb in { i in if drawing.legTags.indices.contains(i) { cb(drawing.legTags[i]) } } }, onTapAt: onTapAt, onLongPress: onLongPress, onCenter: onCenter, onDrawnLegTags: drawnLegTagsReport)
+                RouteMapView(styleJSON: style, drawing: drawing, onHealth: { health = $0 }, interactive: fills, recenter: reframe, radar: radar, cursor: cursor, cursorIsTruck: cursorIsTruck, bottomInset: bottomInset, topInset: topInset, overlayFrames: overlayFrames, onStop: onStop, onLegTag: onLegTag.map { cb in { i in if drawing.legTags.indices.contains(i) { cb(drawing.legTags[i]) } } }, onTapAt: onTapAt, onLongPress: onLongPress, onCenter: onCenter, onDrawnLegTags: drawnLegTagsReport)
                     .accessibilityElement()
                     .accessibilityLabel("Map of the planned route with \(drawing.stops.count) \(drawing.stops.count == 1 ? "pin" : "pins")")
                     // The places drawn along the route (the layer chips' pins), for VoiceOver and for a UI test: nothing is said when there are none.
@@ -392,6 +394,8 @@ struct PlanMap: View {
     var fills = false
     var bottomInset: CGFloat = 0
     var topInset: CGFloat = 0
+    /// The frames of what is drawn over the map (chips, status line, buttons), in its space.
+    var overlayFrames: [CGRect] = []
     /// Bump to frame what is on show again (a day chip tapped, even the one already picked, after the person panned away).
     var reframe = 0
     /// Whether the map draws its own credit in its corner (false: the owner draws it where it stays in view, over its sheet).
@@ -459,7 +463,7 @@ struct PlanMap: View {
     }
 
     var body: some View {
-        PlanMapCanvas(drawing: shown, radar: radar, onStop: onStop, onLegTag: onLegTag, cursor: truckCoord ?? cursorCoord, cursorIsTruck: truckCoord != nil, onTapAt: onCursorShare == nil ? nil : routeTapped, fills: fills, bottomInset: bottomInset, topInset: topInset, reframe: reframe, showsCredit: showsCredit, onLongPress: onLongPress, onCenter: onCenter)
+        PlanMapCanvas(drawing: shown, radar: radar, onStop: onStop, onLegTag: onLegTag, cursor: truckCoord ?? cursorCoord, cursorIsTruck: truckCoord != nil, onTapAt: onCursorShare == nil ? nil : routeTapped, fills: fills, bottomInset: bottomInset, topInset: topInset, overlayFrames: overlayFrames, reframe: reframe, showsCredit: showsCredit, onLongPress: onLongPress, onCenter: onCenter)
             .onChange(of: day) { reportLine() }
             .task(id: key) { await load() }
             // A stop just added or removed: our own roads line (Valhalla's route through the places with the new set) at once, while the planner works.

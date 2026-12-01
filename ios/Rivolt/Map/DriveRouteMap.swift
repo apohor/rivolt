@@ -482,6 +482,8 @@ struct RouteMapView: UIViewRepresentable {
     var bottomInset: CGFloat = 0
     /// The same at the top (the planner's layer chips): the route, its pins and its labels fit below it.
     var topInset: CGFloat = 0
+    /// The frames of what is drawn over the map (the chips, the status line, the buttons), in its space: a pin's label keeps clear of them.
+    var overlayFrames: [CGRect] = []
 
     /// The bottom inset for `obstacles` (frames in the map's space) on a map `mapHeight` tall: the tallest of those in the lower half, plus air.
     static func bottomInset(obstacles: [CGRect]?, mapHeight: CGFloat) -> CGFloat {
@@ -553,6 +555,7 @@ struct RouteMapView: UIViewRepresentable {
         context.coordinator.setCursor(cursor)
         context.coordinator.setBottomInset(bottomInset, on: map)
         context.coordinator.setTopInset(topInset, on: map)
+        context.coordinator.setOverlays(overlayFrames, on: map)
         context.coordinator.setMetric(metric, on: map)
         context.coordinator.update(drawing, on: map)
         context.coordinator.setRadar(radar, on: map)
@@ -725,17 +728,21 @@ struct RouteMapView: UIViewRepresentable {
                 dot.circleStrokeColor = NSExpression(forConstantValue: UIColor(Theme.chargePinInk))
                 dot.circleStrokeWidth = NSExpression(forConstantValue: 2)
                 style.addLayer(dot)
-                let text = MLNSymbolStyleLayer(identifier: "\(RouteMapView.sourceID)-stop-label", source: sources["stops"]!)
-                text.text = NSExpression(forKeyPath: "label")
-                text.textFontNames = NSExpression(forConstantValue: ["Noto Sans Medium"])
-                text.textFontSize = NSExpression(forConstantValue: ThemeTokens.typeMapCaption)
-                text.textColor = NSExpression(forConstantValue: UIColor(Theme.textPrimary))
-                text.textHaloColor = NSExpression(forConstantValue: UIColor(Theme.background))
-                text.textHaloWidth = NSExpression(forConstantValue: 1.5)
                 // "a" is the side the label hangs from its pin (reflowStopLabels): centred, or pulled in from the map's edge so it is not cut off.
-                text.textAnchor = NSExpression(forKeyPath: "a")
-                text.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: -1.1)))
-                style.addLayer(text)
+                // "v" is above the pin, or below it where the room above is under something drawn over the map (the chips, the status line, the buttons).
+                for (id, v, dy) in [("stop-label", "above", -1.1), ("stop-label-below", "below", 1.1)] {
+                    let text = MLNSymbolStyleLayer(identifier: "\(RouteMapView.sourceID)-\(id)", source: sources["stops"]!)
+                    text.predicate = NSPredicate(format: "v == %@", v)
+                    text.text = NSExpression(forKeyPath: "label")
+                    text.textFontNames = NSExpression(forConstantValue: ["Noto Sans Medium"])
+                    text.textFontSize = NSExpression(forConstantValue: ThemeTokens.typeMapCaption)
+                    text.textColor = NSExpression(forConstantValue: UIColor(Theme.textPrimary))
+                    text.textHaloColor = NSExpression(forConstantValue: UIColor(Theme.background))
+                    text.textHaloWidth = NSExpression(forConstantValue: 1.5)
+                    text.textAnchor = NSExpression(forKeyPath: "a")
+                    text.textOffset = NSExpression(forConstantValue: NSValue(cgVector: CGVector(dx: 0, dy: dy)))
+                    style.addLayer(text)
+                }
                 // The weather on each leg, as a label beside the line: a label that would lie over another is left out by the map itself.
                 // Right of its point (`a` = left) unless the coordinator found no room there: then a second layer draws it left of the point.
                 for (id, side, dx) in [("legtags", "left", 0.9), ("legtags-r", "right", -0.9)] {
@@ -893,6 +900,15 @@ struct RouteMapView: UIViewRepresentable {
             source.shape = MLNShapeCollectionFeature(shapes: tags)
         }
 
+        /// Frames (in the map's space) of what is drawn over it: a stop's label never lies under one.
+        var overlays: [CGRect] = []
+        func setOverlays(_ frames: [CGRect], on map: MLNMapView) {
+            guard frames != overlays else { return }
+            overlays = frames
+            stopAnchors = []
+            reflowStopLabels(map)
+        }
+
         /// The anchor of each pin's label (`a` on the feature): centred over the pin, or hung from its left or right edge when the text would pass the map's edge.
         static func stopLabelAnchor(x: CGFloat, width: CGFloat, chars: Int) -> String {
             // The text wraps at MapLibre's default 10 ems (110 pt at the 11 pt caption): a long label is that wide, not 10 characters.
@@ -901,20 +917,36 @@ struct RouteMapView: UIViewRepresentable {
             if x + half > width { return "bottom-right" }
             return "bottom"
         }
+
+        /// Where the label of the pin at (x, y) is drawn: the anchor, and whether it is above the pin or (when the room above is under one of `obstacles`
+        /// and the room below is not) below it.
+        static func stopLabelPlace(x: CGFloat, y: CGFloat, width: CGFloat, chars: Int, obstacles: [CGRect]) -> (anchor: String, below: Bool) {
+            let above = stopLabelAnchor(x: x, width: width, chars: chars)
+            let textW = min(CGFloat(chars) * 6.4, 110) + 4
+            let lines = max(1, (CGFloat(chars) * 6.4 / 110).rounded(.up))
+            let h = lines * 14 + 2
+            let minX: CGFloat = above == "bottom-left" ? x : above == "bottom-right" ? x - textW : x - textW / 2
+            func frame(_ top: CGFloat) -> CGRect { CGRect(x: minX, y: top, width: textW, height: h) }
+            let up = frame(y - 14 - h)
+            guard obstacles.contains(where: { $0.intersects(up) }) else { return (above, false) }
+            let down = frame(y + 4)
+            guard !obstacles.contains(where: { $0.intersects(down) }) else { return (above, false) }
+            return (above.replacingOccurrences(of: "bottom", with: "top"), true)
+        }
         private var stopAnchors: [String] = []
         private func reflowStopLabels(_ map: MLNMapView) {
             let w = map.bounds.width
             guard w > 0, let source = sources["stops"] else { return }
             let anchors = drawing.stops.map { s -> String in
-                let x = map.convert(CLLocationCoordinate2D(latitude: s.coord.lat, longitude: s.coord.lon), toPointTo: map).x
-                return Self.stopLabelAnchor(x: x, width: w, chars: s.label.count)
+                let p = map.convert(CLLocationCoordinate2D(latitude: s.coord.lat, longitude: s.coord.lon), toPointTo: map)
+                return Self.stopLabelPlace(x: p.x, y: p.y, width: w, chars: s.label.count, obstacles: overlays).anchor
             }
             guard anchors != stopAnchors, anchors.count == drawing.stops.count else { return }
             stopAnchors = anchors
             let stops: [MLNPointFeature] = drawing.stops.enumerated().map { i, s in
                 let f = MLNPointFeature()
                 f.coordinate = CLLocationCoordinate2D(latitude: s.coord.lat, longitude: s.coord.lon)
-                f.attributes = ["i": i, "label": MapGlyphs.drawable(s.label), "a": anchors[i]]
+                f.attributes = ["i": i, "label": MapGlyphs.drawable(s.label), "a": anchors[i], "v": anchors[i].hasPrefix("top") ? "below" : "above"]
                 return f
             }
             source.shape = MLNShapeCollectionFeature(shapes: stops)
