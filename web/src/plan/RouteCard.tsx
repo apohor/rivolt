@@ -49,6 +49,8 @@ export function RouteCard({
   allRoutes,
   originLabel,
   destLabel,
+  originPlace,
+  destPlace,
   onAddStop,
   onAddOvernight,
   onPreviewStop,
@@ -71,6 +73,8 @@ export function RouteCard({
   allRoutes: TripRoute[];
   originLabel: string;
   destLabel: string;
+  originPlace?: string;
+  destPlace?: string;
   // "Day 2" on a multi-day plan: the map's legend card says which day its legs belong to.
   dayLabel?: string;
   // False for a line that does not start at the trip's origin (a later day, a re-plan from the truck): the map then ignores "hide chargers near the start".
@@ -432,6 +436,8 @@ export function RouteCard({
               planV2={planV2}
               startsAtOrigin={startsAtOrigin}
               originLabel={originLabel}
+              originPlace={originPlace}
+              destPlace={destPlace}
               destLabel={destLabel}
               legWeather={legWeather}
               sheetSnap={sheetSnap}
@@ -505,6 +511,8 @@ export function RouteCard({
             planV2={planV2}
               startsAtOrigin={startsAtOrigin}
             originLabel={originLabel}
+              originPlace={originPlace}
+              destPlace={destPlace}
             destLabel={destLabel}
             legWeather={legWeather}
           />

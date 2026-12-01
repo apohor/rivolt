@@ -545,8 +545,9 @@
 /* Start SoC. */
 :root [data-plan-soc-head] {
   display: flex;
+  flex-wrap: wrap; /* at the largest text "Starting SoC", "set a charge" and Clear wrap rather than run past the screen */
   align-items: baseline;
-  gap: 0.75rem;
+  gap: 0.25rem 0.75rem;
 }
 :root [data-plan-soc-head] > span:first-child {
   font-size: var(--pt-cap, 0.6875rem);
@@ -557,6 +558,8 @@
 }
 :root [data-plan-soc-head] output {
   margin-left: auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--pt-value, 0.875rem);
   font-weight: 600;
   color: var(--color-neutral-100);

@@ -15,6 +15,7 @@ import { findChargersOfNetworks, findLayersAlongPath, HOTEL_FACILITY_TYPES } fro
 import { layerFiltersOf, usePlannerPrefs, useSavePlannerPrefs } from "../lib/plannerPrefs";
 import type { LayerKind, POI } from "../lib/poi";
 import type { HookupId } from "../plan/hookups";
+import { placeOfLabel } from "../plan/routeBar";
 import { campgroundOfPoi } from "../plan/stays";
 import { backend, type PlannedWaypoint, type TripRoute } from "../lib/api";
 import { addRequest, whatIfFailureLine, whatIfLines, WHAT_IF_NOTICE, WHAT_IF_ROUGH } from "../plan/whatIf";
@@ -142,6 +143,8 @@ export function TripRouteMap({
   startsAtOrigin = true,
   originLabel,
   destLabel,
+  originPlace,
+  destPlace,
   legWeather,
   sheetSnap,
   cursorShare = null,
@@ -174,6 +177,9 @@ export function TripRouteMap({
   // The names on the origin and destination pills; without them the waypoints' own names.
   originLabel?: string;
   destLabel?: string;
+  /** The short place name set at the pick: the end pill shows it before it reads the label. */
+  originPlace?: string;
+  destPlace?: string;
   // The weather on each leg (leg i runs from waypoint i to i+1; null where there is none): drawn as a badge on the route, with a "Weather" chip.
   legWeather?: (LegWeatherInfo | null)[];
   // The phone's bottom sheet height (peek, half, full): once it settles, the map's fit and its credits follow the sheet's edge.
@@ -742,7 +748,7 @@ export function TripRouteMap({
         const lift = card ? card.offsetHeight + (parseFloat(getComputedStyle(card).marginBottom) || 0) + 28 + (sheetEdge() ? sheetCover() : 0) + (fill && radarOnRef.current ? 28 + scrubRoomRef.current : 0) : 0;
         // In the fill layout the charger chips float over the map's top: clear their real height (they wrap to several rows on a phone).
         const chips = fill ? el.parentElement?.querySelector<HTMLElement>("[data-map-chips]") : null;
-        const chipsBottom = chips ? chips.getBoundingClientRect().bottom - el.getBoundingClientRect().top + 12 : 0;
+        const chipsBottom = chips ? chips.getBoundingClientRect().bottom - el.getBoundingClientRect().top + (planV2 ? 34 : 12) : 0; // plan_v2: room for the end pill above a pin that sits just under the chips (#2530)
         // ...and the radar strip under them (one line, and the label of a pin that sits just under it), when this visitor has radar: reserved whether or not it is on, so turning it on covers no pin.
         // On a phone the strip rides the sheet's edge instead, inside the bottom's room.
         const top = fill ? Math.max(narrow ? (planV2 ? 72 : 96) : 64, chipsBottom + (radarOnRef.current && !sheetEdge() ? 52 + scrubRoomRef.current : 0)) : 24;
@@ -842,8 +848,10 @@ export function TripRouteMap({
           return { x0: r.left - here.left, y0: r.top - here.top, x1: r.right - here.left, y1: r.bottom - here.top };
         });
         // What floats over the map (the chips, the radar strip, the summary card) is taken too: a pill goes round it, never under it.
-        const taken: Box[] = [...pinBoxes, ...badgeBoxes, ...overlayBoxes(el)];
+        const overlays = overlayBoxes(el);
+        const taken: Box[] = [...pinBoxes, ...badgeBoxes, ...overlays];
         const specs: PillSpec[] = [];
+        const placed: Box[] = []; // the pills' own boxes, in the map's px (data-pill-boxes: what a spec checks against the overlays)
         const ends = [0, last].filter((i, k, a) => a.indexOf(i) === k && !(i === last && last > 0 && sameSpot(ws[0], ws[last]))); // a round trip: one pill
         for (const i of ends) {
           const w = ws[i];
@@ -851,11 +859,14 @@ export function TripRouteMap({
           // The ends sit where the route leaves or arrives: the pill goes on the side away from the line, a little off its height.
           const away = pillAwayFromLine(map.project(ll), awayPoint(i === 0), view.w);
           const name = (i === 0 ? originLabel : destLabel) || w.Name || (i === 0 ? "Origin" : "Destination");
-          const text = shortName(name);
+          // An end reads as its place, as the summary names it: a street pick shows its city, not "500 South".
+          const text = shortName((i === 0 ? originPlace : destPlace)?.trim() || placeOfLabel(name) || name);
           const size = measurePill(text, true);
           // Away from the line, unless that runs past the map's edge or over a pin or badge: then the first side that fits (else where it was).
-          const side = (size && placeStopPill(map.project(ll), size, away, taken.filter((b) => b !== pinBoxes[i]), view)) || away;
-          if (size) taken.push(pillBox(map.project(ll), side.anchor, side.offset, size));
+          // Nowhere clear of the pins and badges: a place clear of what floats over the map (a pill under the chips or the totals card is not seen), even over a pin.
+          const side =
+            (size && (placeStopPill(map.project(ll), size, away, taken.filter((b) => b !== pinBoxes[i]), view) || placeStopPill(map.project(ll), size, away, overlays, view))) || away;
+          if (size) { const b = pillBox(map.project(ll), side.anchor, side.offset, size); taken.push(b); placed.push(b); }
           specs.push({ id: `wp${i}`, text, lngLat: ll, ...side, dot: i === 0 ? START_COLOR : END_COLOR, priority: i === 0 ? 0 : 1 });
         }
         // A stop's pill goes on its usual side, or the other side, above or below, wherever it clears what is taken; none fits: dropped.
@@ -869,12 +880,13 @@ export function TripRouteMap({
           const pin = map.project(ll);
           const at = size ? placeStopPill(pin, size, usual, taken.filter((b) => b !== pinBoxes[i]), view) : usual; // its own pin is not in its way
           if (!at) continue;
-          if (size) taken.push(pillBox(pin, at.anchor, at.offset, size));
+          if (size) { const b = pillBox(pin, at.anchor, at.offset, size); taken.push(b); placed.push(b); }
           specs.push({ id: `wp${i}`, text, lngLat: ll, ...at, priority: 2 });
         }
         const key = JSON.stringify(specs.map((p) => [p.id, p.text, p.anchor, p.offset, p.dot])) + flavor;
         if (!force && key === pillKeyRef.key) return;
         pillKeyRef.key = key;
+        el.setAttribute("data-pill-boxes", JSON.stringify(placed.map((b) => [Math.round(b.x0), Math.round(b.y0), Math.round(b.x1), Math.round(b.y1)])));
         setPills(map, specs, flavor, true);
       };
       // The pills were placed for the view the route was fitted in: while the map moves (and when it stops) they are placed again, so one near the map's edge flips
@@ -1054,6 +1066,19 @@ export function TripRouteMap({
         fit(fitZoom);
       });
       if (chipsEl) roChips.observe(chipsEl);
+      // What floats over the map changed size (the chips' note wraps to more lines, the radar row opens): the pills are placed again round it, even when
+      // the person has moved the map and the reframe above does not run (#2530).
+      let roPill = 0;
+      const roOverlays = new ResizeObserver(() => {
+        if (roPill) return;
+        roPill = requestAnimationFrame(() => {
+          roPill = 0;
+          if (alive && mapRef.current === map) updatePillsRef.current?.(true);
+        });
+      });
+      
+      el.parentElement?.querySelectorAll("[data-map-chips], [data-radar-label]").forEach((o) => roOverlays.observe(o));
+      cleanups.push(() => { roOverlays.disconnect(); if (roPill) cancelAnimationFrame(roPill); });
       // The sheet settled at another height: lift the credits to its edge and reframe the route above it, unless the person has moved the map (a new
       // plan starts this effect again, unmoved). Fully open, the map is out of sight: it keeps its frame.
       followSheetRef.current = (snap) => {
@@ -1099,7 +1124,7 @@ export function TripRouteMap({
     })().catch((err) => console.warn("map failed to start:", err instanceof Error ? err.message : err));
 
     return () => { for (const c of cleanups.reverse()) c(); };
-  }, [supported, route, fill, dayLabel, originLabel, destLabel, planV2]);
+  }, [supported, route, fill, dayLabel, originLabel, destLabel, originPlace, destPlace, planV2]);
 
   // The charger overlay is one GeoJSON source drawn as circles on the map's canvas: hundreds of chargers cost no DOM nodes.
   function addChargerLayer(map: MLMap) {

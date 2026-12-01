@@ -85,10 +85,16 @@ describe("RouteBar", () => {
     expect(onSoc).toHaveBeenCalledWith("");
   });
 
-  it("with no typed value and no live state it reads auto and the slider rests at 80", () => {
+  it("with no typed value and no live state it asks for a charge, offers no live value, and Clear after a typed one", () => {
     setup({ live: null });
-    expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("auto");
-    expect(screen.getByRole("slider", { name: "Starting SoC" })).toHaveValue("80");
+    expect(document.querySelector("[data-plan-soc] output")).toHaveTextContent("set a charge");
+    expect(screen.getByRole("slider", { name: "Starting SoC" })).toHaveAttribute("aria-valuetext", "not set");
+    expect(screen.queryByRole("button", { name: /Use live|Clear/ })).toBeNull();
+    cleanup();
+    const { onSoc } = setup({ value: "70", live: null });
+    expect(screen.queryByRole("button", { name: "Use live" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    expect(onSoc).toHaveBeenCalledWith("");
   });
 });
 

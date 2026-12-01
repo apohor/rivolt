@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { backend } from "../lib/api";
-import { useDesignPreview } from "../lib/config";
 import { useConnectPromptShown } from "../lib/connectPromptShown";
 import { expiryNotice } from "../lib/rivianExpiry";
 
@@ -69,9 +68,8 @@ export default function DegradedBanner() {
   const d = degradedState(health.data, health.isError, rivian.data);
   // signup_v2: where the connect card is on the screen, "Rivian isn't connected" is the card's own message. Elsewhere (Money, Truck, Settings)
   // it stays, and every other state (paused, code, reconnect, expiry, server) stays everywhere.
-  const signupV2 = useDesignPreview("signup_v2");
   const promptShown = useConnectPromptShown();
-  if (!d || (d.notConnected && signupV2 && promptShown)) return null;
+  if (!d || (d.notConnected && promptShown)) return null;
   const cls =
     d.tone === "rose"
       ? "border-rose-500/40 bg-rose-950/30 text-rose-200"

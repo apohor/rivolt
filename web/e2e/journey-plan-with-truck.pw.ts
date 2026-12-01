@@ -119,7 +119,7 @@ for (const theme of ["dark", "light"] as const) {
       const soc = page.getByRole("slider", { name: "Starting SoC" });
       await soc.fill("85");
       await expect(soc).toHaveValue("85");
-      await page.getByRole("button", { name: "Use live" }).click();
+      await page.getByRole("button", { name: /^(Use live|Clear)$/ }).click(); // the stub sends no live charge here, so the reset reads Clear
       await expect(soc).not.toHaveValue("85");
       await soc.fill("85");
       await expect(page.getByRole("status").filter({ hasText: "85%" })).toBeVisible();

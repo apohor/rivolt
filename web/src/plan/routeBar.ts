@@ -73,11 +73,15 @@ export const isStreetPart = (x: string) => /^\d/.test(x) || / & /.test(x);
 export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : r.name);
 // The place name is the one set at the pick (`place`). Without it (a draft from before) the label's first part, skipping a leading house number
 // ("12 Main St, Austin, TX" is Austin).
+// placeOfLabel is that rule over a label alone: the first part that is not a street part ("500 South, St. George, UT" is St. George).
+export const placeOfLabel = (label: string) => {
+  const parts = label.split(",").map((x) => x.trim()).filter(Boolean);
+  const named = parts.findIndex((x) => !isStreetPart(x));
+  return (named >= 0 ? parts[named] : parts[0]) || "";
+};
 const city = (end: RouteEnd | undefined) => {
   if (end?.place?.trim()) return end.place.trim();
-  const parts = (end?.label ?? "").split(",").map((x) => x.trim()).filter(Boolean);
-  const named = parts.findIndex((x) => !isStreetPart(x));
-  return (named >= 0 ? parts[named] : parts[0]) || "…";
+  return placeOfLabel(end?.label ?? "") || "…";
 };
 export function formatResultSummaryParts(
   s: Pick<RouteBarState, "origin" | "destination" | "startingSoc" | "departureAt">,
