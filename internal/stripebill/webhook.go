@@ -423,7 +423,8 @@ func (h *Handler) subscriptionChanged(ctx context.Context, tx *sql.Tx, ev Event)
 		INSERT INTO entitlements (user_id, source, status, current_period_end, external_id, cancel_at_period_end)
 		VALUES ($1, 'stripe', $2, $3, $4, $5)
 		ON CONFLICT (user_id, source) DO UPDATE SET status = EXCLUDED.status, current_period_end = EXCLUDED.current_period_end,
-		    external_id = EXCLUDED.external_id, cancel_at_period_end = EXCLUDED.cancel_at_period_end, updated_at = now()`,
+		    external_id = EXCLUDED.external_id, cancel_at_period_end = EXCLUDED.cancel_at_period_end, updated_at = now(),
+		    grace_cancel_queued_at = CASE WHEN EXCLUDED.status = 'past_due' THEN entitlements.grace_cancel_queued_at END`,
 		uid, status, end, sub.ID, sub.WillCancel() && status == entitlements.StatusActive); err != nil {
 		return "", uuid.Nil, err
 	}

@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/entitlements"
 )
 
 // AccountClosure is the Stripe step of every account deletion (self-service, admin and the inactive purge): before the account's rows go,
@@ -150,6 +151,12 @@ func (c *AccountClosure) RunRetrier(ctx context.Context, interval time.Duration)
 
 // RetryOnce runs one pass: retry what is due, purge old tombstones, report the backlog.
 func (c *AccountClosure) RetryOnce(ctx context.Context) {
+	// Grace that has run out: queue the cancel first, so the claim below picks it up in this pass.
+	if n, err := db.QueueGraceEndCancels(ctx, c.DB, entitlements.Grace, retryBatch); err != nil {
+		c.logger().Warn("stripe cancel: grace-end sweep failed", "err", err.Error())
+	} else if n > 0 {
+		c.logger().Info("stripe cancel: queued after the payment grace ended", "count", n)
+	}
 	if c.Client != nil {
 		due, err := db.ClaimDueStripeCancels(ctx, c.DB, retryBatch)
 		if err != nil {
@@ -159,7 +166,10 @@ func (c *AccountClosure) RetryOnce(ctx context.Context) {
 			cctx, cancel := context.WithTimeout(ctx, cancelTimeout)
 			var rep CloseReport
 			var cerr error
-			if it.Refund {
+			if it.GraceSub != "" {
+				// The payment grace ended: only that subscription, only if it is still unpaid at Stripe.
+				_, cerr = c.Client.CancelSubscriptionIfUnpaid(cctx, it.GraceSub)
+			} else if it.Refund {
 				// A refunded customer keeps the account and the Stripe customer: only the subscriptions end.
 				_, cerr = c.Client.CancelCustomerSubscriptions(cctx, it.Customer)
 			} else {
@@ -175,6 +185,9 @@ func (c *AccountClosure) RetryOnce(ctx context.Context) {
 					msg := "stripe cancel for a deleted account keeps failing; the person may still be billed"
 					if it.Refund {
 						msg = "stripe cancel for a refunded customer keeps failing; the person may still be billed"
+					}
+					if it.GraceSub != "" {
+						msg = "stripe cancel after the payment grace keeps failing; the person may still be billed"
 					}
 					c.logger().Error(msg, "failure_id", it.ID.String(), "attempts", it.Attempts+1, "refund", it.Refund)
 				}

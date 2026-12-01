@@ -17,6 +17,9 @@ type StripeCancelItem struct {
 	Attempts int
 	// Refund: the subscriptions are cancelled after a full refund; the account and the Stripe customer stay (an account deletion also deletes the customer).
 	Refund bool
+	// GraceSub: a grace-end cancel (not Refund): only this subscription, and only while Stripe still reports it past_due or unpaid. A customer's
+	// other subscriptions (a new one made after the grace) are never touched.
+	GraceSub string
 }
 
 func stripeQueueKey(customer string) string { return "stripe:" + customer }
@@ -37,6 +40,75 @@ func EnqueueStripeRefundCancel(ctx context.Context, tx *sql.Tx, customer string)
 		VALUES ($1, $2, 'stripe', NOW() - interval '1 hour')
 		ON CONFLICT (lower(username)) DO NOTHING`, stripeQueueKey(customer), refundMarker+" cancel queued")
 	return err
+}
+
+const graceMarker = "grace:"
+
+// enqueueStripeGraceCancel queues, in the caller's transaction, the cancel of one past-due subscription (the marker carries its id). A customer
+// already queued (a refund or a deletion) is left as it is: that cancel covers it.
+func enqueueStripeGraceCancel(ctx context.Context, tx *sql.Tx, customer, sub string) error {
+	if !strings.HasPrefix(customer, "cus_") || !strings.HasPrefix(sub, "sub_") || strings.ContainsAny(sub, " :") {
+		return errors.New("db: stripe grace cancel needs a Stripe customer and subscription id")
+	}
+	_, err := tx.ExecContext(ctx, `
+		INSERT INTO idp_delete_failures (username, error, kind, last_tried)
+		VALUES ($1, $2, 'stripe', NOW() - interval '1 hour')
+		ON CONFLICT (lower(username)) DO NOTHING`, stripeQueueKey(customer), graceMarker+sub+" grace ended, cancel queued")
+	return err
+}
+
+// QueueGraceEndCancels queues, once, the Stripe cancel of every paid subscription whose renewal failed and whose grace (grace after its period
+// end) has run out, so Stripe's own payment retries cannot charge a person whose Pro has ended. It reuses the refund cancel (subscriptions
+// only; the account and the Stripe customer stay). Each row is marked in the transaction that queues it, and rows are taken with SKIP LOCKED,
+// so a repeated pass or a second replica never queues one twice. A row that went back to active (a payment inside the grace) is never taken.
+// It returns how many were queued.
+func QueueGraceEndCancels(ctx context.Context, d *sql.DB, grace time.Duration, limit int) (int, error) {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer tx.Rollback() //nolint:errcheck
+	rows, err := tx.QueryContext(ctx, `
+		SELECT e.user_id, c.stripe_customer_id, e.external_id
+		  FROM entitlements e
+		  JOIN billing_customers c ON c.user_id = e.user_id
+		 WHERE e.source = 'stripe' AND e.status = 'past_due' AND e.current_period_end IS NOT NULL
+		   AND e.current_period_end + make_interval(secs => $1) <= now()
+		   AND e.grace_cancel_queued_at IS NULL
+		   AND c.stripe_customer_id LIKE 'cus\_%' AND e.external_id LIKE 'sub\_%'
+		 ORDER BY e.current_period_end
+		 LIMIT $2
+		   FOR UPDATE OF e SKIP LOCKED`, grace.Seconds(), limit)
+	if err != nil {
+		return 0, err
+	}
+	type due struct {
+		user     uuid.UUID
+		customer string
+		sub      string
+	}
+	var list []due
+	for rows.Next() {
+		var x due
+		if err := rows.Scan(&x.user, &x.customer, &x.sub); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		list = append(list, x)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, err
+	}
+	for _, x := range list {
+		if err := enqueueStripeGraceCancel(ctx, tx, x.customer, x.sub); err != nil {
+			return 0, err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE entitlements SET grace_cancel_queued_at = now() WHERE user_id = $1 AND source = 'stripe'`, x.user); err != nil {
+			return 0, err
+		}
+	}
+	return len(list), tx.Commit()
 }
 
 // ResolveStripeRefundCancel removes a customer's queued refund cancellation once it has been done.
@@ -77,7 +149,8 @@ func ClaimDueStripeCancels(ctx context.Context, d *sql.DB, limit int) ([]StripeC
 		      LIMIT $1
 		      FOR UPDATE SKIP LOCKED)
 		 RETURNING f.id, f.username, f.attempts,
-		           f.error LIKE 'refund:%' AND NOT EXISTS (SELECT 1 FROM stripe_closed_customers c WHERE c.customer_id = substr(f.username, 8))`, limit)
+		           f.error LIKE 'refund:%' AND NOT EXISTS (SELECT 1 FROM stripe_closed_customers c WHERE c.customer_id = substr(f.username, 8)),
+		           CASE WHEN f.error LIKE 'grace:%' THEN split_part(substr(f.error, 7), ' ', 1) ELSE '' END`, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +159,7 @@ func ClaimDueStripeCancels(ctx context.Context, d *sql.DB, limit int) ([]StripeC
 	for rows.Next() {
 		var it StripeCancelItem
 		var key string
-		if err := rows.Scan(&it.ID, &key, &it.Attempts, &it.Refund); err != nil {
+		if err := rows.Scan(&it.ID, &key, &it.Attempts, &it.Refund, &it.GraceSub); err != nil {
 			return nil, err
 		}
 		it.Customer = strings.TrimPrefix(key, "stripe:")
@@ -99,7 +172,8 @@ func ClaimDueStripeCancels(ctx context.Context, d *sql.DB, limit int) ([]StripeC
 func StripeCancelFailedAgain(ctx context.Context, d *sql.DB, id uuid.UUID, errMsg string) error {
 	_, err := d.ExecContext(ctx, `
 		UPDATE idp_delete_failures SET attempts = attempts + 1, last_tried = NOW(),
-		       error = CASE WHEN error LIKE 'refund:%' THEN 'refund: ' || $2 ELSE $2 END
+		       error = CASE WHEN error LIKE 'refund:%' THEN 'refund: ' || $2
+		                    WHEN error LIKE 'grace:%' THEN split_part(error, ' ', 1) || ' ' || $2 ELSE $2 END
 		 WHERE id = $1 AND kind = 'stripe'`, id, errMsg)
 	return err
 }
