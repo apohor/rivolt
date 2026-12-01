@@ -31,6 +31,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0 # the release tags
+      - name: The Discord release post's own tests
+        run: bash .github/scripts/discord-release.test.sh
       - name: The check's own tests
         run: bash .github/scripts/contract-check.test.sh
       - name: Added contract migrations carry a safe contract-after
