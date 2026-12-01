@@ -72,7 +72,7 @@ export function formatRouteSummary(
 // street NAMES, so they are a place of their own, never skipped for the state behind them.
 export const isStreetPart = (x: string) => /^\d+[A-Za-z]?([-\u2013/]\d+[A-Za-z]?)?(\s|$)/.test(x) || / & /.test(x);
 // The short name of a geocoder hit: its locality when it has one (a street hit), else its name unless that is a street part.
-export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : r.name);
+export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : r.name.split(",")[0].trim());
 // The place name is the one set at the pick (`place`). Without it (a draft from before) the label's first part, skipping a leading house number
 // ("12 Main St, Austin, TX" is Austin).
 // placeOfLabel is that rule over a label alone: the first part that is not a street part ("500 South, St. George, UT" is St. George).
@@ -82,7 +82,7 @@ export const placeOfLabel = (label: string) => {
   return (named >= 0 ? parts[named] : parts[0]) || "";
 };
 const city = (end: RouteEnd | undefined) => {
-  if (end?.place?.trim()) return end.place.split(",")[0].trim();
+  if (end?.place?.trim()) return end.place.trim();
   return placeOfLabel(end?.label ?? "") || "…";
 };
 export function formatResultSummaryParts(

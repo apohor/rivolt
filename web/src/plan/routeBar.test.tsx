@@ -149,6 +149,6 @@ describe("placeOfLabel", () => {
     expect(placeOfLabel("49Er Street, California")).toBe("49Er Street");
     expect(placeOfLabel("5th Ave, New York")).toBe("5th Ave");
     expect(placeOfLabel("12A Elm St, Austin, TX")).toBe("Austin");
-    expect(geocodePlace({ name: "49Er Street, California" })).toBe("49Er Street, California");
+    expect(geocodePlace({ name: "49Er Street, California" })).toBe("49Er Street");
   });
 });
