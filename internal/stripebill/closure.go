@@ -186,6 +186,9 @@ func (c *AccountClosure) RetryOnce(ctx context.Context) {
 					if it.Refund {
 						msg = "stripe cancel for a refunded customer keeps failing; the person may still be billed"
 					}
+					if it.GraceSub != "" {
+						msg = "stripe cancel after the payment grace keeps failing; the person may still be billed"
+					}
 					c.logger().Error(msg, "failure_id", it.ID.String(), "attempts", it.Attempts+1, "refund", it.Refund)
 				}
 				continue
