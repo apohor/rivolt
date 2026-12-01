@@ -68,9 +68,11 @@ export function formatRouteSummary(
 // always names the departure ("Leaves now" when none is set) and falls back to the live charge. The places are the city only (no state or country; the
 // full labels are in `full`, for the title), so the departure and the charge, the `facts`, are never what gets cut.
 // A street part begins with a house number ("12 Main St") or names a corner ("Main St & 5th Ave"). "St. George", "Mt. Shasta" and "Fort Collins" are places.
-export const isStreetPart = (x: string) => /^\d/.test(x) || / & /.test(x);
+// A house number is digits (one trailing letter or a range allowed) then a space: "12 Main St", "12A Elm", "10-12 Oak". "49Er Street" and "5th Ave" are
+// street NAMES, so they are a place of their own, never skipped for the state behind them.
+export const isStreetPart = (x: string) => /^\d+[A-Za-z]?([-\u2013/]\d+[A-Za-z]?)?(\s|$)/.test(x) || / & /.test(x);
 // The short name of a geocoder hit: its locality when it has one (a street hit), else its name unless that is a street part.
-export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : r.name);
+export const geocodePlace = (r: { name: string; locality?: string }): string | undefined => r.locality || (isStreetPart(r.name) ? undefined : r.name.split(",")[0].trim());
 // The place name is the one set at the pick (`place`). Without it (a draft from before) the label's first part, skipping a leading house number
 // ("12 Main St, Austin, TX" is Austin).
 // placeOfLabel is that rule over a label alone: the first part that is not a street part ("500 South, St. George, UT" is St. George).

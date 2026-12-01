@@ -145,5 +145,10 @@ describe("placeOfLabel", () => {
     expect(placeOfLabel("Main St & 5th Ave, Austin, TX")).toBe("Austin");
     expect(placeOfLabel("Fort Collins, CO")).toBe("Fort Collins");
     expect(placeOfLabel("12 Elm St")).toBe("12 Elm St");
+    // A street named with a digit first is the street, never the state behind it; the source's case is kept.
+    expect(placeOfLabel("49Er Street, California")).toBe("49Er Street");
+    expect(placeOfLabel("5th Ave, New York")).toBe("5th Ave");
+    expect(placeOfLabel("12A Elm St, Austin, TX")).toBe("Austin");
+    expect(geocodePlace({ name: "49Er Street, California" })).toBe("49Er Street");
   });
 });

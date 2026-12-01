@@ -3,11 +3,11 @@ import { DEMO_PLAN, DEMO_PRESETS, stubApi } from "./stub";
 
 // #2530: on a phone the origin, destination and stop pills are placed round what floats over the map (the Chargers chips, the totals card). When the chips
 // grow (their "no chargers here" note wraps) after the person has moved the map, the pills are placed again round the new box instead of staying under it.
-async function openSaved(page: Page, key: boolean, plan: unknown = DEMO_PLAN) {
+async function openSaved(page: Page, key: boolean, plan: unknown = DEMO_PLAN, inputs: unknown = DEMO_PRESETS[0].inputs) {
   await stubApi(page, key ? { designPreview: ["plan_v2"] } : {});
   const t = DEMO_PRESETS[0];
   await page.route("**/api/trips/saved", (r) =>
-    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "st-v2", name: t.name, inputs: t.inputs, plan, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]) }),
+    r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify([{ id: "st-v2", name: t.name, inputs, plan, created_at: "2026-10-17T00:00:00Z", updated_at: "2026-10-17T00:00:00Z" }]) }),
   );
   await page.goto("/trips/plan");
   await page.getByRole("tab", { name: "Saved" }).click();
@@ -76,4 +76,14 @@ test("phone 393, sheet at half: the destination label is not under the Chargers 
   const boxes: Box[] = JSON.parse((await map.getAttribute("data-pill-boxes")) ?? "[]");
   expect(boxes.length).toBeGreaterThan(1);
   for (const p of boxes) expect(hit(p, chips), `pill ${p} under the chips ${chips}`).toBe(false);
+});
+
+// #2538: a street named with a digit first ("49Er Street", no city in the label) is named by the street on the summary line, never by the state behind it,
+// and keeps the source's capitalisation.
+test("phone 393: a street pick with a digit-first name reads as the street on the summary, not the state", async ({ page }) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const t = DEMO_PRESETS[0];
+  await openSaved(page, true, DEMO_PLAN, { ...t.inputs, destination: { lat: 36.17, lon: -115.14, label: "49Er Street, California" } });
+  await expect(page.getByText("Los Angeles \u2192 49Er Street").first()).toBeVisible();
+  await expect(page.getByText("Los Angeles \u2192 California").first()).toHaveCount(0);
 });
