@@ -66,7 +66,7 @@ struct TripReceiptSheet: View {
             .background(ThemePageBackground().ignoresSafeArea())
             .navigationTitle("Share this trip")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button(refused ? "Close" : "Cancel") { dismiss() }.accessibilityIdentifier("trip-receipt-close") } }
             .task(id: includeSketch) { await load() }
             .onChange(of: includeCost) { _, _ in paint() }
         }

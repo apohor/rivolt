@@ -47,6 +47,22 @@ final class NowDriveGraphUITests: XCTestCase {
         shot(app, "now-drive-graph-top")
     }
 
+    /// The route map is Live's: the Now card keeps the graph and the figures and does not repeat the frame; Live has the map, and Back is a real button named "Back".
+    func testNowAndLiveDoNotShowTheSameFrameWhileDriving() {
+        let app = launch()
+        XCTAssertTrue(element(app, "now-drive-graph").waitForExistence(timeout: 30))
+        XCTAssertFalse(element(app, "live-destination-map").exists, "the route map is not on Now while driving")
+        shot(app, "now-driving-no-map")
+        app.buttons["now-live-link"].firstMatch.tap()
+        XCTAssertTrue(element(app, "now-live-screen").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "live-destination-map").waitForExistence(timeout: 20), "Live keeps the route map")
+        XCTAssertFalse(element(app, "now-drive-graph").exists, "and Now's graph is not repeated on Live")
+        shot(app, "live-driving-map")
+        XCTAssertTrue(app.buttons["Back"].firstMatch.exists, "Back is findable as a button by its label")
+        app.buttons["Back"].firstMatch.tap()
+        XCTAssertTrue(element(app, "now-drive-graph").waitForExistence(timeout: 10), "Back is Now")
+    }
+
     func testAFreshDriveHasTheFrameAndAShortState() {
         let app = launch("fresh")
         XCTAssertTrue(element(app, "now-slot-figures").waitForExistence(timeout: 30))
