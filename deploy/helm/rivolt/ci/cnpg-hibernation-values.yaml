@@ -1,0 +1,6 @@
+# CI render: a Cluster with cnpg.hibernation on (the abort path of a promotion that may be in flight).
+secrets:
+  kek: "v1:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
+cnpg:
+  enabled: true
+  hibernation: true

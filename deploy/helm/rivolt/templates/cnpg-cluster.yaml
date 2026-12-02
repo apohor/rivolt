@@ -41,6 +41,11 @@ metadata:
     helm.sh/resource-policy: keep
     # Argo prune and app deletion must never remove the database or its data (helm keep is ignored by Argo).
     argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    {{- if .Values.cnpg.hibernation }}
+    # CNPG stops every instance pod and keeps the volumes (cnpg.io/hibernation). The abort path of a promotion that may be in flight
+    # (cloud/failover SWITCHOVER-RUNBOOK): a stopped dst is the only proof it cannot promote later.
+    cnpg.io/hibernation: "on"
+    {{- end }}
     {{- if .Values.migrate.job.enabled }}
     # Before the migrate Job (wave 0), which needs the database.
     argocd.argoproj.io/sync-wave: "-1"

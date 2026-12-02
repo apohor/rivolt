@@ -547,6 +547,10 @@ cnpg:
   # needed. Image catalog is operator-managed.
   imageName: "ghcr.io/cloudnative-pg/postgresql:16.4"
 
+  # true sets the cnpg.io/hibernation=on annotation: CNPG stops every pod of this cluster and keeps its volumes. Off by default: every
+  # existing render is unchanged. Used only to abort a promotion that may be in flight; the cluster is rebuilt before it is a standby again.
+  hibernation: false
+
   # Restore from a backup instead of initdb: source names a cnpg.externalClusters entry. Used by the standby site's replica cluster.
   bootstrap:
     recovery:
