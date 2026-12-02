@@ -3710,7 +3710,7 @@ func runServer() {
 	// access-log skip.
 	tracedHandler := otelhttp.NewHandler(handler, "http.server",
 		otelhttp.WithFilter(func(r *http.Request) bool {
-			return r.URL.Path != "/api/health" && r.URL.Path != "/metrics"
+			return r.URL.Path != "/api/health" && r.URL.Path != "/api/ready" && r.URL.Path != "/metrics"
 		}),
 	)
 

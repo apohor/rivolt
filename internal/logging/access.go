@@ -26,7 +26,7 @@ import (
 // impersonation, bypass); it is logged only with a user_id.
 func AccessLog(r *http.Request, ww middleware.WrapResponseWriter, dur time.Duration, uid uuid.UUID, authMethod string) {
 	switch r.URL.Path {
-	case "/api/health":
+	case "/api/health", "/api/ready":
 		return
 	}
 

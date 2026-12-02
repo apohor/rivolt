@@ -310,7 +310,7 @@ func exprString(fset *token.FileSet, e ast.Node) string {
 }
 
 // The route groups per role, through the real router main builds (ProbesOnly is !PublicRoutes, main.go): a role without public routes has
-// exactly the three probes, and a role with them has the full router.
+// exactly the four probes, and a role with them has the full router.
 func TestRoutesPerRole(t *testing.T) {
 	for _, r := range processRoles {
 		p := planFor(r)
@@ -322,7 +322,7 @@ func TestRoutesPerRole(t *testing.T) {
 			t.Fatal(err)
 		}
 		sort.Strings(routes)
-		probes := strings.Join(routes, ",") == "GET /api/health,GET /healthz,GET /readyz"
+		probes := strings.Join(routes, ",") == "GET /api/health,GET /api/ready,GET /healthz,GET /readyz"
 		if p.PublicRoutes == probes {
 			t.Errorf("%s (PublicRoutes %v): %d routes", r, p.PublicRoutes, len(routes))
 		}

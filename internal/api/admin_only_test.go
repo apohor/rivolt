@@ -34,6 +34,7 @@ func TestAdminOnlyPublicSet(t *testing.T) {
 		"/api/auth/logout":               true,
 		"/api/auth/oidc/google/callback": true,
 		"/api/health":                    true,
+		"/api/ready":                     true,
 		"/api/config":                    true,
 		"/api/config/":                   true,
 		"/api/vehicles":                  false,

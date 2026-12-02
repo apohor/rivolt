@@ -176,6 +176,7 @@ var prefixClasses = []struct{ prefix, why string }{
 	{"/api/events", "analytics intake"},
 	{"/api/geocode", "geocoding, no stored history"},
 	{"/api/health", "health check"},
+	{"/api/ready", "steering check, no data"},
 	{"/api/supported-features", "a live probe of the vehicle now"},
 }
 
