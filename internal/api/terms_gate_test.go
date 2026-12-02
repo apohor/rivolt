@@ -89,6 +89,7 @@ var openRoutes = [][2]string{
 	{"DELETE", "/api/data/account"},
 	{"POST", "/api/auth/logout"},
 	{"GET", "/api/health"},
+	{"GET", "/api/ready"},
 	// switching notifications off
 	{"POST", "/api/push/off"},
 	{"POST", "/api/push/unsubscribe"},

@@ -215,7 +215,7 @@ type Deps struct {
 	// and only the admin surface exists under /api.
 	AdminOnly bool
 	// ProbesOnly is a process role that serves no public routes (RIVOLT_ROLE ingest or jobs): the router has /healthz, /readyz and
-	// /api/health only, and everything else is a bare 404. /metrics is on its own listener in every role.
+	// /api/health and /api/ready only, and everything else is a bare 404. /metrics is on its own listener in every role.
 	ProbesOnly bool
 	// AdminHealth feeds GET /api/admin/health-summary (nil: every section reads unavailable).
 	AdminHealth *adminhealth.Service
@@ -778,6 +778,7 @@ func New(d Deps) http.Handler {
 		// kept as a stable alias of /healthz for the preview-version
 		// poller, external monitoring, and any docs that reference it.
 		r.Get("/health", handleHealth(d.Version, d.SystemDB, d.LeaseHeld))
+		r.Get("/ready", handleReady()) // the steering check: no dependency at all (health.go)
 		// Public shared trip links (RIVOLT_TRIP_SHARE, default off; not on the admin site): one POST, no session, per-IP and global limits.
 		if d.TripShare && d.DB != nil && d.Trips != nil && !d.AdminOnly {
 			ts := newTripShareAPI(d)

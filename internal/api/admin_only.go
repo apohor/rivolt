@@ -13,7 +13,7 @@ import (
 func adminOnlyPublic(path string) bool {
 	p := strings.TrimSuffix(path, "/")
 	switch p {
-	case "/api/health", "/api/config", "/api/admin", "/api/auth":
+	case "/api/health", "/api/ready", "/api/config", "/api/admin", "/api/auth":
 		return true
 	}
 	return strings.HasPrefix(p, "/api/admin/") || strings.HasPrefix(p, "/api/auth/")

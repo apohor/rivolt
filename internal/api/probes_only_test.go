@@ -10,7 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
-// A role with no public routes (RIVOLT_ROLE ingest, jobs) mounts the probes and nothing else: the route list is exactly the three probes, and
+// A role with no public routes (RIVOLT_ROLE ingest, jobs) mounts the probes and nothing else: the route list is exactly the probes, and
 // every public path, the web bundle included, is a 404 through the real router.
 func TestIngestRouterNoPublicRoutes(t *testing.T) {
 	h := New(Deps{ProbesOnly: true, Version: "test"})
@@ -22,7 +22,7 @@ func TestIngestRouterNoPublicRoutes(t *testing.T) {
 		t.Fatal(err)
 	}
 	sort.Strings(routes)
-	if want := "GET /api/health,GET /healthz,GET /readyz"; strings.Join(routes, ",") != want {
+	if want := "GET /api/health,GET /api/ready,GET /healthz,GET /readyz"; strings.Join(routes, ",") != want {
 		t.Errorf("routes %v, want exactly %s", routes, want)
 	}
 	for _, path := range []string{"/", "/index.html", "/api/state", "/api/auth/me", "/api/vehicles", "/api/admin/users", "/assets/x.js",
@@ -38,7 +38,7 @@ func TestIngestRouterNoPublicRoutes(t *testing.T) {
 	if w.Code != http.StatusNotFound {
 		t.Errorf("POST /api/stripe/webhook: %d, want 404", w.Code)
 	}
-	for _, path := range []string{"/healthz", "/api/health"} {
+	for _, path := range []string{"/healthz", "/api/health", "/api/ready"} {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "http://rivolt.test"+path, nil))
 		if w.Code != http.StatusOK {

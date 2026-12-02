@@ -486,7 +486,7 @@ func demoOnlyPublic(method, path, vehicleID string) bool {
 	}
 	p := strings.TrimSuffix(path, "/")
 	switch p {
-	case "/api/config", "/api/health", "/api/demo", "/api/demo/trips",
+	case "/api/config", "/api/health", "/api/ready", "/api/demo", "/api/demo/trips",
 		// The iPhone's server check (static: the server, the API version, whether sign-in and push are on).
 		"/api/app/config":
 		return true
