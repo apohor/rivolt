@@ -357,6 +357,16 @@ jobs:
           if helm template rivolt "$CHART" -f "$f" --set cnpg.replica.self=nobody >/dev/null 2>&1; then echo "::error::a self with no externalClusters entry rendered"; exit 1; fi
           echo "replica cluster: recovery bootstrap, own path, Argo-protected, shared paths refused"
 
+      # cnpg.hibernation puts cnpg.io/hibernation=on on the Cluster, and only then (every other render is unchanged).
+      - name: CNPG hibernation render
+        run: |
+          set -o pipefail
+          ann() { yq "select(.kind == \"Cluster\") | .metadata.annotations[\"cnpg.io/hibernation\"]"; }
+          [ "$(helm template rivolt "$CHART" -f "$CHART/ci/cnpg-hibernation-values.yaml" | ann)" = on ] || { echo "::error::cnpg.hibernation=true did not set cnpg.io/hibernation=on"; exit 1; }
+          [ "$(helm template rivolt "$CHART" -f "$CHART/ci/cnpg-replica-values.yaml" | ann)" = null ] || { echo "::error::a Cluster without cnpg.hibernation carries the annotation"; exit 1; }
+          [ "$(helm template rivolt "$CHART" -f "$CHART/ci/cnpg-hibernation-values.yaml" --set cnpg.hibernation=false | ann)" = null ] || { echo "::error::cnpg.hibernation=false carries the annotation"; exit 1; }
+          echo "cnpg.hibernation: annotation on only when set"
+
       # The pod template's checksum/config and checksum/secret hash only the CONTENT (data / stringData). The helm.sh/chart label moves with every chart
       # version, so hashing the whole rendered file made a version bump alone roll the pods (zero-impact deploys). A copy of the chart with another version must
       # render the same checksums; a changed config value must change them.

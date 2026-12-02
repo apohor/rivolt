@@ -40,6 +40,7 @@ Two modes, mutually exclusive:
 | `cnpg.enabled=true`               | Homelab quick-start, or full CNPG production   | Chart renders a `Cluster` CR. Operator must be installed separately. App reads `DB_USER` / `DB_PASSWORD` from the auto-generated `<cluster>-app` Secret. |
 | `cnpg.enabled=false` (default)    | Existing Postgres (managed cloud, shared CNPG) | Set `externalDatabase.host` + either `password` or `existingSecret`.                                                                       |
 | `cnpg.enabled=true` + `cnpg.replica` | A standby site's replica cluster (CNPG distributed topology) | Restores from `cnpg.bootstrap.recovery.source` (a `cnpg.externalClusters` entry, Barman Cloud plugin) and follows the primary site through the object store. The render refuses two clusters sharing one archive path. |
+| `cnpg.hibernation=true` | Abort of a promotion that may be in flight | Sets `cnpg.io/hibernation: "on"` on the Cluster: CNPG stops every pod and keeps the volumes. Off by default. |
 
 ### Pointing at an existing CNPG cluster shared with other apps
 
