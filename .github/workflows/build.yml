@@ -982,6 +982,8 @@ jobs:
         run: bash .github/ci/release-verdict.test.sh
       - name: The preview tags guard
         run: bash .github/ci/preview-tags-agree.test.sh
+      - name: The cloud pin wiring in bump-prod
+        run: bash .github/ci/cloud-pin-wiring.test.sh
       - name: Policy text changed, date moved
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -1937,6 +1939,31 @@ jobs:
           repository: apohor/rivolt-infra
           token: ${{ steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
 
+      # The cloud's chart pin follows the release when the chart templates did not change since the pin (ops/release/cloud_pin.py in rivolt-infra decides
+      # and edits; its edits are staged here and ride the promote commit below). A step failure never blocks the promote: it warns, and the PR step is the fallback.
+      - name: Checkout rivolt (tags and history) for the chart comparison
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: rivolt-src
+          fetch-depth: 0
+      - name: Cloud pin follows the release when the templates are unchanged
+        id: cloudpin
+        continue-on-error: true
+        env:
+          VERSION: ${{ github.ref_name }}
+        run: |
+          set -e
+          case "$VERSION" in *-*) exit 0 ;; esac
+          decision=$(python3 -I ops/release/cloud_pin.py decide "$VERSION" rivolt-src)
+          echo "cloud pin: $decision"
+          case "$decision" in
+            move)
+              files=$(python3 -I ops/release/cloud_pin.py write "$VERSION" rivolt-src)
+              git add -- $files
+              echo "cloud pin moved to ${VERSION} in the promote commit" >> "$GITHUB_STEP_SUMMARY" ;;
+            pr*) echo "pr_files=${decision#pr}" >> "$GITHUB_OUTPUT" ;;
+          esac
+
       - name: Bump prod image.tag + chart.version
         env:
           VERSION: ${{ github.ref_name }}   # e.g. v0.22.3
@@ -1990,6 +2017,39 @@ jobs:
           git add "${apps[@]}" "${vals[@]}"
           git commit -m "rivolt: promote ${VERSION} to prod"
           git push origin main
+
+      # The templates changed since the cloud's pin: the pin moves by a reviewed PR that names the changed template files, never by the promote commit.
+      - name: Token to open the cloud pin PR
+        id: pr-token
+        if: steps.cloudpin.outputs.pr_files != '' && vars.RIVOLT_INFRA_APP_CLIENT_ID != ''
+        continue-on-error: true
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
+          owner: apohor
+          repositories: rivolt-infra
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open the cloud pin PR
+        if: steps.cloudpin.outputs.pr_files != ''
+        continue-on-error: true
+        env:
+          VERSION: ${{ github.ref_name }}
+          FILES: ${{ steps.cloudpin.outputs.pr_files }}
+          GH_TOKEN: ${{ steps.pr-token.outputs.token || steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+        run: |
+          set -e
+          old=$(python3 -I ops/release/cloud_pin.py pin)
+          branch="cloud-pin/${VERSION}"
+          git switch -c "$branch"
+          files=$(python3 -I ops/release/cloud_pin.py write "$VERSION" rivolt-src)
+          git add -- $files
+          git commit -m "cloud: rivolt chart pin ${old} -> ${VERSION}"
+          git push origin "$branch"
+          body=$(printf 'The chart templates changed between %s and %s, so the cloud pin does not move with the release. Changed template files:\n\n' "$old" "$VERSION"; for f in $FILES; do printf -- '- %s\n' "$f"; done)
+          gh pr create --repo apohor/rivolt-infra --base main --head "$branch" --title "cloud: rivolt chart pin ${old} -> ${VERSION}" --body "$body" \
+            || echo "::warning::branch ${branch} is pushed but the PR was not opened (the token cannot open PRs); open it from that branch"
 
   # Preview pin and unpin as tag-run jobs (release-gitops PR 3; replaces `preview-pin.sh pin|unpin`, which stays until both have run on a real
   # rc and final). Each is one commit to rivolt-infra main made by .github/ci/preview-tag.sh with the same App token bump-prod uses; Argo
