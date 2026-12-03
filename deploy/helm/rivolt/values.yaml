@@ -659,6 +659,9 @@ cnpg:
       interval: 60s
       # Extra labels, for a Prometheus that selects PodMonitors by label.
       labels: {}
+    # Extra queries for CNPG's exporter (spec.monitoring.customQueriesConfigMap): a list of {name, key}, each a ConfigMap in this
+    # namespace holding queries in the exporter's format. Label the ConfigMap cnpg.io/reload so a change is picked up. Empty = none.
+    customQueriesConfigMap: []
 
 # ---------------------------------------------------------------------------
 # External database
