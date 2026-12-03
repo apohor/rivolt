@@ -52,4 +52,16 @@ final class ReviewPromptTests: XCTestCase {
         for d in 1...25 { prompt.recordOpen(now: day(d)) }
         XCTAssertEqual(prompt.daysOpened.count, 10)
     }
+
+    func testDebugLaunchArgumentMeetsTheRuleAndClearsAsked() {
+        prompt.markAsked(version: "1.4.5")
+        ReviewPrompt.applyDebugLaunch(defaults: defaults, arguments: ["-rivolt-review-ready"], calendar: cal, now: day(10))
+        XCTAssertTrue(prompt.isEligible(isDemo: false, version: "1.4.5"))
+        XCTAssertFalse(prompt.isEligible(isDemo: true, version: "1.4.5"))
+    }
+
+    func testDebugLaunchWithoutArgumentDoesNothing() {
+        ReviewPrompt.applyDebugLaunch(defaults: defaults, arguments: [], calendar: cal, now: day(10))
+        XCTAssertTrue(prompt.daysOpened.isEmpty)
+    }
 }

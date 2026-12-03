@@ -47,6 +47,9 @@ struct RivoltApp: App {
             // token is still valid, the user lands directly on HomeView
             // instead of the login screen.
             .task {
+                #if DEBUG
+                ReviewPrompt.applyDebugLaunch(defaults: .standard)
+                #endif
                 ReviewPrompt(defaults: .standard).recordOpen()
                 await state.bootstrap()
                 // Screenshots for the App Store (debug builds, launch argument only): open the demo truck.

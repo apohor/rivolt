@@ -15,7 +15,7 @@ struct ReviewPrompt {
     let defaults: UserDefaults
     var calendar: Calendar = .current
 
-    private func dayStamp(_ date: Date) -> String {
+    fileprivate func dayStamp(_ date: Date) -> String {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
@@ -51,4 +51,15 @@ struct ReviewPrompt {
     }
 
     static var appVersion: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
+
+    #if DEBUG
+    /// QA only, Debug builds (compiled out of Release): the launch argument `-rivolt-review-ready` meets the use rule (3 days) and clears
+    /// "asked in this version", so the sheet can be seen on a simulator by opening a finished charge's detail.
+    static func applyDebugLaunch(defaults: UserDefaults, arguments: [String] = ProcessInfo.processInfo.arguments, calendar: Calendar = .current, now: Date = .now) {
+        guard arguments.contains("-rivolt-review-ready") else { return }
+        let p = ReviewPrompt(defaults: defaults, calendar: calendar)
+        defaults.set((0..<minimumDays).compactMap { calendar.date(byAdding: .day, value: -$0, to: now) }.map { p.dayStamp($0) }, forKey: daysKey)
+        defaults.removeObject(forKey: versionKey)
+    }
+    #endif
 }
