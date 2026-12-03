@@ -112,6 +112,13 @@ spec:
     {{- toYaml . | nindent 4 }}
   {{- end }}
 
+  {{- with .Values.cnpg.monitoring.customQueriesConfigMap }}
+  {{- /* Extra exporter queries (CNPG spec.monitoring.customQueriesConfigMap): a list of {name, key} naming ConfigMaps in this namespace. The ConfigMap needs the label cnpg.io/reload so CNPG re-reads it on change. */}}
+  monitoring:
+    customQueriesConfigMap:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+
   {{- if or .Values.cnpg.postgresql.parameters .Values.cnpg.postgresql.synchronous }}
   postgresql:
     {{- with .Values.cnpg.postgresql.parameters }}

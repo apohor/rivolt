@@ -12,6 +12,9 @@ cnpg:
   monitoring:
     podMonitor:
       enabled: true
+    customQueriesConfigMap:
+      - name: cnpg-open-charges-queries
+        key: queries.yaml
   storage:
     size: 8Gi
   backup:
