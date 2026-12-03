@@ -16,6 +16,8 @@ struct RivoltApp: App {
     @State private var state = AppState()
     #endif
 
+    @Environment(\.scenePhase) private var scenePhase
+
     init() {
         // The bundled Geist fonts, before the first screen asks for them.
         Theme.registerFonts()
@@ -45,6 +47,10 @@ struct RivoltApp: App {
             // token is still valid, the user lands directly on HomeView
             // instead of the login screen.
             .task {
+                #if DEBUG
+                ReviewPrompt.applyDebugLaunch(defaults: .standard)
+                #endif
+                ReviewPrompt(defaults: .standard).recordOpen()
                 await state.bootstrap()
                 // Screenshots for the App Store (debug builds, launch argument only): open the demo truck.
                 if StoreShots.name != nil { state.enterDemo() }
@@ -54,6 +60,10 @@ struct RivoltApp: App {
             // opened any other way holds no verifier to use: dropped, and
             // never logged (it carries a one-time code).
             .onOpenURL { _ in }
+            // A phone left on the app for days still counts each day it is brought to the front (see `ReviewPrompt`).
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active { ReviewPrompt(defaults: .standard).recordOpen() }
+            }
     }
 }
 
