@@ -2363,9 +2363,23 @@ func wakeWorthyTransition(prev, curr *State) bool {
 // session fetches REST once and merges via applyLiveSession; on
 // transition out, resets so the next session gets a fresh fetch.
 func (m *StateMonitor) chargingSessionMetadataFetcher(ctx context.Context, vehicleID string) {
-	t := time.NewTicker(5 * time.Second)
+	m.chargingSessionMetadataLoop(ctx, vehicleID, 5*time.Second, m.client.LiveSession)
+}
+
+// chargingSessionMetadataLoop is the fetcher with its tick and fetch call
+// injectable. A user_action refusal (Rivian says the user must act) is
+// permanent for the session: it is logged once and not retried until charging
+// ends. Any other error retries with a doubling backoff (every, 2x, ... up to
+// 12x every), reset by success or by the next session.
+func (m *StateMonitor) chargingSessionMetadataLoop(ctx context.Context, vehicleID string, every time.Duration, fetch func(context.Context, string) (*LiveSession, error)) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	fetched := false
+	var (
+		backoff  time.Duration
+		retryAt  time.Time
+		maxDelay = 12 * every
+	)
 	for {
 		select {
 		case <-ctx.Done():
@@ -2381,21 +2395,35 @@ func (m *StateMonitor) chargingSessionMetadataFetcher(ctx context.Context, vehic
 			charging := cs == "charging_active" || cs == "charging_connecting"
 			if !charging {
 				fetched = false
+				backoff, retryAt = 0, time.Time{}
 				continue
 			}
-			if fetched {
+			if fetched || time.Now().Before(retryAt) {
 				continue
 			}
 			lctx, lcancel, ok := m.rivianCtx(ctx, vehicleID, CallSiteLiveSession)
 			if !ok {
 				continue
 			}
-			sess, err := m.client.LiveSession(lctx, vehicleID)
+			sess, err := fetch(lctx, vehicleID)
 			lcancel()
 			if err != nil {
-				if ctx.Err() == nil {
-					m.logger.Debug("rivian live-session fetch failed", "vehicle", vehicleID, "err", err.Error())
+				if ctx.Err() != nil {
+					continue
 				}
+				if IsUpstream(err, ClassUserAction) {
+					// Permanent for this session: stop until charging ends.
+					fetched = true
+					m.logger.Warn("rivian live-session fetch refused (user action needed); not retrying this charging session", "vehicle", vehicleID)
+					continue
+				}
+				if backoff == 0 {
+					backoff = every
+				} else if backoff *= 2; backoff > maxDelay {
+					backoff = maxDelay
+				}
+				retryAt = time.Now().Add(backoff)
+				m.logger.Debug("rivian live-session fetch failed", "vehicle", vehicleID, "err", err.Error())
 				continue
 			}
 			if sess == nil {
