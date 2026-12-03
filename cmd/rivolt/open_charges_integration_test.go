@@ -96,3 +96,53 @@ func TestOpenChargesThroughVerifyRole(t *testing.T) {
 		t.Errorf("a vanished charge: exit %d: %s", code, out.String())
 	}
 }
+
+// The exporter role gets the count through metrics.open_charges_count() and still cannot read charges.
+func TestOpenChargesCountFnForExporterRole(t *testing.T) {
+	ctx := context.Background()
+	dsn := testpg.DSN(ctx, t)
+	admin, err := sql.Open("pgx", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer admin.Close()
+	if _, err := admin.ExecContext(ctx, `DO $$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'cnpg_metrics_exporter') THEN CREATE ROLE cnpg_metrics_exporter LOGIN PASSWORD 'm' IN ROLE pg_monitor; END IF; END $$`); err != nil {
+		t.Fatal(err)
+	}
+	mig, err := os.ReadFile(filepath.Join("..", "..", "internal", "db", "migrations", "0129_open_charges_count_fn.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := admin.ExecContext(ctx, string(mig)); err != nil {
+		t.Fatal(err)
+	}
+	// Two users, one open charge each, one stale: the count crosses users and honours the window.
+	for i, age := range []string{"1 minute", "2 minutes", "30 minutes"} {
+		k := strconv.Itoa(i)
+		var uid, vid string
+		if err := admin.QueryRowContext(ctx, `INSERT INTO users (id, username) VALUES (gen_random_uuid(), 'm'||$1::text) RETURNING id::text`, k).Scan(&uid); err != nil {
+			t.Fatal(err)
+		}
+		if err := admin.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1::uuid, 'm'||$2::text) RETURNING id::text`, uid, k).Scan(&vid); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := admin.ExecContext(ctx, `INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, final_state, source)
+			VALUES ($1::uuid, $2::uuid, 'm'||$3::text, now() - interval '1 hour', now() - $4::interval, 'charging_active', 'test')`, uid, vid, k, age); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m, err := sql.Open("pgx", strings.Replace(dsn, "rivolt:rivolt@", "cnpg_metrics_exporter:m@", 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer m.Close()
+	var n int
+	if err := m.QueryRowContext(ctx, `SELECT metrics.open_charges_count()`).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("exporter count: %d, %v (want 2)", n, err)
+	}
+	for _, q := range []string{`SELECT count(*) FROM charges`, `SELECT id FROM charges LIMIT 1`, `SELECT 1 FROM users`} {
+		if _, err := m.ExecContext(ctx, q); err == nil {
+			t.Errorf("exporter role can run %q", q)
+		}
+	}
+}
