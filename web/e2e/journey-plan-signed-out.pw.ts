@@ -79,7 +79,11 @@ for (const theme of ["dark", "light"] as const) {
       // Loading the second sample makes the planner bring its map into view (smooth scroll, aimed again for 3 s as the layout moves), and the tab bar
       // moves with it. A click that straddles that scroll is lost in WebKit (the Planner tab stayed selected), so click once the page has stopped moving.
       await settled(page, ['[role="tablist"]']);
-      await page.getByRole("tab", { name: /^Saved/ }).click();
+      // settled() can resolve before a smooth scroll has started, so check the outcome too: click until the Saved tab is the selected one.
+      await expect(async () => {
+        await page.getByRole("tab", { name: /^Saved/ }).click();
+        await expect(page.getByRole("tab", { name: /^Saved/ })).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+      }).toPass({ timeout: 10_000 });
       await expect(page.getByText("Connect your Rivian to save your own trips.")).toBeVisible();
       await shot(page, theme, "05-saved");
       await page.getByRole("button", { name: /Sample trip 1/ }).click();
