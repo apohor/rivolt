@@ -25,6 +25,7 @@ struct ChargeDetailSections: View {
         .task(id: charge.id) {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled else { return }
+            guard ReviewPrompt.isFinished(endedAt: charge.endedAt) else { return }
             if ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion) { requestReview() }
         }
     }

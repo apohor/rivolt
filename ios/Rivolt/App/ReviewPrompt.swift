@@ -43,6 +43,12 @@ struct ReviewPrompt {
         defaults.set(version, forKey: Self.versionKey)
     }
 
+    /// A charge counts as finished once its end time is 10 minutes old. An open charge also has an end time (the server moves it on
+    /// every frame) and the Activity list can show it, so a set `endedAt` alone does not mean the charge is over.
+    static let finishedAfter: TimeInterval = 10 * 60
+
+    static func isFinished(endedAt: Date, now: Date = .now) -> Bool { now.timeIntervalSince(endedAt) >= finishedAfter }
+
     /// Eligible now? When so, marks the version as asked and returns true: the caller then calls `requestReview()`.
     func claim(isDemo: Bool, version: String) -> Bool {
         guard isEligible(isDemo: isDemo, version: version) else { return false }

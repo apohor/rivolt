@@ -64,4 +64,12 @@ final class ReviewPromptTests: XCTestCase {
         ReviewPrompt.applyDebugLaunch(defaults: defaults, arguments: [], calendar: cal, now: day(10))
         XCTAssertTrue(prompt.daysOpened.isEmpty)
     }
+
+    func testLiveChargeIsNotFinished() {
+        let now = day(5)
+        XCTAssertFalse(ReviewPrompt.isFinished(endedAt: now, now: now))
+        XCTAssertFalse(ReviewPrompt.isFinished(endedAt: now.addingTimeInterval(-9 * 60), now: now))
+        XCTAssertTrue(ReviewPrompt.isFinished(endedAt: now.addingTimeInterval(-10 * 60), now: now))
+        XCTAssertTrue(ReviewPrompt.isFinished(endedAt: now.addingTimeInterval(-3 * 3600), now: now))
+    }
 }
