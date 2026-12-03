@@ -55,7 +55,9 @@ test("phone 320x568: tabbing through the form keeps the focused field above the 
   let seen = 0;
   for (let i = 0; i < 40; i++) {
     await page.keyboard.press("Tab");
-    const at = await page.evaluate(() => {
+    // The browser scrolls a tabbed-to field into view after the key press, and WebKit under load can take a few frames to do it: read the position
+    // again until it has settled (a field that stays under the button never settles and fails at the timeout).
+    const read = () => page.evaluate(() => {
       const el = document.activeElement as HTMLElement | null;
       const form = document.querySelector("[data-plan-form]");
       if (!el || !form?.contains(el) || el.closest("[data-plan-submit]")) return null;
@@ -63,10 +65,15 @@ test("phone 320x568: tabbing through the form keeps the focused field above the 
       const row = document.querySelector("[data-plan-submit]")!.getBoundingClientRect();
       return { name: el.getAttribute("aria-label") ?? el.id ?? el.tagName, top: r.top, bottom: r.bottom, rowTop: row.top };
     });
+    const at = await read();
     if (!at) { if (seen > 3) break; continue; }
     seen++;
-    expect(at.bottom, `${at.name} ends ${at.bottom}, the button row starts ${at.rowTop}`).toBeLessThanOrEqual(at.rowTop + 0.5);
-    expect(at.top, at.name).toBeGreaterThanOrEqual(0);
+    await expect
+      .poll(async () => {
+        const now = await read();
+        return !now || (now.bottom <= now.rowTop + 0.5 && now.top >= 0);
+      }, { message: `${at.name} stays above the button row (ends ${at.bottom}, row starts ${at.rowTop})` })
+      .toBe(true);
   }
   expect(seen).toBeGreaterThan(3);
 });
