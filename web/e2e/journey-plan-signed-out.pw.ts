@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { stubApi } from "./stub";
+import { settled } from "./settle";
 
 // Journey 3 of the planner journeys: a person who is signed out reaches the planner from the landing page on a phone, plays with the sample
 // trips of the demo, and presses every button on the way, going back after each change of mind. Stubs carry the server's shapes: /api/auth/me
@@ -75,7 +76,14 @@ for (const theme of ["dark", "light"] as const) {
     });
 
     await test.step("Saved: a sample saved trip opens, back to the planner; Plan vs actual and back", async () => {
-      await page.getByRole("tab", { name: /^Saved/ }).click();
+      // Loading the second sample makes the planner bring its map into view (smooth scroll, aimed again for 3 s as the layout moves), and the tab bar
+      // moves with it. A click that straddles that scroll is lost in WebKit (the Planner tab stayed selected), so click once the page has stopped moving.
+      await settled(page, ['[role="tablist"]']);
+      // settled() can resolve before a smooth scroll has started, so check the outcome too: click until the Saved tab is the selected one.
+      await expect(async () => {
+        await page.getByRole("tab", { name: /^Saved/ }).click();
+        await expect(page.getByRole("tab", { name: /^Saved/ })).toHaveAttribute("aria-selected", "true", { timeout: 1000 });
+      }).toPass({ timeout: 10_000 });
       await expect(page.getByText("Connect your Rivian to save your own trips.")).toBeVisible();
       await shot(page, theme, "05-saved");
       await page.getByRole("button", { name: /Sample trip 1/ }).click();
