@@ -27,6 +27,8 @@ export default defineConfig({
   outputDir: "./e2e/__results__",
   use: {
     baseURL: LIVE || `http://127.0.0.1:${PORT}`,
+    // CI keeps a trace and a screenshot of every failed attempt in e2e/__results__ (uploaded with the report); a green test leaves neither.
+    ...(process.env.CI ? { trace: "retain-on-failure" as const, screenshot: "only-on-failure" as const } : {}),
   },
   // Chromium runs everything. WebKit (the engine behind iPhone Safari, where
   // users are) runs the phone specs only, and only where it is installed:
