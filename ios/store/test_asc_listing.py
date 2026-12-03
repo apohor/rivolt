@@ -124,8 +124,8 @@ class BuilderTests(unittest.TestCase):
         a = al.version_localization_attrs(self.s, True)
         self.assertEqual(a["keywords"], self.s["Keywords"])
         self.assertEqual(a["supportUrl"], "https://rivolt.dev/support")
-        self.assertEqual(al.app_info_localization_attrs(self.s), {"subtitle": self.s["Subtitle"], "privacyPolicyUrl": "https://rivolt.dev/privacy", "name": "Rivolt"})
-        self.assertNotIn("name", al.app_info_localization_attrs(self.s, "Rivolt"))
+        self.assertEqual(al.app_info_localization_attrs(self.s), {"subtitle": self.s["Subtitle"], "privacyPolicyUrl": "https://rivolt.dev/privacy", "name": self.s["Name"]})
+        self.assertNotIn("name", al.app_info_localization_attrs(self.s, self.s["Name"]))
 
     def test_version_is_manual_release_with_the_llc_copyright(self):
         self.assertEqual(al.version_attrs(), {"copyright": "2026 ZERODOWNTIME LLC", "releaseType": "MANUAL"})
@@ -329,9 +329,10 @@ class RunTests(unittest.TestCase):
         api = FakeApi(versions=["1.4.3"])
         do("apply", api, lines=lines)
         patch = next(c for c in api.writes() if c[1] == "/v1/appInfoLocalizations/IL1")
-        self.assertEqual(patch[2]["data"]["attributes"]["name"], "Rivolt")
-        self.assertTrue(any('"Rivolt for Rivian owners" becomes "Rivolt"' in x for x in lines))
-        lines, api = [], FakeApi(versions=["1.4.3"], app_name="Rivolt")
+        name = _cl.sections(read("listing.md"))["Name"]
+        self.assertEqual(patch[2]["data"]["attributes"]["name"], name)
+        self.assertTrue(any('"Rivolt for Rivian owners" becomes "%s"' % name in x for x in lines))
+        lines, api = [], FakeApi(versions=["1.4.3"], app_name=name)
         do("apply", api, lines=lines)
         patch = next(c for c in api.writes() if c[1] == "/v1/appInfoLocalizations/IL1")
         self.assertNotIn("name", patch[2]["data"]["attributes"])
