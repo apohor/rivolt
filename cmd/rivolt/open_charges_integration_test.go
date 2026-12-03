@@ -117,8 +117,9 @@ func TestOpenChargesCountFnForExporterRole(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Two users, one open charge each, one stale: the count crosses users and honours the window.
-	for i, age := range []string{"1 minute", "2 minutes", "30 minutes"} {
-		k := strconv.Itoa(i)
+	states := []string{"charging_active", "charging_active", "charging_active", "chargingXactive"} // the last is a look-alike the escaped _ must not count
+	for i, age := range []string{"1 minute", "2 minutes", "30 minutes", "1 minute"} {
+		k, state := strconv.Itoa(i), states[i]
 		var uid, vid string
 		if err := admin.QueryRowContext(ctx, `INSERT INTO users (id, username) VALUES (gen_random_uuid(), 'm'||$1::text) RETURNING id::text`, k).Scan(&uid); err != nil {
 			t.Fatal(err)
@@ -127,7 +128,7 @@ func TestOpenChargesCountFnForExporterRole(t *testing.T) {
 			t.Fatal(err)
 		}
 		if _, err := admin.ExecContext(ctx, `INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, final_state, source)
-			VALUES ($1::uuid, $2::uuid, 'm'||$3::text, now() - interval '1 hour', now() - $4::interval, 'charging_active', 'test')`, uid, vid, k, age); err != nil {
+			VALUES ($1::uuid, $2::uuid, 'm'||$3::text, now() - interval '1 hour', now() - $4::interval, $5, 'test')`, uid, vid, k, age, state); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,5 +145,13 @@ func TestOpenChargesCountFnForExporterRole(t *testing.T) {
 		if _, err := m.ExecContext(ctx, q); err == nil {
 			t.Errorf("exporter role can run %q", q)
 		}
+	}
+	// FORCE RLS would turn the count into a silent 0 (the preflight would fail open): the function must refuse instead.
+	if _, err := admin.ExecContext(ctx, `ALTER TABLE charges FORCE ROW LEVEL SECURITY`); err != nil {
+		t.Fatal(err)
+	}
+	defer admin.ExecContext(ctx, `ALTER TABLE charges NO FORCE ROW LEVEL SECURITY`)
+	if err := m.QueryRowContext(ctx, `SELECT metrics.open_charges_count()`).Scan(&n); err == nil || !strings.Contains(err.Error(), "forced") {
+		t.Errorf("forced RLS: count %d, err %v (want an error naming forced RLS)", n, err)
 	}
 }

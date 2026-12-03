@@ -10,7 +10,7 @@ import (
 
 // One source for "open now": the exporter function's WHERE equals the snapshot's.
 func TestOpenChargesCountFnSameWhereAsSnapshot(t *testing.T) {
-	norm := func(s string) string { return strings.Join(strings.Fields(strings.ReplaceAll(s, `\_`, "_")), " ") }
+	norm := func(s string) string { return strings.Join(strings.Fields(s), " ") } // whitespace only: the LIKE pattern must match byte for byte, \_ included
 	where := regexp.MustCompile(`(?s)WHERE (final_state LIKE '[^']*' AND ended_at > now\(\) - interval '10 minutes')`)
 	app, err := os.ReadFile("open_charges.go")
 	if err != nil {
