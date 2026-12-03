@@ -11,7 +11,7 @@ Rivolt
 Rivolt: EV drives and charging
 
 ## Subtitle
-Companion for Rivian owners
+Drives & charging for Rivian
 
 ## Promotional text
 Free tier and Pro tier. See your Rivian's drives, each charge's cost and its source, tire pressures and parked drain. Open source. Unofficial.
@@ -37,7 +37,7 @@ Rivolt is an independent project. It is not affiliated with, endorsed by or spon
 Terms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy
 
 ## Keywords
-EV,electric truck,SUV,charging cost,trip planner,efficiency,lease,range,open source,battery,drive
+EV,electric truck,charge cost,trip planner,tracker,range,battery,efficiency,road trip,charger,tire
 
 ## Support URL
 https://rivolt.dev/support
@@ -68,4 +68,4 @@ Six shots at 6.9" and one smaller Dynamic Island size (6.3"), dark primary, one 
 6. Sends no commands to your truck. Your Rivian password is never stored.
 
 ## Other settings
-Age rating 4+. Category Utilities, secondary Travel. "Rivian", "R1T", "R1S" and "R2" appear only descriptively. The name is "Rivolt" alone (owner, Nov 28); "Rivian" is only in the subtitle (descriptive, "for Rivian owners") and the description, never in keywords (guideline 2.3.7). If review objects to the subtitle, use "Drives, charging cost, truck". The privacy nutrition label is in the readiness notes the lead keeps with the owner's App Store Connect checklist; the app sells Pro as an in-app subscription, so the label has a **Purchases** row (purchase history, linked to the user, used for app functionality, not for tracking), matching `PrivacyInfo.xcprivacy` and the "If you buy Rivolt Pro" section of the privacy policy. This listing describes the product as it is: a free tier and a Pro tier, with Pro bought in the app or on the web. If in-app purchase is ever turned off, the Pro paragraph, What's New, the review notes and the label change in the same PR.
+Age rating 4+. Category Utilities, secondary Travel. "Rivian", "R1T", "R1S" and "R2" appear only descriptively. The name is "Rivolt" alone (owner, Nov 28); "Rivian" is only in the subtitle (descriptive, "for Rivian") and the description, never in keywords (guideline 2.3.7). Keywords skip words already in the name or subtitle (rivolt, drives, charging, rivian), since Apple combines words across the fields. If review objects to the subtitle, use "Charge costs for Rivian" (still contains "for Rivian"); if it objects to "Rivian" at all, use "Drives, charging cost, truck". Subtitle and keywords are version-bound: they go live only with the next app version. The privacy nutrition label is in the readiness notes the lead keeps with the owner's App Store Connect checklist; the app sells Pro as an in-app subscription, so the label has a **Purchases** row (purchase history, linked to the user, used for app functionality, not for tracking), matching `PrivacyInfo.xcprivacy` and the "If you buy Rivolt Pro" section of the privacy policy. This listing describes the product as it is: a free tier and a Pro tier, with Pro bought in the app or on the web. If in-app purchase is ever turned off, the Pro paragraph, What's New, the review notes and the label change in the same PR.
