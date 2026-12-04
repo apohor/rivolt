@@ -49,7 +49,7 @@ func mountRootProbes(r chi.Router, d Deps) {
 func mountProbes(r chi.Router, d Deps) {
 	mountRootProbes(r, d)
 	r.Get("/api/health", handleHealth(d.Version, d.SystemDB, d.LeaseHeld))
-	r.Get("/api/ready", handleReady())
+	r.Get("/api/ready", handleReady(d.Ready, d.Site))
 }
 
 // draining is set when this pod starts to shut down (the chart's preStop hook, or SIGTERM): /readyz fails from then on, so the pod is out
@@ -70,18 +70,6 @@ func SetDesignKeysReady(fn func() bool) {
 		return
 	}
 	designKeysReady.Store(&fn)
-}
-
-// handleReady is GET /api/ready, the load balancer's steering check (infra READY-NOTE.md): 200 whenever this process answers. It makes no
-// database, Valkey, Rivian or lease call and reads no state, so it never says 503 because of a replica, a fence or a failed dependency; that
-// is /api/health's job (the deep write check). No auth, and never cached by Cloudflare or a browser.
-func handleReady() http.HandlerFunc {
-	return func(w http.ResponseWriter, _ *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok\n"))
-	}
 }
 
 // handleReadyz is the kubelet readiness endpoint. Pings Postgres

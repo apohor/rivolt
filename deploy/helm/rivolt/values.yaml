@@ -36,6 +36,14 @@ replicaCount: 1
 # ingress.enabled.
 adminOnly: false
 
+# -- The site this release serves: lab, cloud or empty (a single-site install). Sets RIVOLT_SITE, which the
+# strict GET /api/ready (the load balancer's steering check) sends back in X-Rivolt-Site on every answer, 200
+# or 503, so a check from outside can see which site answered. The check itself is 200 only while this
+# site's database is the writable primary (on the pod's own one-connection readiness pool) and Kratos and
+# Hydra answer their health endpoints: KRATOS_PUBLIC_URL and HYDRA_ADMIN_URL + /health/ready by default, or
+# RIVOLT_READY_KRATOS_URL / RIVOLT_READY_HYDRA_URL in config.extraEnv.
+site: ""
+
 # -- Deployment update strategy. RollingUpdate with maxSurge=1
 # and maxUnavailable=0 is the right default even at replicaCount=1
 # because it keeps the old pod serving until the new one is
@@ -296,11 +304,13 @@ affinity:
 # -- Database connections per pod (_shared/db-connection-budget.md). budget is the app pods' share
 # of max_connections: floor(0.8 x (max_connections - superuser_reserved)) minus the configured caps
 # of the other clients (kratos, hydra, the reporting role, the exporter, a migrate Job) and the admin
-# release. Each pod gets budget / (replicaCount + maxSurge), system and request pool together,
-# capped at 20 each; below minPerPod the chart fails to render. With 100 / 3 reserved, 29 for the
+# release. Each pod gets budget / (replicaCount + maxSurge), less the one connection of the strict
+# /api/ready check's own pool, for the system and request pool together, capped at 20 each; below
+# minPerPod the chart fails to render. With roles.enabled, each api pod counts that one readiness
+# connection on top of its pools. With 100 / 3 reserved, 29 for the
 # others (kratos role cap 12, hydra 6, the reporting role 5, the exporter 1, a migrate Job or CLI 5:
 # the CNPG role limits in rivolt-infra) and 5 for the admin release: 77 - 34 = 43, so 14 per pod at 2
-# replicas (3 pods with the surge) and 7 at 5 (6 pods).
+# replicas (3 pods with the surge, 13 for the pools after the readiness connection) and 7 at 5 (6 pods, 6).
 dbConnections:
   # -- The app pods' share of max_connections.
   budget: 43

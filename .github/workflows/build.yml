@@ -417,11 +417,27 @@ jobs:
           for want in rivolt-ingest=981 rivolt-api=75 rivolt-jobs=75; do
             echo "$out" | grep -qx "$want" || { echo "::error::expected $want"; exit 1; }
           done
-          err=$(helm template rivolt "$CHART" -f "$CHART/ci/roles-values.yaml" --set dbConnections.budget=40 2>&1 >/dev/null) && {
+          err=$(helm template rivolt "$CHART" -f "$CHART/ci/roles-values.yaml" --set dbConnections.budget=43 2>&1 >/dev/null) && {
             echo "::error::terminatingPods did not count toward the connection budget"; exit 1
           }
           echo "$err" | grep -q "database connections" || { echo "::error::failed, but not on the connection budget: $err"; exit 1; }
-          helm template rivolt "$CHART" -f "$CHART/ci/roles-values.yaml" --set roles.ingest.terminatingPods=0 --set dbConnections.budget=40 --set config.replicaDivisor=8 >/dev/null
+          helm template rivolt "$CHART" -f "$CHART/ci/roles-values.yaml" --set roles.ingest.terminatingPods=0 --set dbConnections.budget=43 --set config.replicaDivisor=8 >/dev/null
+
+      # Strict /api/ready (rivolt-infra docs/switchover-health-traffic.md, step 2): each api pod's one readiness connection counts toward
+      # the pool budget, a single Deployment's pools give it up from their share, and the site value reaches RIVOLT_SITE and nothing else.
+      - name: The readiness connection and the site value
+        run: |
+          set -o pipefail
+          err=$(helm template rivolt "$CHART" -f "$CHART/ci/roles-values.yaml" --set dbConnections.budget=52 2>&1 >/dev/null) && {
+            echo "::error::the api pods' readiness connections did not count toward the connection budget"; exit 1
+          }
+          echo "$err" | grep -q "one readiness connection per api pod" || { echo "::error::failed, but not on the readiness budget: $err"; exit 1; }
+          cm() { helm template rivolt "$CHART" -f "$CHART/ci/default-values.yaml" "$@" | yq 'select(.kind == "ConfigMap" and .metadata.name == "rivolt-config") | .data'; }
+          [ "$(cm --set replicaCount=2 | yq '.RIVOLT_DB_MAX_CONNS')" = 13 ] || { echo "::error::43 over 3 pods, less the readiness connection, should leave 13"; exit 1; }
+          [ "$(cm | yq '.RIVOLT_SITE')" = null ] || { echo "::error::RIVOLT_SITE rendered with no site"; exit 1; }
+          for s in lab cloud; do [ "$(cm --set site=$s | yq '.RIVOLT_SITE')" = "$s" ] || { echo "::error::site=$s"; exit 1; }; done
+          if helm template rivolt "$CHART" -f "$CHART/ci/default-values.yaml" --set site=Lab >/dev/null 2>&1; then echo "::error::site=Lab rendered"; exit 1; fi
+          if helm template rivolt "$CHART" -f "$CHART/ci/default-values.yaml" --set config.extraEnv.RIVOLT_SITE=lab >/dev/null 2>&1; then echo "::error::RIVOLT_SITE in extraEnv rendered"; exit 1; fi
 
       - name: Migrate Job pods are no Service endpoint
         run: |

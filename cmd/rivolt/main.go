@@ -595,6 +595,17 @@ func runServer() {
 
 	// appMetrics owns the Prometheus registry. Built before the request pool (its no-user counter), the rivian client
 	// (the breaker observer) and the lease coordinator (the leases gauge), so each can wire in at construction.
+	// The strict /api/ready check (internal/api/ready.go): its own one-connection pool, opened lazily, never used by requests.
+	readyCfg, readySite, err := readyConfig(os.Getenv, postgresDSN())
+	if err != nil {
+		logger.Error("readiness", "err", err.Error())
+		os.Exit(1)
+	}
+	if readyCfg.DB != nil {
+		defer readyCfg.DB.Close()
+	}
+	logReadyConfig(logger, readyCfg, readySite)
+	readyCheck := api.NewReadyCheck(readyCfg)
 	appMetrics := metrics.New()
 	// The HA lease guard (RIVOLT_LEASE_GUARD, off by default: nil guard, nothing wired). A mode that is on but unusable stops the boot.
 	leaseGuard, err := buildLeaseGuard(os.Getenv, func(client, result string) { appMetrics.OutboundWhileFenced.WithLabelValues(client, result).Inc() })
@@ -3626,6 +3637,8 @@ func runServer() {
 		ReplaySim:             replaySim,
 		SampleHistory:         sampleHistory,
 		ProbesOnly:            !role.PublicRoutes,
+		Ready:                 readyCheck,
+		Site:                  readySite,
 		PlanLegs:              newPlanLegs(sharedRedis, redisKeyPrefix, logger, appMetrics, replicaDivisor),
 		Redis:                 sharedRedis,
 		RedisPrefix:           redisKeyPrefix,

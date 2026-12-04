@@ -32,7 +32,9 @@ data:
   {{- fail "dbConnections: autoscaling is enabled, so replicaCount is not the pod count; set dbConnections.systemMaxConns (and requestMaxConns) for autoscaling.maxReplicas + surge" }}
   {{- end }}
   {{- $pods := add (int .Values.replicaCount) (max 1 $surge) }}
-  {{- $per := div (int ($db.budget | default 43)) $pods }}
+  {{- /* Each pod also holds the strict /api/ready check's own pool (one connection, internal/db/readiness_pool.go): it comes out of the
+         pod's share before the system and request pools. */}}
+  {{- $per := sub (div (int ($db.budget | default 43)) $pods) 1 }}
   {{- $floor := int ($db.minPerPod | default 6) }}
   {{- if and (not $db.systemMaxConns) (lt $per $floor) }}
   {{- fail (printf "dbConnections: %d connections per pod for %d pods (replicas + surge) is under the floor of %d; raise max_connections and dbConnections.budget first" $per $pods $floor) }}
@@ -47,6 +49,13 @@ data:
   RIVOLT_REQUEST_DB_MAX_CONNS: {{ $db.requestMaxConns | default $req | quote }}
   {{- end }}
   {{- end }}
+  {{- /* The site this release serves (lab or cloud): sent in X-Rivolt-Site on every /api/ready answer, so a check from outside the
+         load balancer can see which site answered. */}}
+  {{- with .Values.site }}
+  {{- if not (has . (list "lab" "cloud")) }}{{ fail (printf "site: %q, want lab, cloud or empty" .) }}{{ end }}
+  RIVOLT_SITE: {{ . | quote }}
+  {{- end }}
+  {{- if hasKey .Values.config.extraEnv "RIVOLT_SITE" }}{{ fail "set the site with the site value, not config.extraEnv" }}{{ end }}
   RIVOLT_SECURE_COOKIE: {{ .Values.config.secureCookie | quote }}
   {{- if .Values.adminOnly }}
   {{- if .Values.ingress.enabled }}

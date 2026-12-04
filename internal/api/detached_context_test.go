@@ -22,6 +22,7 @@ var detachedContextAllowed = map[string]struct {
 	"iplimit_redis.go":   {2, "each bounds one Redis call (admit, debit) on a hashed key: no store, no user"},
 	"events.go":          {1, "the retention purge: a system-pool job across users"},
 	"rivian.go":          {1, "notifyAdmin: sends mail, touches no store"},
+	"ready.go":           {1, "the strict /api/ready check: one shared readiness query on its own pool, no user, not cancelled by one probe"},
 	"signup_requests.go": {1, "notifyAdmin: sends mail, touches no store"},
 	"statement_email.go": {1, "the statement sweep: a system-pool job across users"},
 	"trip_share.go":      {1, "the daily sweep of ended share links: a system-pool delete across users"},

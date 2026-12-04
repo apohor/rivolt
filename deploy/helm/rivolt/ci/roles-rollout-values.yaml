@@ -1,4 +1,4 @@
-# CI render (ingest 3 x 6 + jobs 2 x 4 + api 3 x 5 = 41 connections at the surge peak, under the budget of 43; the divisor defaults to the 8 pods): roles with the api role as an Argo Rollout, per-role pool shares and divisors, and ingest's lease flags pinned.
+# CI render (ingest 3 x 6 + jobs 2 x 4 + api 3 x (4 + 1 readiness) = 41 connections at the surge peak, under the budget of 43; the divisor defaults to the 8 pods): roles with the api role as an Argo Rollout, per-role pool shares and divisors, and ingest's lease flags pinned.
 secrets:
   existingSecret: rivolt-app
   autoGenerateKek: false
@@ -36,7 +36,7 @@ roles:
       RIVOLT_OWNER_DISCOVERY: "1"
   api:
     replicaCount: 2
-    dbMaxConns: 5
+    dbMaxConns: 4
     podLabels:
       rivolt.dev/public: "true"
   jobs:

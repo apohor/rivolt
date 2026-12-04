@@ -31,6 +31,7 @@ var inventory = map[string]string{
 	"internal/oidc/oidc.go":               "not gated: sign-in token exchange the person is waiting on",
 	"internal/oidc/apple.go":              "not gated: sign-in token exchange the person is waiting on",
 	"internal/adminhealth/adminhealth.go": "not gated: operator health probes (reads)",
+	"internal/api/ready.go":               "not gated: /api/ready's in-cluster Kratos and Hydra health reads; a fenced site must still answer its steering check",
 	"internal/preflight/preflight.go":     "not gated: launch pre-flight probes (reads)",
 	"internal/preflight/alertrules.go":    "not gated: launch pre-flight probes (reads)",
 	"internal/changelog/changelog.go":     "not gated: reads release notes",
