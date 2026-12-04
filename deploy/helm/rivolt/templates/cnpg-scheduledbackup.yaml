@@ -16,12 +16,15 @@ metadata:
   labels:
     {{- include "rivolt.labels" . | nindent 4 }}
   annotations:
-    # Argo prune and app deletion must never remove the database or its data (helm keep is ignored by Argo).
-    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+    # App deletion keeps the schedule. Prune is allowed: a switchover turns the schedule off at the site that becomes the replica and on at the new
+    # writer, and the writer's ScheduledBackup must be created new for `immediate` to fire. Pruning it removes no data: its Backups are owned by
+    # the Cluster (backupOwnerReference below), not by the schedule.
+    argocd.argoproj.io/sync-options: Delete=false
 spec:
   schedule: {{ .Values.cnpg.backup.scheduled.schedule | quote }}
   immediate: {{ .Values.cnpg.backup.scheduled.immediate }}
-  backupOwnerReference: self
+  # cluster, not self: Backups must outlive the ScheduledBackup (a switchover removes it from the replica site; with self that deleted every Backup it made).
+  backupOwnerReference: cluster
   {{- $walArchiver := true }}
   {{- if hasKey .Values.cnpg.backup "pluginWalArchiver" }}{{- $walArchiver = .Values.cnpg.backup.pluginWalArchiver }}{{- end }}
   {{- /* Base backups follow the WAL archiver: while the in-tree archiver is still on (sidecar-first step), they stay in-tree too. */}}

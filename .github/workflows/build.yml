@@ -487,6 +487,13 @@ jobs:
             [ "$r" = "Prune=false,Delete=false" ] || { echo "::error::$kind lacks sync-options Prune=false,Delete=false (got: '$r')"; exit 1; }
           done
           echo "CNPG Cluster and data PVC: Prune=false,Delete=false"
+          # The ScheduledBackup may be pruned (a switchover moves it to the writer and `immediate` fires only on a new object), so its Backups must not
+          # be owned by it: backupOwnerReference cluster keeps every Backup when the schedule goes.
+          sb=$(helm template rivolt "$CHART" -f "$CHART/ci/prod-like-values.yaml" | yq 'select(.kind == "ScheduledBackup")')
+          [ -n "$sb" ] || { echo "::error::prod-like-values rendered no ScheduledBackup"; exit 1; }
+          [ "$(echo "$sb" | yq '.spec.backupOwnerReference')" = cluster ] || { echo "::error::ScheduledBackup Backups are not owned by the Cluster"; exit 1; }
+          [ "$(echo "$sb" | yq '.metadata.annotations["argocd.argoproj.io/sync-options"]')" = "Delete=false" ] || { echo "::error::ScheduledBackup sync-options are not Delete=false"; exit 1; }
+          echo "ScheduledBackup: prunable, Backups owned by the Cluster"
           # The Job's name is per release and spec (so it runs once per new image or spec): stable
           # for the same input, new when the spec changes, a DNS-1123 subdomain of at most 63
           # characters even for a long tag.
