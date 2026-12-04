@@ -29,11 +29,11 @@ import (
 // read-only allowlist.
 const Username = db.DemoUsername
 
-// The demo truck's "home": the sample generator's public, non-
-// residential stadium parking lot (never anyone's address).
+// The demo truck's "home": rivian.SampleHome, Lot D of the Rose Bowl's
+// public surface parking (never anyone's address).
 const (
-	HomeLat   = 34.1613
-	HomeLon   = -118.1676
+	HomeLat   = 34.1625
+	HomeLon   = -118.1659
 	HomeLabel = "Sample home"
 	// HomeRate is the demo's home $/kWh, USD.
 	HomeRate = 0.16

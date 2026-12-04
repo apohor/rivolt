@@ -11,7 +11,7 @@
 //	DEMOTRIPS_ELEVATION='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png' \
 //	go test -tags demotripsgen -run TestGeneratePresets ./internal/demo
 //
-// DEMOTRIPS_ONLY=id,id plans only those genTrips and keeps every other preset exactly as
+// DEMOTRIPS_ONLY=id,id plans only those genTrips (or Las Vegas presets) and keeps every other preset exactly as
 // it is on disk (its index entry and plan file), so adding a route doesn't re-plan the
 // existing ones against today's routes and chargers. New presets are appended to the
 // index in genTrips order; a listed id that already exists is replaced in place.
@@ -555,8 +555,38 @@ func generateOnly(t *testing.T, ctx context.Context, vbase string, arch *charger
 		}
 		fresh[g.id] = f
 	}
+	// The Las Vegas presets (the sample owner's saved plans, not genTrips)
+	// are rebuilt together when any of them is listed: the two-day trip
+	// carries the two legs' shapes.
+	vegas, err := vegasPresets()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vegasWanted bool
+	for _, f := range vegas {
+		vegasWanted = vegasWanted || want[f.ID]
+	}
+	if vegasWanted || want[SampleTripID(rivian.SamplePlanVegasTwoDay).String()] {
+		var shapes []string
+		for i := range vegas {
+			if vegas[i].RoutePolyline, err = genShape(vbase, vegas[i].Plan); err != nil {
+				t.Fatalf("%s: shape: %v", vegas[i].ID, err)
+			}
+			shapes = append(shapes, vegas[i].RoutePolyline)
+		}
+		two, err := twoDayPreset(shapes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range append(vegas, two) {
+			if want[f.ID] {
+				delete(want, f.ID)
+				fresh[f.ID] = f
+			}
+		}
+	}
 	if len(want) > 0 {
-		t.Fatalf("DEMOTRIPS_ONLY names ids not in genTrips: %v", want)
+		t.Fatalf("DEMOTRIPS_ONLY names ids not in genTrips or the Las Vegas presets: %v", want)
 	}
 	var files []presetFile
 	for _, p := range idx.Trips {

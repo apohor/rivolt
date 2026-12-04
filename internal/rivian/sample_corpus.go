@@ -54,9 +54,9 @@ const (
 const sampleSoftwareVersion = "2026.34.1"
 
 // sampleTrailerDrive is which drive to an errand place (counting from the corpus start) tows a trailer, so the demo shows one Trailer drive
-// and the efficiency note that leaves it out. The 14th is a 20-mile weekday errand run; the corpus loops every 45 days, so it comes round
-// once a loop (the loop that began on 2026-09-28 reaches it on Wed 2026-10-28 at about 10:42 UTC).
-const sampleTrailerDrive = 14
+// and the efficiency note that leaves it out. The 10th is a 10-mile weekday errand run (Union Station to Pasadena City Hall); the corpus
+// loops every 45 days, so it comes round once a loop (the loop that began on 2026-09-28 reaches it on Thu 2026-10-22 at about 10:27 UTC).
+const sampleTrailerDrive = 10
 
 func isSampleErrand(p samplePoint) bool {
 	for _, e := range sampleErrand {
@@ -83,9 +83,11 @@ type samplePoint struct{ Lat, Lon float64 }
 
 // Places: public landmarks only.
 var (
-	// SampleHome is the sample truck's "home": the Rose Bowl Stadium's
-	// public parking (Pasadena, CA). Non-residential by design.
-	SampleHome   = samplePoint{34.1613, -118.1676}
+	// SampleHome is the sample truck's "home": Lot D of the Rose Bowl's
+	// public surface parking (Pasadena, CA; OpenStreetMap way 30930090,
+	// asphalt), inside the lot and outside the stadium bowl
+	// (sample_home_test.go). Non-residential by design.
+	SampleHome   = samplePoint{34.1625, -118.1659}
 	sampleOffice = samplePoint{34.0562, -118.2365} // Union Station, Los Angeles
 	sampleErrand = []samplePoint{
 		{34.1394, -118.0447}, // Santa Anita Park

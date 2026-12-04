@@ -29,6 +29,10 @@ type sampleProfile struct {
 	modeAt int
 }
 
+// cityProfileRounds bounds the city search: each round draws 20
+// candidates (4 at each stop rate).
+const cityProfileRounds = 6
+
 const (
 	profileStepS    = 5.0
 	profileMassKg   = 2800.0
@@ -82,6 +86,9 @@ func newSampleProfile(start time.Time, miles float64, dur, step time.Duration, c
 		// stretch the speeds to hit it (which makes 35 mph city streets
 		// 55-70 mph), thin the stops until the raw average is already
 		// within ~10% of the plan, deterministically from the same RNG.
+		// Later rounds run only when nothing earlier fit (a short drive
+		// with a high average, where its one required stop weighs a lot),
+		// so a drive that fits in the first round keeps its profile.
 		minStops := int(dur.Minutes() / 10)
 		if minStops < 1 {
 			minStops = 1
@@ -89,24 +96,26 @@ func newSampleProfile(start time.Time, miles float64, dur, step time.Duration, c
 		best := math.Inf(1)
 		var bestV []float64
 	search:
-		for _, pStop := range []float64{0.7, 0.55, 0.4, 0.3, 0.2} {
-			for try := 0; try < 4; try++ {
-				cand := make([]float64, n)
-				cityProfile(cand, rng, dt, pStop)
-				integ := integral(cand)
-				if integ <= 0 {
-					continue
-				}
-				kk := miles / integ
-				d := math.Abs(math.Log(kk))
-				if countStops(cand) < minStops {
-					d += 10 // a stop-and-go drive needs its stops
-				}
-				if d < best {
-					best, bestV, k = d, cand, kk
-				}
-				if d < 10 && kk >= 0.9 && kk <= 1.12 {
-					break search
+		for round := 0; round < cityProfileRounds; round++ {
+			for _, pStop := range []float64{0.7, 0.55, 0.4, 0.3, 0.2} {
+				for try := 0; try < 4; try++ {
+					cand := make([]float64, n)
+					cityProfile(cand, rng, dt, pStop)
+					integ := integral(cand)
+					if integ <= 0 {
+						continue
+					}
+					kk := miles / integ
+					d := math.Abs(math.Log(kk))
+					if countStops(cand) < minStops {
+						d += 10 // a stop-and-go drive needs its stops
+					}
+					if d < best {
+						best, bestV, k = d, cand, kk
+					}
+					if d < 10 && kk >= 0.9 && kk <= 1.12 {
+						break search
+					}
 				}
 			}
 		}

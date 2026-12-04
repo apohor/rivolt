@@ -28,11 +28,11 @@ final class NowSlotTests: XCTestCase {
     }
 
     func testSnapshotDecodesTheNewFields() throws {
-        let now = try snapshot("parked", extra: #","ambient":{"temp_c":21.5,"source":"open-meteo","as_of":"2026-11-17T12:00:00Z","condition":"rain","wind_kph":16,"rain_next3h_mm":3},"location":{"lat":34.1613,"lon":-118.1676}"#)
+        let now = try snapshot("parked", extra: #","ambient":{"temp_c":21.5,"source":"open-meteo","as_of":"2026-11-17T12:00:00Z","condition":"rain","wind_kph":16,"rain_next3h_mm":3},"location":{"lat":34.1625,"lon":-118.1659}"#)
         XCTAssertEqual(now.ambient?.condition, "rain")
         XCTAssertEqual(now.ambient?.windKph, 16)
         // A server that still sends rain_next3h_mm is read fine; the card shows no rain line.
-        XCTAssertEqual(now.location, NowSnapshot.Location(lat: 34.1613, lon: -118.1676))
+        XCTAssertEqual(now.location, NowSnapshot.Location(lat: 34.1625, lon: -118.1659))
         let driving = try snapshot("driving", extra: #","drive":{"started_at":"2026-11-17T12:00:00Z","distance_mi":12.4,"duration_s":1500,"energy_kwh":4.1,"efficiency_mi_per_kwh":3.02,"avg_speed_mph":30}"#)
         XCTAssertEqual(driving.drive?.distanceMi, 12.4)
         XCTAssertEqual(driving.drive?.efficiencyMiPerKwh, 3.02)

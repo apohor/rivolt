@@ -483,8 +483,8 @@ func TestSampleCorpus_ShowsTheNewerCards(t *testing.T) {
 }
 
 // Where the trailer drive falls on the wall clock: the timeline is anchored to a fixed epoch, so it is the same for every demo pod. In the
-// loop that began on 2026-09-28 it is the 20-mile errand run on Wed 2026-10-28 at about 10:42 UTC, so it records on its own a few days after
-// the v0.39.0 deploy, with nothing to re-record. (Each later loop plays it again, 45 days and 6 hours on.)
+// loop that began on 2026-09-28 it is the 10-mile errand run on Thu 2026-10-22 at about 10:27 UTC (since the sample home moved to Rose Bowl
+// Lot D, which reshuffled the corpus's errands). Each later loop plays it again, 45 days and 6 hours on.
 func TestSampleCorpus_TrailerDriveFallsOnTheWallClock(t *testing.T) {
 	t.Parallel()
 	c, tl := sampleShared()
@@ -498,7 +498,7 @@ func TestSampleCorpus_TrailerDriveFallsOnTheWallClock(t *testing.T) {
 	if len(found) != 1 {
 		t.Fatalf("want exactly one trailer drive segment, got %d", len(found))
 	}
-	want := time.Date(2026, 10, 28, 10, 42, 0, 0, time.UTC)
+	want := time.Date(2026, 10, 22, 10, 27, 0, 0, time.UTC)
 	if d := found[0].Sub(want); d < -10*time.Minute || d > 10*time.Minute {
 		t.Errorf("the trailer drive is at %v, want about %v", found[0], want)
 	}
