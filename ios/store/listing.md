@@ -5,16 +5,16 @@ The text App Store Connect asks for, kept here so a change is one reviewed PR (g
 Each `##` heading below is one field; its text runs to the next heading.
 
 ## Name
-Rivolt: EV charge & drive log
+Rivolt for Rivian
 
 ## Name fallback
-Rivolt
+Rivolt: EV charge & drive log
 
 ## Subtitle
-Costs & range for Rivian
+EV charge costs, range & trips
 
 ## Promotional text
-Free tier and Pro tier. See your Rivian's drives, each charge's cost and its source, tire pressures and parked drain. Open source. Unofficial.
+Free tier and Pro tier. See your Rivian's drives, each charge's cost and its source, tire pressures and parked drain. Open source.
 
 ## Description
 Rivolt is an open-source companion for Rivian owners. It records your truck's drives and charges, prices each charge, using what Rivian billed where it billed, otherwise your rate or a labelled estimate, and shows where each figure came from.
@@ -32,12 +32,14 @@ Rivolt has a free tier and a Pro tier. The free tier records every drive and cha
 
 Estimates are labelled as estimates. Nothing compares your truck with other owners'. There are no ads and no third-party analytics; you can export or delete your data from Settings. The code is open source (MIT) and you can run your own server.
 
-Rivolt is an independent project. It is not affiliated with, endorsed by or sponsored by Rivian. It uses Rivian's unofficial API, so it can break when Rivian changes things.
+It reads your truck's data through Rivian's mobile API, so it can stop working when Rivian changes things.
+
+Rivolt is an independent app, not affiliated with Rivian Automotive. Rivian is a trademark of Rivian Automotive, Inc.
 
 Terms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy
 
 ## Keywords
-electric truck,trip planner,tracker,stats,mileage,charger,road trip,battery,efficiency,tire,charging
+electric truck,tracker,stats,mileage,charger,drive,log,battery,efficiency,tire,charging,planner
 
 ## Support URL
 https://rivolt.dev/support
@@ -49,7 +51,7 @@ https://rivolt.dev
 https://rivolt.dev/privacy
 
 ## What's New
-First App Store release. Now shows what your Rivian is doing: a 24-hour battery graph while parked, a drive graph while driving, and a charge graph with time left while charging. Activity and Money list every drive and charge with its cost and where the price came from, and a drive can be shared as a card. Plan a trip with charging stops, save it, and see each leg on the map. Truck shows tire pressures and parked drain. No account? Try the demo truck on the sign-in screen.
+Subscribe to Rivolt Pro in the app. Trip planner: a city you type shows near the top of place search, and map labels stay clear of the chips, status line, buttons and the map edge. Share appears only on trips a receipt can be made for. A rating in the App Store helps other Rivian owners find Rivolt.
 
 ## Review notes
 Rivolt is an unofficial companion for Rivian vehicle owners. Tap "Try the demo truck" on the sign-in screen; no account needed (a sample truck with generated data), and it shows Now, Activity, Money, sample trip plans (multi-day plans with overnights are a Pro-tier feature) and Truck. Widgets, push notifications and the charging Live Activity need a real account and a truck, so they are not in the demo. The app sends no commands to vehicles. Sign-in for real owners opens a browser sheet to rivolt.dev.
@@ -68,4 +70,4 @@ Six shots at 6.9" and one smaller Dynamic Island size (6.3"), dark primary, one 
 6. Sends no commands to your truck. Your Rivian password is never stored.
 
 ## Other settings
-Age rating 4+. Category Utilities, secondary Travel. "Rivian", "R1T", "R1S" and "R2" appear only descriptively. The name is "Rivolt: EV charge & drive log" (owner, Dec 3: "reconsider app name if it helps with appstore positioning"; this replaces the Nov 28 ruling that the name is "Rivolt" alone). "Rivian" is never in the name or the keywords (guideline 2.3.7); it appears only descriptively: the subtitle ("for Rivian"), the promotional text ("your Rivian's"), the description and the review notes. Keywords skip words already in the name or subtitle (rivolt, ev, charge, drive, log, costs, range, rivian), since Apple combines words across the fields. If review objects to the name, use "Rivolt" alone (the name fallback). If it objects to the subtitle, use "Drives & charging for Rivian" (still contains "for Rivian"); if it objects to "Rivian" at all, use "Costs, range and charging". Name, subtitle and keywords are version-bound: they go live only with the next app version. The privacy nutrition label is in the readiness notes the lead keeps with the owner's App Store Connect checklist; the app sells Pro as an in-app subscription, so the label has a **Purchases** row (purchase history, linked to the user, used for app functionality, not for tracking), matching `PrivacyInfo.xcprivacy` and the "If you buy Rivolt Pro" section of the privacy policy. This listing describes the product as it is: a free tier and a Pro tier, with Pro bought in the app or on the web. If in-app purchase is ever turned off, the Pro paragraph, What's New, the review notes and the label change in the same PR.
+Age rating 4+. Category Utilities, secondary Travel. "Rivian", "R1T", "R1S" and "R2" appear only descriptively. The name is "Rivolt for Rivian" (owner, Dec 4, N92: "name should be short, if you think Rivolt for Rivian allow us to reach the goal - go with it"; this replaces the Nov 28 and Dec 3 name rulings). Why: rank research (Dec 4): every small app that ranks for "rivian" has the word in its name or as the first word of its subtitle, and five live apps use "for Rivian" in the name. Risk: guideline 4.1(c) (another party's brand in the name without approval); Apple enforces it unevenly. If review rejects the name, use the name fallback "Rivolt: EV charge & drive log" and put "Rivian" first in the subtitle ("Rivian charge costs & range", 27); if that is also objected to, "Rivolt" alone and "Costs, range and charging". "Rivian" is never in the keywords (2.3.7, App Store Connect: names of other companies are not allowed there); it appears in the name, the promotional text ("your Rivian's"), the description and the review notes, always descriptively ("for Rivian", with one closing description line: independent app, not affiliated; owner N93 "OK", Dec 4, after a comparison of eight live Rivian apps: none says "unofficial", none puts a disclaimer in the name, subtitle or promotional text, the review notes keep the plain facts for App Review). Keywords skip words already in the name or subtitle (rivolt, rivian, ev, charge, costs, range, trips), since Apple combines words across the fields. Name, subtitle and keywords are version-bound: they go live only with the next app version. The privacy nutrition label is in the readiness notes the lead keeps with the owner's App Store Connect checklist; the app sells Pro as an in-app subscription, so the label has a **Purchases** row (purchase history, linked to the user, used for app functionality, not for tracking), matching `PrivacyInfo.xcprivacy` and the "If you buy Rivolt Pro" section of the privacy policy. This listing describes the product as it is: a free tier and a Pro tier, with Pro bought in the app or on the web. If in-app purchase is ever turned off, the Pro paragraph, What's New, the review notes and the label change in the same PR.
