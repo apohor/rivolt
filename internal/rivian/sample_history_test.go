@@ -18,7 +18,7 @@ var sampleHistTestBefore = time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 // hook (effMi) is off for the corpus. The plan (every segment's kind, start, end and step, and the totals) is pinned on every
 // architecture; the full JSONL bytes are pinned on arm64 only, because float rounding in the frames differs between architectures. Both
 // values were taken from the code before the history existed, then re-taken when the sample home moved to Rose Bowl Lot D (the new home's
-// roads change the legs' miles, which reshuffles the seeded days).
+// roads change the legs' miles, which reshuffles the seeded days, and the corpus starts at sampleStartOdoMi).
 func TestSampleCorpusUnchanged(t *testing.T) {
 	t.Parallel()
 	c := NewSampleCorpus(SampleSeed)
@@ -46,7 +46,7 @@ func TestSampleCorpusUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(buf.Bytes())
-	const want = "5886073656104dc72a637edfef5432ba49e3c212a7661b0fe8070fb938727543"
+	const want = "f66d08620624fbb46f48e23ff59f9390d85ab9de49941a389757cdc93b83341a"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("the demo corpus bytes changed: sha256 %s, want %s", got, want)
 	}

@@ -484,7 +484,7 @@ func TestSampleCorpus_ShowsTheNewerCards(t *testing.T) {
 
 // Where the trailer drive falls on the wall clock: the timeline is anchored to a fixed epoch, so it is the same for every demo pod. In the
 // loop that began on 2026-09-28 it is the 10-mile errand run on Thu 2026-10-22 at about 10:27 UTC (since the sample home moved to Rose Bowl
-// Lot D, which reshuffled the corpus's errands). Each later loop plays it again, 45 days and 6 hours on.
+// Lot D, which reshuffled the corpus's errands). Each later loop plays it again, 45 days and 5 minutes on (the period is 45 days 4 min 55 s).
 func TestSampleCorpus_TrailerDriveFallsOnTheWallClock(t *testing.T) {
 	t.Parallel()
 	c, tl := sampleShared()

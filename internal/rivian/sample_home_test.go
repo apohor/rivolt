@@ -1,6 +1,10 @@
 package rivian
 
-import "testing"
+import (
+	"context"
+	"testing"
+	"time"
+)
 
 // The sample home's surroundings, from OpenStreetMap (© OpenStreetMap
 // contributors, ODbL), fetched Dec 4 2026, as closed rings of {lat, lon}.
@@ -73,5 +77,40 @@ func TestSampleHomeIsInLotDNotTheStadium(t *testing.T) {
 	}
 	if inRing(sampleRoseBowl, h.Lat, h.Lon) {
 		t.Errorf("SampleHome %v is inside the Rose Bowl Stadium (OSM way 5208863)", h)
+	}
+}
+
+// The replayed odometer at a few wall times, as the build before the home moved (main at ddab8626, home 34.1613,-118.1676) shows
+// it: each is the reading after that loop's largest shortfall, parked. Moving the home made a loop 37.85 mi shorter; the corpus starts
+// higher (sampleStartOdoMi) so a deploy over that build never shows the odometer running backwards.
+func TestSampleOdometerNeverBelowTheOldHomeBuild(t *testing.T) {
+	ctx := context.Background()
+	feed := NewSampleReplayFeed(nil, 24*time.Hour, nil)
+	for _, p := range []struct {
+		at    string
+		oldMi float64
+	}{
+		{"2026-12-04T22:00:00Z", 31087.09},
+		{"2026-12-18T12:40:00Z", 31494.44},
+		{"2027-02-01T12:45:00Z", 33985.09},
+		{"2027-03-18T12:50:00Z", 36475.74},
+		{"2027-06-16T13:00:00Z", 41457.04},
+		{"2027-12-13T13:20:00Z", 51419.65},
+		{"2028-06-10T13:40:00Z", 61382.26},
+		{"2029-06-05T14:20:00Z", 81307.47},
+		{"2031-10-08T15:50:00Z", 128629.85},
+	} {
+		at, err := time.Parse(time.RFC3339, p.at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		fs, err := feed.frames(ctx, at.Add(-15*time.Minute), at.Add(time.Second))
+		if err != nil || len(fs) == 0 {
+			t.Fatalf("%s: %d frames, %v", p.at, len(fs), err)
+		}
+		got := fs[len(fs)-1].OdometerKm * kmToMi
+		if got < p.oldMi {
+			t.Errorf("%s: odometer %.2f mi, below the old home build's %.2f", p.at, got, p.oldMi)
+		}
 	}
 }
