@@ -217,6 +217,11 @@ type Deps struct {
 	// ProbesOnly is a process role that serves no public routes (RIVOLT_ROLE ingest or jobs): the router has /healthz, /readyz and
 	// /api/health and /api/ready only, and everything else is a bare 404. /metrics is on its own listener in every role.
 	ProbesOnly bool
+	// Ready is the strict GET /api/ready check (ready.go): the writable primary on the dedicated readiness pool, Kratos and Hydra.
+	// Nil answers 200 while the process answers (an install with no database).
+	Ready *ReadyCheck
+	// Site is this deployment's site name (RIVOLT_SITE: lab or cloud), sent in X-Rivolt-Site on every /api/ready answer. Empty sends none.
+	Site string
 	// AdminHealth feeds GET /api/admin/health-summary (nil: every section reads unavailable).
 	AdminHealth *adminhealth.Service
 	// ReplaySim is the preview's simulated drive and charge (/api/admin/sim). Nil leaves the routes unmounted, so they answer 404; main
@@ -778,7 +783,7 @@ func New(d Deps) http.Handler {
 		// kept as a stable alias of /healthz for the preview-version
 		// poller, external monitoring, and any docs that reference it.
 		r.Get("/health", handleHealth(d.Version, d.SystemDB, d.LeaseHeld))
-		r.Get("/ready", handleReady()) // the steering check: no dependency at all (health.go)
+		r.Get("/ready", handleReady(d.Ready, d.Site)) // the load balancer's strict steering check (ready.go)
 		// Public shared trip links (RIVOLT_TRIP_SHARE, default off; not on the admin site): one POST, no session, per-IP and global limits.
 		if d.TripShare && d.DB != nil && d.Trips != nil && !d.AdminOnly {
 			ts := newTripShareAPI(d)

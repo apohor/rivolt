@@ -34,7 +34,8 @@ roles:
       RIVOLT_OIDC_EXAMPLE_CLIENT_SECRET: [api]
 dbConnections:
   systemMaxConns: 5
-  budget: 50
+  # ingest 5 pods x 5 + api 3 x (5 + 1 readiness) + jobs 2 x 5 = 53 at the surge peak.
+  budget: 53
 config:
   baseUrl: https://rivolt.example.test
   oidc:

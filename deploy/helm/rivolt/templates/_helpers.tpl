@@ -738,10 +738,12 @@ per-role pool shares), on a matrix entry naming an unknown role, and on a secret
 {{- $req = int (or $rs.requestMaxConns $db.requestMaxConns) }}
 {{- if not $req }}{{ fail (printf "roles.enabled: requestPool is on, so set roles.%s.requestMaxConns (or dbConnections.requestMaxConns): the ConfigMap's value is derived from the top-level replicaCount, not this role's pods" $r) }}{{ end }}
 {{- end }}
-{{- $conns = add $conns (mul $n (add $sys $req)) }}
+{{- /* The api pods (the ones the load balancer probes) also hold the strict /api/ready check's own pool: one connection each. */}}
+{{- $ready := ternary 1 0 (eq $r "api") }}
+{{- $conns = add $conns (mul $n (add (add $sys $req) $ready)) }}
 {{- $pods = add $pods $n }}
 {{- end }}
-{{- if gt (int $conns) (int ($db.budget | default 43)) }}{{ fail (printf "roles.enabled: the roles need %d database connections at their surge peak (pods x pool, summed), over dbConnections.budget %v; shrink a pool or raise max_connections and the budget first" (int $conns) ($db.budget | default 43)) }}{{ end }}
+{{- if gt (int $conns) (int ($db.budget | default 43)) }}{{ fail (printf "roles.enabled: the roles need %d database connections at their surge peak (pods x pools, summed, with one readiness connection per api pod), over dbConnections.budget %v; shrink a pool or raise max_connections and the budget first" (int $conns) ($db.budget | default 43)) }}{{ end }}
 {{- /* The fallback limits while Redis is down are install-wide: each pod takes 1/divisor of them, so the shares of all pods must not add up
        to more than 1 (default divisor: every pod of every role that may run at once). */}}
 {{- $share := 0.0 }}
