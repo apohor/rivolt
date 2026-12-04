@@ -1,5 +1,6 @@
 import SwiftUI
 import StoreKit
+import UIKit
 
 /// What follows the tiles on a charge's detail, as the web's charge page: the charging curve, the session's numbers
 /// and what the charge cost. One read of the charge's samples feeds the first two; the third is the charge's own row.
@@ -26,7 +27,7 @@ struct ChargeDetailSections: View {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled else { return }
             guard ReviewPrompt.isFinished(endedAt: charge.endedAt) else { return }
-            if ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion) { requestReview() }
+            if ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion, isActive: UIApplication.shared.applicationState == .active) { requestReview() }
         }
     }
 }
