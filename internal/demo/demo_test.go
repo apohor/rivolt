@@ -215,3 +215,12 @@ func TestDemoUserIDIsTheOneTheFoundingGrantExcludes(t *testing.T) {
 		t.Fatalf("demo.Username %q != db.DemoUsername %q", Username, db.DemoUsername)
 	}
 }
+
+// The demo's home is the sample corpus's: the truck parks, charges and
+// plans from the same point (rivian/sample_home_test.go checks it is a
+// public parking lot).
+func TestHomeIsTheSampleHome(t *testing.T) {
+	if HomeLat != rivian.SampleHome.Lat || HomeLon != rivian.SampleHome.Lon {
+		t.Fatalf("demo home %v,%v != rivian.SampleHome %v", HomeLat, HomeLon, rivian.SampleHome)
+	}
+}

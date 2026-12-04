@@ -60,7 +60,7 @@ func sampleLedger(t *testing.T) Input {
 }
 
 var (
-	pvaHome      = LatLon{34.1613, -118.1676}
+	pvaHome      = LatLon{rivian.SampleHome.Lat, rivian.SampleHome.Lon}
 	pvaVegas     = LatLon{36.1699, -115.1398}
 	pvaSF        = LatLon{37.7955, -122.3937}
 	pvaBarstow   = LatLon{34.851348, -117.082573} // RAN Barstow

@@ -337,7 +337,9 @@ func planSimFrom(kind SimKind, start time.Time, fromSoC float64) (simPlan, error
 		}
 		return simPlan{}, &SimRefusal{Reason: fmt.Sprintf("a scheduled drive starts at %s, too soon after a run would end; try again after it ends at %s", next.Add(shift).UTC().Format("15:04Z"), nextEnd.Add(shift).UTC().Format("15:04Z")), FreeAt: nextEnd.Add(shift)}
 	}
-	return simPlan{segs: b.segs, shift: shift, loop: k, end: b.t.Add(shift), addedMi: b.odo - cur.odoA, endSoC: b.soc, addSoC: b.soc - scheduleSoC(c, b.t) - fromSoC, origin: origin, errand: errand, originName: originName, errandName: errandName, road: road}, nil
+	// addedMi is the difference of the odometers the frames show (rounded to 0.01 mi), so the frames after the run (the schedule's plus
+	// AddedMi) carry on from the run's last frame instead of a rounding step behind it.
+	return simPlan{segs: b.segs, shift: shift, loop: k, end: b.t.Add(shift), addedMi: round2(b.odo) - round2(cur.odoA), endSoC: b.soc, addSoC: b.soc - scheduleSoC(c, b.t) - fromSoC, origin: origin, errand: errand, originName: originName, errandName: errandName, road: road}, nil
 }
 
 // parkSim adds a parked stretch of d at the builder's place.

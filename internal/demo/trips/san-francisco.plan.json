@@ -5,13 +5,13 @@
   "Routes": [
     {
       "DestinationReached": true,
-      "TotalChargingDurationSec": 2157,
-      "TotalDriveDurationSec": 20412,
-      "TotalTripDurationSec": 22569,
-      "TotalDriveDistanceMeters": 613079,
-      "ArrivalSoC": 15.8,
-      "ArrivalReachableMeters": 76613.5,
-      "EnergyConsumptionKWh": 178.9,
+      "TotalChargingDurationSec": 2140,
+      "TotalDriveDurationSec": 20335,
+      "TotalTripDurationSec": 22475,
+      "TotalDriveDistanceMeters": 611130,
+      "ArrivalSoC": 15.9,
+      "ArrivalReachableMeters": 77098.4,
+      "EnergyConsumptionKWh": 178.2,
       "BatteryEmptyToDestMeters": 0,
       "BatteryEmptyLat": 0,
       "BatteryEmptyLon": 0,
@@ -21,8 +21,8 @@
           "WaypointType": "ORIGIN",
           "EntityID": "",
           "Name": "Sample home",
-          "Latitude": 34.1613,
-          "Longitude": -118.1676,
+          "Latitude": 34.1625,
+          "Longitude": -118.1659,
           "MaxPowerKW": 0,
           "ChargeDurationSec": 0,
           "ArrivalSoC": 0,
@@ -37,19 +37,19 @@
         {
           "WaypointType": "DC_CHARGE_STATION",
           "EntityID": "",
-          "Name": "Harris Ranch Inn & Restaurant - Tesla Supercharger",
-          "Latitude": 36.253866439110055,
-          "Longitude": -120.24047702550888,
+          "Name": "Coalinga, CA - Tesla Supercharger",
+          "Latitude": 36.25373666224496,
+          "Longitude": -120.24034827947617,
           "MaxPowerKW": 250,
-          "ChargeDurationSec": 2157,
-          "ArrivalSoC": 17.6,
+          "ChargeDurationSec": 2140,
+          "ArrivalSoC": 18.1,
           "DepartureSoC": 80,
-          "ArrivalReachableMeters": 85341.6,
+          "ArrivalReachableMeters": 87766.1,
           "DepartureReachableMeters": 387916.3,
           "AdapterRequired": false,
-          "ArrivalTimeUTC": "2026-11-14T18:57:01Z",
-          "DepartureTimeUTC": "2026-11-14T19:32:58Z",
-          "DistanceFromOriginMeters": 319021
+          "ArrivalTimeUTC": "2026-11-14T18:55:52Z",
+          "DepartureTimeUTC": "2026-11-14T19:31:32Z",
+          "DistanceFromOriginMeters": 317127
         },
         {
           "WaypointType": "DESTINATION",
@@ -59,14 +59,14 @@
           "Longitude": -122.3937,
           "MaxPowerKW": 0,
           "ChargeDurationSec": 0,
-          "ArrivalSoC": 15.8,
+          "ArrivalSoC": 15.9,
           "DepartureSoC": 0,
-          "ArrivalReachableMeters": 76613.5,
+          "ArrivalReachableMeters": 77098.4,
           "DepartureReachableMeters": 0,
           "AdapterRequired": false,
-          "ArrivalTimeUTC": "2026-11-14T22:16:08Z",
+          "ArrivalTimeUTC": "2026-11-14T22:14:34Z",
           "DepartureTimeUTC": "",
-          "DistanceFromOriginMeters": 613079
+          "DistanceFromOriginMeters": 611130
         }
       ]
     }
@@ -74,12 +74,12 @@
   "costs": [
     {
       "currency": "USD",
-      "dcfc_spend_low": 35.476895999999996,
-      "dcfc_spend_high": 51.008256,
+      "dcfc_spend_low": 35.192626,
+      "dcfc_spend_high": 50.599536,
       "priced_stops": 1,
       "unpriced_stops": 0,
       "estimate_basis": "observed",
-      "home_equivalent": 28.624000000000002,
+      "home_equivalent": 28.512,
       "gas_equivalent": 0,
       "gas_price_per_gallon": 0,
       "gas_mpg": 0,
@@ -88,8 +88,8 @@
         {
           "network_slug": "tesla_sc",
           "network_name": "Tesla Supercharger",
-          "charger_name": "Harris Ranch Inn & Restaurant - Tesla Supercharger",
-          "energy_kwh": 81.744,
+          "charger_name": "Coalinga, CA - Tesla Supercharger",
+          "energy_kwh": 81.089,
           "member_plan": "Supercharging Membership - $12.99/mo",
           "price": {
             "basis": "observed",
@@ -102,8 +102,8 @@
             "observed_month": "2026-10",
             "label": "Typical price seen by DCFC Tracker, Oct 2026. The price at the charger may differ."
           },
-          "cost_low": 35.476895999999996,
-          "cost_high": 51.008256
+          "cost_low": 35.192626,
+          "cost_high": 50.599536
         }
       ]
     }

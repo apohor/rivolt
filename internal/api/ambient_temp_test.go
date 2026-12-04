@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/demo"
 
 	"github.com/apohor/rivolt/internal/weather"
 )
@@ -150,7 +151,7 @@ func TestNowDemoGetsSampleAmbientAndLocation(t *testing.T) {
 	if amb == nil || amb["condition"] == nil || amb["wind_kph"] == nil || amb["temp_c"] == nil {
 		t.Errorf("demo ambient = %v", d["ambient"])
 	}
-	if loc == nil || loc["lat"] != 34.1613 || loc["lon"] != -118.1676 {
+	if loc == nil || loc["lat"] != demo.HomeLat || loc["lon"] != demo.HomeLon {
 		t.Errorf("demo location = %v", d["location"])
 	}
 	o := get(uuid.New())

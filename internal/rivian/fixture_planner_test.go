@@ -11,7 +11,7 @@ import (
 func fixtureForTest() PlanFixture {
 	return PlanFixture{
 		Name:        "A to B",
-		Origin:      [2]float64{34.1613, -118.1676},
+		Origin:      [2]float64{SampleHome.Lat, SampleHome.Lon},
 		Destination: [2]float64{36.1699, -115.1398},
 		StartSoC:    90,
 		Plan: TripPlan{Status: "OK", ChargeStationsAvailable: true, Routes: []TripRoute{{

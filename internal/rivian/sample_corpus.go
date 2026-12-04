@@ -54,9 +54,9 @@ const (
 const sampleSoftwareVersion = "2026.34.1"
 
 // sampleTrailerDrive is which drive to an errand place (counting from the corpus start) tows a trailer, so the demo shows one Trailer drive
-// and the efficiency note that leaves it out. The 14th is a 20-mile weekday errand run; the corpus loops every 45 days, so it comes round
-// once a loop (the loop that began on 2026-09-28 reaches it on Wed 2026-10-28 at about 10:42 UTC).
-const sampleTrailerDrive = 14
+// and the efficiency note that leaves it out. The 10th is a 10-mile weekday errand run (Union Station to Pasadena City Hall); the corpus
+// loops every 45 days, so it comes round once a loop (the loop that began on 2026-09-28 reaches it on Thu 2026-10-22 at about 10:27 UTC).
+const sampleTrailerDrive = 10
 
 func isSampleErrand(p samplePoint) bool {
 	for _, e := range sampleErrand {
@@ -83,9 +83,11 @@ type samplePoint struct{ Lat, Lon float64 }
 
 // Places: public landmarks only.
 var (
-	// SampleHome is the sample truck's "home": the Rose Bowl Stadium's
-	// public parking (Pasadena, CA). Non-residential by design.
-	SampleHome   = samplePoint{34.1613, -118.1676}
+	// SampleHome is the sample truck's "home": Lot D of the Rose Bowl's
+	// public surface parking (Pasadena, CA; OpenStreetMap way 30930090,
+	// asphalt), inside the lot and outside the stadium bowl
+	// (sample_home_test.go). Non-residential by design.
+	SampleHome   = samplePoint{34.1625, -118.1659}
 	sampleOffice = samplePoint{34.0562, -118.2365} // Union Station, Los Angeles
 	sampleErrand = []samplePoint{
 		{34.1394, -118.0447}, // Santa Anita Park
@@ -200,6 +202,12 @@ type SampleSummary struct {
 	OdometerEndMi   float64
 }
 
+// sampleStartOdoMi is the corpus's first odometer reading. It was 12480 until the sample home moved to Rose Bowl Lot D; the new home's
+// roads make a loop 2452.80 mi instead of 2490.65, so the replayed odometer would have read 230-360 mi lower than the old build's at a
+// deploy now, and ~38 mi lower per loop after that. 2000 mi more keeps it at or above the old build's reading for the next 40 loops (about
+// five years), so a deploy in that time never shows the odometer running backwards (TestSampleOdometerNeverBelowTheOldHomeBuild).
+const sampleStartOdoMi = 14480
+
 // NewSampleCorpus plans the corpus for seed.
 //
 // The corpus starts and ends the same way, at home on a weekday morning,
@@ -208,7 +216,7 @@ type SampleSummary struct {
 // another morning, not a jump.
 func NewSampleCorpus(seed int64) *SampleCorpus {
 	b := &sampleBuilder{rng: rand.New(rand.NewSource(seed)), t: sampleStart.Add(7*time.Hour + 30*time.Minute),
-		soc: sampleWrapSoC, odo: 12480, at: SampleHome, limit: 80, plugged: true}
+		soc: sampleWrapSoC, odo: sampleStartOdoMi, at: SampleHome, limit: 80, plugged: true}
 	b.userPriced = -1
 	b.plan()
 	return &SampleCorpus{segs: b.segs, userPriced: b.userPriced, legs: b.legs, trips: b.trips, planned: b.planned, stats: SampleSummary{HomeL2: b.homeL2, TopUps: b.topUps, DCFC: b.dcfc,

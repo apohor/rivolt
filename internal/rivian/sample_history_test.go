@@ -17,7 +17,8 @@ var sampleHistTestBefore = time.Date(2026, 8, 20, 0, 0, 0, 0, time.UTC)
 // The public demo's corpus is exactly what it was before the older history existed: the history planner shares the builder, and its only
 // hook (effMi) is off for the corpus. The plan (every segment's kind, start, end and step, and the totals) is pinned on every
 // architecture; the full JSONL bytes are pinned on arm64 only, because float rounding in the frames differs between architectures. Both
-// values were taken from the code before the history existed.
+// values were taken from the code before the history existed, then re-taken when the sample home moved to Rose Bowl Lot D (the new home's
+// roads change the legs' miles, which reshuffles the seeded days, and the corpus starts at sampleStartOdoMi).
 func TestSampleCorpusUnchanged(t *testing.T) {
 	t.Parallel()
 	c := NewSampleCorpus(SampleSeed)
@@ -30,11 +31,11 @@ func TestSampleCorpusUnchanged(t *testing.T) {
 		put(s.end.UnixNano())
 		put(int64(s.step))
 	}
-	const wantPlan = "506c4829adfdf552be48e082689ca440a36896042725b61e3805e3b4c036d59d"
-	if got := hex.EncodeToString(h.Sum(nil)); len(c.segs) != 892 || got != wantPlan {
-		t.Fatalf("the demo corpus plan changed: %d segments, sha256 %s, want 892 and %s", len(c.segs), got, wantPlan)
+	const wantPlan = "e3f0035bead3748c52cb95d71e357c64022fe2da5d620b2fb180edf4a84ae10f"
+	if got := hex.EncodeToString(h.Sum(nil)); len(c.segs) != 842 || got != wantPlan {
+		t.Fatalf("the demo corpus plan changed: %d segments, sha256 %s, want 842 and %s", len(c.segs), got, wantPlan)
 	}
-	if sum := c.Summary(); sum.Frames != 183345 || sum.Drives != 99 {
+	if sum := c.Summary(); sum.Frames != 178557 || sum.Drives != 94 {
 		t.Fatalf("the demo corpus totals changed: %d frames, %d drives", sum.Frames, sum.Drives)
 	}
 	if runtime.GOARCH != "arm64" {
@@ -45,7 +46,7 @@ func TestSampleCorpusUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	sum := sha256.Sum256(buf.Bytes())
-	const want = "a5e0d9c235acad8b0c9daf1bcc5e3f6a82ee6e4cb62b74f361899f13f8270330"
+	const want = "f66d08620624fbb46f48e23ff59f9390d85ab9de49941a389757cdc93b83341a"
 	if got := hex.EncodeToString(sum[:]); got != want {
 		t.Fatalf("the demo corpus bytes changed: sha256 %s, want %s", got, want)
 	}

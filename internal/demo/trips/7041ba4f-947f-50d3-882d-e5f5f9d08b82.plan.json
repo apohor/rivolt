@@ -8,7 +8,7 @@
       "TotalChargingDurationSec": 1093,
       "TotalDriveDurationSec": 13570,
       "TotalTripDurationSec": 14663,
-      "TotalDriveDistanceMeters": 424701,
+      "TotalDriveDistanceMeters": 424725,
       "ArrivalSoC": 30.1,
       "ArrivalReachableMeters": 145935.1,
       "EnergyConsumptionKWh": 106.7,
@@ -21,8 +21,8 @@
           "WaypointType": "ORIGIN",
           "EntityID": "",
           "Name": "Sample home",
-          "Latitude": 34.1613,
-          "Longitude": -118.1676,
+          "Latitude": 34.1625,
+          "Longitude": -118.1659,
           "MaxPowerKW": 0,
           "ChargeDurationSec": 0,
           "ArrivalSoC": 0,
@@ -44,12 +44,12 @@
           "ChargeDurationSec": 1093,
           "ArrivalSoC": 58.4,
           "DepartureSoC": 80,
-          "ArrivalReachableMeters": 283414.7,
+          "ArrivalReachableMeters": 283392.8,
           "DepartureReachableMeters": 387916.3,
           "AdapterRequired": false,
           "ArrivalTimeUTC": "2026-11-14T17:29:13Z",
           "DepartureTimeUTC": "2026-11-14T17:47:26Z",
-          "DistanceFromOriginMeters": 164507
+          "DistanceFromOriginMeters": 164530
         },
         {
           "WaypointType": "DESTINATION",
@@ -66,7 +66,7 @@
           "AdapterRequired": false,
           "ArrivalTimeUTC": "2026-11-14T20:04:23Z",
           "DepartureTimeUTC": "",
-          "DistanceFromOriginMeters": 424701
+          "DistanceFromOriginMeters": 424725
         }
       ]
     }
