@@ -5,13 +5,13 @@ The text App Store Connect asks for, kept here so a change is one reviewed PR (g
 Each `##` heading below is one field; its text runs to the next heading.
 
 ## Name
-Rivolt: EV charge & drive log
+Rivolt for Rivian
 
 ## Name fallback
-Rivolt
+Rivolt: EV charge & drive log
 
 ## Subtitle
-Rivian charge costs & range
+EV charge costs, range & trips
 
 ## Promotional text
 Free tier and Pro tier. See your Rivian's drives, each charge's cost and its source, tire pressures and parked drain. Open source. Unofficial.
@@ -37,7 +37,7 @@ Rivolt is an independent project. It is not affiliated with, endorsed by or spon
 Terms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy
 
 ## Keywords
-electric truck,trip planner,tracker,stats,mileage,charger,road trip,battery,efficiency,tire,charging
+electric truck,tracker,stats,mileage,charger,drive,log,battery,efficiency,tire,charging,planner
 
 ## Support URL
 https://rivolt.dev/support
@@ -68,4 +68,4 @@ Six shots at 6.9" and one smaller Dynamic Island size (6.3"), dark primary, one 
 6. Sends no commands to your truck. Your Rivian password is never stored.
 
 ## Other settings
-Age rating 4+. Category Utilities, secondary Travel. "Rivian", "R1T", "R1S" and "R2" appear only descriptively. The name is "Rivolt: EV charge & drive log" (owner, Dec 3: "reconsider app name if it helps with appstore positioning"; this replaces the Nov 28 ruling that the name is "Rivolt" alone). "Rivian" is never in the name or the keywords (guideline 2.3.7); it appears only descriptively: the subtitle (first word), the promotional text ("your Rivian's"), the description and the review notes. Keywords skip words already in the name or subtitle (rivolt, ev, charge, drive, log, costs, range, rivian), since Apple combines words across the fields. If review objects to the name, use "Rivolt" alone (the name fallback). The subtitle starts with "Rivian" (Dec 4, rank research: every small app that ranks for "rivian" has the word in its name or as the first word of its subtitle; RVN Check is #3 with 1 rating on "Rivian delivery checklist"); "Costs & range for Rivian" had it last and did not rank. If review objects to the subtitle, use "Drives & charging for Rivian"; if it objects to "Rivian" at all, use "Costs, range and charging". Next lever if the first five are still out of reach after this version: "for Rivian" in the name (guideline 4.1(c) risk, five live apps do it; needs the owner's call because it reverses the name ruling). Name, subtitle and keywords are version-bound: they go live only with the next app version. The privacy nutrition label is in the readiness notes the lead keeps with the owner's App Store Connect checklist; the app sells Pro as an in-app subscription, so the label has a **Purchases** row (purchase history, linked to the user, used for app functionality, not for tracking), matching `PrivacyInfo.xcprivacy` and the "If you buy Rivolt Pro" section of the privacy policy. This listing describes the product as it is: a free tier and a Pro tier, with Pro bought in the app or on the web. If in-app purchase is ever turned off, the Pro paragraph, What's New, the review notes and the label change in the same PR.
+Age rating 4+. Category Utilities, secondary Travel. "Rivian", "R1T", "R1S" and "R2" appear only descriptively. The name is "Rivolt for Rivian" (owner, Dec 4, N92: "name should be short, if you think Rivolt for Rivian allow us to reach the goal - go with it"; this replaces the Nov 28 and Dec 3 name rulings). Why: rank research (Dec 4): every small app that ranks for "rivian" has the word in its name or as the first word of its subtitle, and five live apps use "for Rivian" in the name. Risk: guideline 4.1(c) (another party's brand in the name without approval); Apple enforces it unevenly. If review rejects the name, use the name fallback "Rivolt: EV charge & drive log" and put "Rivian" first in the subtitle ("Rivian charge costs & range", 27); if that is also objected to, "Rivolt" alone and "Costs, range and charging". "Rivian" is never in the keywords (2.3.7, App Store Connect: names of other companies are not allowed there); it appears in the name, the promotional text ("your Rivian's"), the description and the review notes, always descriptively ("for Rivian", unofficial, not affiliated). Keywords skip words already in the name or subtitle (rivolt, rivian, ev, charge, costs, range, trips), since Apple combines words across the fields. Name, subtitle and keywords are version-bound: they go live only with the next app version. The privacy nutrition label is in the readiness notes the lead keeps with the owner's App Store Connect checklist; the app sells Pro as an in-app subscription, so the label has a **Purchases** row (purchase history, linked to the user, used for app functionality, not for tracking), matching `PrivacyInfo.xcprivacy` and the "If you buy Rivolt Pro" section of the privacy policy. This listing describes the product as it is: a free tier and a Pro tier, with Pro bought in the app or on the web. If in-app purchase is ever turned off, the Pro paragraph, What's New, the review notes and the label change in the same PR.
