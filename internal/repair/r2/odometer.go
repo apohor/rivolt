@@ -101,8 +101,9 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 		case parkedGo(r) && !moved:
 			// An R2 can report "go" for hours while it sits in Park
 			// (heat or cabin on), and "go" with no gear at all. With no
-			// driving gear, no speed and no odometer or GPS movement, the
-			// row is a stop. In P that is a park, which ends a trip after
+			// driving gear and no odometer or GPS movement, the row is a
+			// stop. Speed is no evidence: it can hold a stale non-zero
+			// value for hours while parked. In P that is a park, which ends a trip after
 			// TripBreak like any other reported stop; with no gear it
 			// says nothing either way, so only OdoBreak of stillness
 			// ends a trip, as for a blank-power row.
@@ -194,11 +195,12 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 	return out, silences
 }
 
-// parkedGo is a "go" row that shows nothing of driving: the gear is P or
-// not reported, and no speed. (The gear can read P while the car moves;
-// its speed then says so.)
+// parkedGo is a "go" row whose gear is P or not reported. With no
+// odometer or GPS movement it shows nothing of driving. (The gear can read
+// P while the car moves; the odometer and GPS then say so. Speed can't:
+// it can stay stale for hours.)
 func parkedGo(r Row) bool {
-	return (r.Gear == "P" || r.Gear == "") && r.SpeedMph <= 0
+	return r.Gear == "P" || r.Gear == ""
 }
 
 func gpsMoved(a, b Row) bool {

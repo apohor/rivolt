@@ -246,30 +246,35 @@ func TestOdometerTripsBlankOdometerRow(t *testing.T) {
 // not one that starts eight hours early.
 func TestOdometerTripsGoInParkIsAStop(t *testing.T) {
 	var rows []Row
-	odo := 20000.0
+	odo, lat := 20000.0, 34.0
 	add := func(sec int, gear string, dkm, mph float64) {
 		odo += dkm * km
-		rows = append(rows, Row{At: at(sec), Power: "go", Gear: gear, OdoMi: odo, SoC: 60, SpeedMph: mph, Lat: 34 + (odo-20000)/100, Lon: -118})
+		rows = append(rows, Row{At: at(sec), Power: "go", Gear: gear, OdoMi: odo, SoC: 60, SpeedMph: mph, Lat: lat, Lon: -118})
 	}
-	for s := 0; s < 8*3600; s += 75 { // eight hours in P, "go", still
-		add(s, "P", 0, 0)
+	// Eight hours in P, "go", still. The speed field holds a stale
+	// non-zero value, as it did on the real car: it is not movement.
+	const stale = 8.77
+	for s := 0; s < 8*3600; s += 75 {
+		add(s, "P", 0, stale)
 	}
 	for s := 8 * 3600; s < 8*3600+600; s += 75 { // and some with no gear
-		add(s, "", 0, 0)
+		add(s, "", 0, stale)
 	}
 	start := 8*3600 + 600
 	// The drive. The gear still reads P, as it did on the real car; the
-	// speed says it moves, so the rows between odometer steps are driving.
+	// GPS moves about 900 m a row, so the rows between odometer steps
+	// are driving.
 	for i := 0; i < 20; i++ {
 		dkm := 0.0
 		if i%2 == 1 {
 			dkm = 1
 		}
+		lat += 0.008
 		add(start+60*(i+1), "P", dkm, 35)
 	}
 	end := start + 60*20
-	add(end+60, "P", 0, 0) // parked, still "go"
-	add(end+120, "P", 0, 0)
+	add(end+60, "P", 0, 35) // parked, still "go", speed stale again
+	add(end+120, "P", 0, 35)
 	rows = append(rows, Row{At: at(end + 300), Power: "sleep", Gear: "P", OdoMi: odo, SoC: 59})
 
 	trips, _ := OdometerTrips(rows)
