@@ -532,6 +532,8 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 	if curr == nil {
 		return
 	}
+	// Accounts that share this vehicle record the same frame on their own monitors (shared_feed.go).
+	m.publishFrame(vehicleID, curr, lifecycle)
 
 	// The vehicle reports its own usable pack capacity on every
 	// vehicleState push (batteryCapacity field). Fold that into the

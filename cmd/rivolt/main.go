@@ -2573,6 +2573,14 @@ func runServer() {
 			coord.SetAuthoritative(func(qctx context.Context) ([]string, error) {
 				return db.ListSubscribableVehicleIDs(qctx, pgPool)
 			})
+			// Shared vehicles: every account that holds a vehicle this pod streams records it too, from the one subscription.
+			role.start("shared_vehicle_feeds", func() {
+				monitorRegistry.RunSharedFeeds(ctx, func(st rivian.SharedFeedStates) {
+					for _, k := range []string{"fed", "checking", "unlisted", "no_monitor"} {
+						appMetrics.SharedVehicleFollowers.WithLabelValues(k).Set(float64(st[k]))
+					}
+				})
+			})
 			role.start("lease_coordinator", func() {
 				if err := coord.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
 					logger.Warn("lease coordinator exited", "err", err.Error())
