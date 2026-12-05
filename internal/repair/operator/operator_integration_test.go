@@ -103,6 +103,11 @@ func TestRepairRoleWritesNeedAnOpenAction(t *testing.T) {
 	if _, err := repair.ExecContext(ctx, `UPDATE charges SET energy_added_kwh = 11 WHERE id = $1`, f.charge); err == nil || !strings.Contains(err.Error(), "operator action") {
 		t.Fatalf("update with no action: err=%v, want a refusal naming the operator action", err)
 	}
+	// vehicle_state (0131): guarded on the partitioned parent, so an insert routed to a month's partition is refused too.
+	if _, err := repair.ExecContext(ctx, `INSERT INTO vehicle_state (vehicle_id, at, user_id, source) VALUES ($1, now() - interval '1 hour', $2, 'live')`,
+		f.vehicle, f.user); err == nil || !strings.Contains(err.Error(), "operator action") {
+		t.Fatalf("vehicle_state insert with no action: err=%v, want a refusal naming the operator action", err)
+	}
 	// The owner's own writes are not guarded: the trigger only fires for the repair role.
 	if _, err := f.owner.ExecContext(ctx, `UPDATE charges SET energy_added_kwh = 12 WHERE id = $1`, f.charge); err != nil || f.energy(t) != 12 {
 		t.Fatalf("owner update: err=%v energy=%v", err, f.energy(t))
@@ -142,6 +147,10 @@ func TestOperatorPathAuditsARun(t *testing.T) {
 		uuid.New(), f.charge, f.user); err != nil {
 		t.Fatalf("backup insert inside the action: %v", err)
 	}
+	if _, err := run.Pool.ExecContext(ctx, `INSERT INTO vehicle_state (vehicle_id, at, user_id, source) VALUES ($1, now() - interval '1 hour', $2, 'live')`,
+		f.vehicle, f.user); err != nil {
+		t.Fatalf("vehicle_state insert inside the action: %v", err)
+	}
 	var role, tool, reason string
 	var written int
 	var ended sql.NullTime
@@ -149,8 +158,8 @@ func TestOperatorPathAuditsARun(t *testing.T) {
 	if err := f.owner.QueryRowContext(ctx, q).Scan(&role, &tool, &reason, &written, &ended); err != nil {
 		t.Fatal(err)
 	}
-	if role != "lead" || tool != "repair-test" || reason != "test run" || written != 2 || ended.Valid {
-		t.Fatalf("open action: role=%q tool=%q reason=%q written=%d ended=%v, want lead, repair-test, test run, 2, open", role, tool, reason, written, ended.Valid)
+	if role != "lead" || tool != "repair-test" || reason != "test run" || written != 3 || ended.Valid {
+		t.Fatalf("open action: role=%q tool=%q reason=%q written=%d ended=%v, want lead, repair-test, test run, 3, open", role, tool, reason, written, ended.Valid)
 	}
 	if err := run.Done(nil); err != nil {
 		t.Fatal(err)
