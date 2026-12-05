@@ -681,7 +681,7 @@ func (s *Store) SleepActivity(ctx context.Context, vehicleID string, since, unti
 	args := []any{s.userID, since.UTC(), until.UTC(), capSec}
 	vfilter := ""
 	if vehicleID != "" {
-		vfilter = " AND vs.vehicle_id = (SELECT id FROM vehicles WHERE rivian_vehicle_id = $5)"
+		vfilter = " AND vs.vehicle_id = (SELECT id FROM vehicles WHERE user_id = $1 AND rivian_vehicle_id = $5)"
 		args = append(args, vehicleID)
 	}
 	query := `
@@ -737,7 +737,7 @@ func (s *Store) countSleeps(ctx context.Context, vehicleID string, since, until 
 	args := []any{s.userID, since.UTC(), until.UTC()}
 	vfilter := ""
 	if vehicleID != "" {
-		vfilter = " AND vs.vehicle_id = (SELECT id FROM vehicles WHERE rivian_vehicle_id = $4)"
+		vfilter = " AND vs.vehicle_id = (SELECT id FROM vehicles WHERE user_id = $1 AND rivian_vehicle_id = $4)"
 		args = append(args, vehicleID)
 	}
 	query := `

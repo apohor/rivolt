@@ -144,6 +144,10 @@ type Metrics struct {
 	// LeaseUnstreamedVehicles is how many vehicles this pod holds a lease for with no subscription running, as of the coordinator's
 	// last check. The alert waits on it staying above 0 for minutes; the counter above marks each episode's start.
 	LeaseUnstreamedVehicles prometheus.Gauge
+	// SharedVehicleFollowers is, per state, how many accounts hold a vehicle this pod streams under another account (shared
+	// vehicles, as of the registry's last pass): fed records it, checking waits for its first vehicles list, unlisted is not in the
+	// account's Rivian list, no_monitor could not be started here and records nothing.
+	SharedVehicleFollowers *prometheus.GaugeVec
 	// LeaseSelfFence counts times this pod stopped every subscription because its group lease
 	// renewals failed past the local deadline (a slow or unreachable database).
 	LeaseSelfFence prometheus.Counter
@@ -884,6 +888,10 @@ func New() *Metrics {
 				Help: "Vehicles this pod holds a subscription lease for with no subscription running, as of the lease coordinator's last check.",
 			},
 		),
+		SharedVehicleFollowers: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "rivolt_shared_vehicle_followers",
+			Help: "Accounts holding a vehicle this pod streams under another account, by state (fed, checking, unlisted, no_monitor).",
+		}, []string{"state"}),
 		RivianAccountMismatch: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "rivolt_rivian_account_mismatch",
 			Help: "Loaded Rivian accounts that still disagree with the database after a sync round, by field.",
@@ -1359,6 +1367,7 @@ func New() *Metrics {
 		m.IngestMoves,
 		m.LeaseUnstreamed,
 		m.LeaseUnstreamedVehicles,
+		m.SharedVehicleFollowers,
 		m.ReauthRaiseDeferred,
 		m.RivianAccountMismatch,
 		m.RivianAccountSyncErrorsTotal,

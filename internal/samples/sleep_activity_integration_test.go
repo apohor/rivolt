@@ -75,3 +75,50 @@ func TestSleepActivityNullStates(t *testing.T) {
 		t.Errorf("asleep %.4f h, idle-awake %.4f h; want 2, 4", got[0].AsleepH, got[0].IdleAwakeH)
 	}
 }
+
+// A vehicle another account holds too (the same Rivian id on two vehicle rows) must not break the per-vehicle sleep view: the vehicle
+// filter is the caller's own row, not every row with that Rivian id (a scalar subquery over two rows is an error).
+func TestSleepActivitySharedVehicle(t *testing.T) {
+	if os.Getenv("RIVOLT_SKIP_INTEGRATION") != "" {
+		t.Skip("RIVOLT_SKIP_INTEGRATION set")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	defer pool.Close()
+	f := samples.NewFactory(pool, db.NewVehicleResolverFactory(pool))
+	day := time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)
+	var stores []*samples.Store
+	for _, name := range []string{"sleep-shared-a", "sleep-shared-b"} {
+		uid, err := db.EnsureUser(ctx, pool, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		st := f.For(uid)
+		var rows []samples.Sample
+		for i := 0; i <= 12; i++ {
+			ps := "standby"
+			if i < 6 {
+				ps = "sleep"
+			}
+			rows = append(rows, samples.Sample{VehicleID: "rv-shared", At: day.Add(time.Duration(i) * 10 * time.Minute), BatteryLevelPct: 70,
+				OdometerMi: 1000, ShiftState: "P", ChargingState: "charger_disconnected", PowerState: ps, Source: "live"})
+		}
+		if err := st.InsertBulk(ctx, rows); err != nil {
+			t.Fatalf("InsertBulk %s: %v", name, err)
+		}
+		stores = append(stores, st)
+	}
+	for i, st := range stores {
+		got, err := st.SleepActivity(ctx, "rv-shared", day, day.Add(24*time.Hour))
+		if err != nil {
+			t.Fatalf("account %d: SleepActivity on a shared vehicle: %v", i, err)
+		}
+		if len(got) == 0 || got[0].AsleepH <= 0 {
+			t.Errorf("account %d: no sleep counted: %+v", i, got)
+		}
+	}
+}

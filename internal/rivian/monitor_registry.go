@@ -845,7 +845,9 @@ func (r *MonitorRegistry) Streaming(rivianVehicleID string) bool {
 	}
 	r.mu.RUnlock()
 	for _, m := range mons {
-		if m != nil && m.Subscribed(rivianVehicleID) && !m.ParkedForAuth(rivianVehicleID, authParkedGrace) {
+		// A fed run (an account that records a shared vehicle from another account's stream) is not a subscription: it must not
+		// hide a vehicle nobody streams from the heal.
+		if m != nil && m.Subscribed(rivianVehicleID) && !m.Fed(rivianVehicleID) && !m.ParkedForAuth(rivianVehicleID, authParkedGrace) {
 			return true
 		}
 	}
@@ -1007,4 +1009,196 @@ func (r *MonitorRegistry) SetTakeoverLimiter(b *fleetbucket.Bucket) {
 	r.wiring("SetTakeoverLimiter")
 	r.takeoverLimiter = b
 	r.mu.Unlock()
+}
+
+// sharedFeedEvery is how often the registry matches the vehicles this pod streams with the other accounts that hold them.
+var sharedFeedEvery = 30 * time.Second
+
+// SharedFeedStates counts, after a pass, the followers of the vehicles this pod streams: "fed" records the vehicle, "checking" waits
+// for its first vehicles list, "unlisted" is an account whose Rivian list does not have the vehicle (left alone), and "no_monitor" an
+// account whose session could not be started on this pod (it records nothing: the alert's case).
+type SharedFeedStates map[string]int
+
+// RunSharedFeeds runs FeedShared every sharedFeedEvery until ctx ends, handing each pass's states to observe (a gauge; nil: none).
+func (r *MonitorRegistry) RunSharedFeeds(ctx context.Context, observe func(SharedFeedStates)) {
+	t := time.NewTicker(sharedFeedEvery)
+	defer t.Stop()
+	for {
+		if st := r.FeedShared(ctx); st != nil && observe != nil {
+			observe(st)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// sharedHolder is one account that holds a vehicle another account holds too, and may record it (enabled, no re-auth pending, a
+// stored session).
+type sharedHolder struct {
+	vehicle string
+	user    uuid.UUID
+}
+
+// sharedHolders lists, for every Rivian vehicle id held by more than one account, the accounts that may record it. One query; the
+// rivian ids never leave this process.
+func (r *MonitorRegistry) sharedHolders(ctx context.Context) ([]sharedHolder, error) {
+	if r.pool == nil {
+		return nil, errors.New("no db pool")
+	}
+	const q = `
+		SELECT v.rivian_vehicle_id, v.user_id
+		  FROM vehicles v
+		  JOIN users u ON u.id = v.user_id
+		  JOIN user_secrets s ON s.user_id = v.user_id AND s.name = 'rivian.session'
+		 WHERE NOT u.disabled AND NOT u.needs_reauth
+		   AND v.rivian_vehicle_id IN (
+		       SELECT rivian_vehicle_id FROM vehicles
+		        WHERE rivian_vehicle_id <> '' AND rivian_vehicle_id NOT LIKE 'electrafi-%'
+		        GROUP BY rivian_vehicle_id HAVING count(DISTINCT user_id) > 1)`
+	qctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rows, err := r.pool.QueryContext(qctx, q)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []sharedHolder
+	for rows.Next() {
+		var h sharedHolder
+		if err := rows.Scan(&h.vehicle, &h.user); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
+// liveSource is the monitor on this pod that streams the vehicle on its own subscription, with that subscription's context.
+func (r *MonitorRegistry) liveSource(rivianVehicleID string) (*StateMonitor, uuid.UUID, context.Context) {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	for uid, e := range r.monitors {
+		if e.monitor == nil {
+			continue
+		}
+		if run := e.monitor.liveRun(rivianVehicleID); run != nil && run.Err() == nil {
+			return e.monitor, uid, run
+		}
+	}
+	return nil, uuid.Nil, nil
+}
+
+// followerMonitor is uid's monitor, started from the stored session when there is none (as ensureOwned does). nil: the account
+// has no usable session on this pod.
+func (r *MonitorRegistry) followerMonitor(uid uuid.UUID) *StateMonitor {
+	mon := r.For(uid)
+	if mon != nil && r.clientReplaced(uid, mon) {
+		r.Stop(uid)
+		mon = nil
+	}
+	if mon != nil {
+		return mon
+	}
+	r.mu.RLock()
+	rehydrate, parent := r.rehydrate, r.parent
+	r.mu.RUnlock()
+	if rehydrate == nil || parent == nil || !rehydrate(parent, uid) {
+		return nil
+	}
+	return r.Start(parent, uid)
+}
+
+// FeedShared makes every account that holds a vehicle this pod streams record it too (shared_feed.go), and stops the fed runs of
+// accounts that may no longer record (disabled, re-auth pending, session gone, vehicle row deleted). Only vehicles streamed here
+// are touched: the pod that holds the vehicle's group feeds its followers, and the group lease holds every account that shares it.
+func (r *MonitorRegistry) FeedShared(ctx context.Context) SharedFeedStates {
+	r.mu.RLock()
+	running := len(r.monitors)
+	r.mu.RUnlock()
+	if running == 0 {
+		return SharedFeedStates{}
+	}
+	holders, err := r.sharedHolders(ctx)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.logger.Warn("monitor registry: shared vehicle lookup failed", "err", err.Error())
+		}
+		return nil // no pass: the gauge keeps its last value
+	}
+	may := map[string]map[uuid.UUID]bool{}
+	for _, h := range holders {
+		if may[h.vehicle] == nil {
+			may[h.vehicle] = map[uuid.UUID]bool{}
+		}
+		may[h.vehicle][h.user] = true
+	}
+
+	// Fed runs of accounts that may no longer record the vehicle end here.
+	r.mu.RLock()
+	type fedRun struct {
+		uid uuid.UUID
+		mon *StateMonitor
+		vid string
+	}
+	var stale []fedRun
+	for uid, e := range r.monitors {
+		if e.monitor == nil {
+			continue
+		}
+		for _, vid := range e.monitor.fedVehicles() {
+			if !may[vid][uid] {
+				stale = append(stale, fedRun{uid, e.monitor, vid})
+			}
+		}
+	}
+	r.mu.RUnlock()
+	for _, f := range stale {
+		r.logger.Info("monitor registry: account may no longer record a shared vehicle; stop its fed run",
+			"user_id", f.uid.String(), "rivian_vehicle_id", f.vid)
+		f.mon.Unsubscribe(f.vid)
+	}
+
+	states := SharedFeedStates{}
+	for vid, users := range may {
+		src, srcUID, run := r.liveSource(vid)
+		if src == nil {
+			continue // not streamed on this pod
+		}
+		for uid := range users {
+			if uid == srcUID {
+				continue
+			}
+			mon := r.followerMonitor(uid)
+			if mon == nil {
+				states["no_monitor"]++
+				continue
+			}
+			if mon.liveRun(vid) != nil {
+				continue // this account streams the vehicle itself as well
+			}
+			if listed, known := mon.Listing(vid); known && !listed {
+				// Not in this account's Rivian list (a sold truck): no fed run. The list is read again when it is due (once a day),
+				// so a vehicle that comes back to the account is picked up.
+				states["unlisted"]++
+				mon.refreshListing(run, vid)
+				continue
+			}
+			if mon.EnsureFed(vid, src, run) {
+				r.logger.Info("monitor registry: account records a shared vehicle from the streaming account's subscription",
+					"user_id", uid.String(), "rivian_vehicle_id", vid)
+			}
+			switch listed, known := mon.Listing(vid); {
+			case !known:
+				states["checking"]++
+			case !listed:
+				states["unlisted"]++
+			default:
+				states["fed"]++
+			}
+		}
+	}
+	return states
 }
