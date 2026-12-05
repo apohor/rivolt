@@ -1229,11 +1229,11 @@ func runServer() {
 			if pingRedisUntilUp(ctx, rdb, 10*time.Second, 30*time.Second, logger, "replay: live state store") {
 				redisUp.Store(true)
 			} else {
-				go func() {
+				role.start("replay_redis_retry", func() {
 					if pingRedisUntilUp(ctx, rdb, 0, 30*time.Second, logger, "replay: live state store") {
 						redisUp.Store(true)
 					}
-				}()
+				})
 			}
 		}
 	case "mock":
