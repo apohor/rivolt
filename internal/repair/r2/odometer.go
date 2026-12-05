@@ -90,14 +90,28 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 			}
 			continue
 		}
+		moved := odoRose || (prev != nil && gpsMoved(*prev, r))
 		var moving bool
-		if r.Power != "" {
-			moving = r.Power == "go"
-		} else {
-			moving = odoRose || (prev != nil && gpsMoved(*prev, r))
+		parkedStop := false // a reported stop: power not "go", or "go" in P
+		switch {
+		case r.Power == "":
+			moving = moved
+		case r.Power != "go":
+			parkedStop = true
+		case parkedGo(r) && !moved:
+			// An R2 can report "go" for hours while it sits in Park
+			// (heat or cabin on), and "go" with no gear at all. With no
+			// driving gear, no speed and no odometer or GPS movement, the
+			// row is a stop. In P that is a park, which ends a trip after
+			// TripBreak like any other reported stop; with no gear it
+			// says nothing either way, so only OdoBreak of stillness
+			// ends a trip, as for a blank-power row.
+			parkedStop = r.Gear == "P"
+		default:
+			moving = true
 		}
 		if !moving {
-			if r.Power != "" {
+			if parkedStop {
 				// The parking row carries the trip's final odometer, as in
 				// Segment.
 				if cur != nil && !powerStop && r.OdoMi > cur.EndOdoMi {
@@ -178,6 +192,13 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 	}
 	flush()
 	return out, silences
+}
+
+// parkedGo is a "go" row that shows nothing of driving: the gear is P or
+// not reported, and no speed. (The gear can read P while the car moves;
+// its speed then says so.)
+func parkedGo(r Row) bool {
+	return (r.Gear == "P" || r.Gear == "") && r.SpeedMph <= 0
 }
 
 func gpsMoved(a, b Row) bool {
