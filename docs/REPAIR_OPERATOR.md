@@ -11,10 +11,10 @@ any lease. Fencing cannot cover them, so the database keeps a record of every mu
   (sessions, user secrets, passkeys and their challenge state, web-push and APNs device and activity tokens, the iPhone sign-in and Apple linking state,
   Stripe and Apple billing identifiers, archive keys, invite codes, the app-denied tables, `operator_actions`; `users` stays readable). A test fails when
   a table or column that looks secret is readable and not allowlisted with a reason; INSERT, UPDATE and DELETE on `charges`, `drives`, `charges_capped_backup`,
-  `charges_deleted_backup` and `vehicles` only; EXECUTE on `rivolt_operator_begin` and `rivolt_operator_end`.
+  `charges_deleted_backup`, `vehicles` and `vehicle_state` (0131) only; EXECUTE on `rivolt_operator_begin` and `rivolt_operator_end`.
 - Table `operator_actions` (migration 0108): one row per mutating run: tool, role label (`lead` or `owner`, never a name), git sha, reason, the
   sha256 of the approved dry run (required), start and end, outcome (`ok` or `failed`) and `rows_written`, counted by the guard itself for every row the run inserts, updates or deletes in a guarded table.
-- A trigger on those five tables, for the repair role only: every write needs the session setting `rivolt.operator_action` to name an open action less
+- A trigger on those six tables (vehicle_state's on the partitioned parent, cloned onto every partition), for the repair role only: every write needs the session setting `rivolt.operator_action` to name an open action less
   than 12 hours old. Other roles are untouched.
 
 ## Running a repair

@@ -25,7 +25,7 @@ func TestRepairGuardTablesMatchTheGrants(t *testing.T) {
 	}
 	defer d.Close()
 	rows, err := d.QueryContext(ctx, `SELECT c.relname FROM pg_trigger tg JOIN pg_class c ON c.oid = tg.tgrelid
-		WHERE tg.tgname = 'rivolt_operator_guard' AND NOT tg.tgisinternal ORDER BY c.relname`)
+		WHERE tg.tgname = 'rivolt_operator_guard' AND NOT tg.tgisinternal AND tg.tgparentid = 0 ORDER BY c.relname`)
 	if err != nil {
 		t.Fatal(err)
 	}
