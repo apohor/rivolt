@@ -273,6 +273,9 @@ type LiveSession struct {
 	// Rivian's live-session APIs carry no network name, so today only
 	// the sample corpus sets it; empty means unknown.
 	Network string `json:"network,omitempty"`
+	// parallax marks a push from the Parallax charge breakdown, whose protobuf frame always carries every count, so its
+	// zeros are real (a new session that has counted nothing yet) rather than "not reported".
+	parallax bool
 }
 
 // Client is the high-level API surface Rivolt uses against Rivian.

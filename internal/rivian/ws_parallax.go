@@ -195,6 +195,7 @@ func (c *LiveClient) runParallaxChargingSubscription(ctx context.Context, vehicl
 			OutletsKWh:               ld.OutletsKWh,
 			SystemKWh:                ld.SystemKWh,
 			IsFreeSession:            ld.IsFreeSession,
+			parallax:                 true,
 		}
 		cb(sess)
 		return nil
