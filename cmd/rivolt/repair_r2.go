@@ -51,6 +51,10 @@ func runRepairR2History(args []string) int {
 		return 2
 	}
 	odo := *split == "odometer"
+	if !odo && *expectSHA != "" {
+		fmt.Fprintln(os.Stderr, "repair-r2-history: --expect-sha is checked only with --split odometer; the power mode doesn't recompute a digest")
+		return 2
+	}
 	if odo && *apply && *restoreCSV == "" && *expectSHA == "" {
 		fmt.Fprintln(os.Stderr, "repair-r2-history: --split odometer --apply needs --expect-sha from the dry run")
 		return 2
@@ -266,8 +270,12 @@ func printR2Plan(w io.Writer, p r2.Plan, nRows int) {
 	fmt.Fprintf(w, "\nwith %d trip(s):\n", len(p.InsertDrives))
 	for _, t := range p.InsertDrives {
 		newMi += t.DistanceMi()
+		end := t.End.UTC().Format("15:04")
+		if t.End.UTC().YearDay() != t.Start.UTC().YearDay() {
+			end = t.End.UTC().Format("2006-01-02 15:04")
+		}
 		fmt.Fprintf(w, "  %s → %s  %6.1f mi  %5.1f kWh  max %3.0f mph\n",
-			t.Start.UTC().Format("2006-01-02 15:04"), t.End.UTC().Format("15:04"), t.DistanceMi(), t.EnergyKWh(p.Vehicle.PackKWh), t.MaxSpeedMph)
+			t.Start.UTC().Format("2006-01-02 15:04"), end, t.DistanceMi(), t.EnergyKWh(p.Vehicle.PackKWh), t.MaxSpeedMph)
 	}
 	fmt.Fprintf(w, "\nadd %d charge(s):\n", len(p.InsertCharges))
 	for _, c := range p.InsertCharges {

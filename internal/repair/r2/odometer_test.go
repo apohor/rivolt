@@ -186,3 +186,56 @@ func TestMakeInsertPlan(t *testing.T) {
 		t.Error("an R1 accepted")
 	}
 }
+
+// A drive, then no rows for 20 min (asleep), then a first row that has
+// already moved: a park can hide in the lull, so that is two trips, and
+// the second starts at its first row (not 20 min early) with a note.
+func TestOdometerTripsLullSplits(t *testing.T) {
+	rows := blankRows([]orow{
+		{0, 0, 0}, {60, 1, 0.01}, {120, 2, 0.02}, {180, 3, 0.03},
+		{1380, 5, 0.05}, {1440, 6, 0.06}, {1500, 7, 0.07},
+		{1800, 7, 0.07}, {2100, 7, 0.07}, {2700, 7, 0.07},
+	})
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 2 {
+		t.Fatalf("%d trips %+v, want 2", len(trips), trips)
+	}
+	if trips[0].End != at(180) || trips[1].Start != at(1380) || trips[1].End != at(1500) {
+		t.Errorf("trips %s→%s, %s→%s", trips[0].Start.Sub(t0), trips[0].End.Sub(t0), trips[1].Start.Sub(t0), trips[1].End.Sub(t0))
+	}
+	if math.Abs(trips[1].DistanceMi()-4*km) > 1e-9 {
+		t.Errorf("second trip %.3f mi, want the 4 km from the last reading", trips[1].DistanceMi())
+	}
+	if len(trips[1].Notes) != 1 || !strings.Contains(trips[1].Notes[0], "no rows for 20m") {
+		t.Errorf("notes %q", trips[1].Notes)
+	}
+}
+
+// A trip at either edge of the window may be part of a longer drive.
+func TestOdometerTripsEdgeNotes(t *testing.T) {
+	trips, _ := OdometerTrips(blankRows([]orow{{0, 3, 0.03}, {60, 4, 0.04}, {120, 5, 0.05}, {420, 5, 0.05}, {720, 6, 0.06}}))
+	if len(trips) != 1 {
+		t.Fatalf("%d trips", len(trips))
+	}
+	n := strings.Join(trips[0].Notes, "|")
+	if !strings.Contains(n, "first row") || !strings.Contains(n, "last row") {
+		t.Errorf("notes %q", trips[0].Notes)
+	}
+	// The plan carries trip notes.
+	v := Vehicle{RivianID: "01-000000001", Model: "R2"}
+	p, err := MakeInsertPlan(v, at(0), at(1000), trips, nil, nil, nil)
+	if err != nil || len(p.Notes) != 2 {
+		t.Fatalf("plan notes %q err %v", p.Notes, err)
+	}
+}
+
+// A row with a blank odometer doesn't hide a rise: movement is measured
+// from the last real reading.
+func TestOdometerTripsBlankOdometerRow(t *testing.T) {
+	rows := blankRows([]orow{{0, 0, 0}, {300, 0, 0}, {360, 1, 0}, {420, 2, 0}, {720, 2, 0}, {1020, 2, 0}})
+	rows[2].OdoMi = 0 // the first moving row's odometer is blank
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 1 || trips[0].Start != at(360) || math.Abs(trips[0].DistanceMi()-2*km) > 1e-9 {
+		t.Fatalf("trips %+v", trips)
+	}
+}

@@ -232,6 +232,19 @@ func Apply(ctx context.Context, d *sql.DB, p Plan, encode func([][2]float64) str
 	if tag == "" {
 		tag = "r2-history"
 	}
+	if !p.InsertOnly {
+		if err := replaceDrives(ctx, tx, p, sink); err != nil {
+			return err
+		}
+	}
+	return insertAndCommit(ctx, tx, p, tag, encode, sink)
+}
+
+// replaceDrives backs up and deletes the plan's drives and their
+// dependents. An insert-only plan never runs it: it deletes nothing, and
+// the repair role may not DELETE from the dependent tables at all.
+func replaceDrives(ctx context.Context, tx *sql.Tx, p Plan, sink func([]BackupRow) error) error {
+	v := p.Vehicle
 	ext := make([]string, len(p.DeleteDrives))
 	for i, x := range p.DeleteDrives {
 		ext[i] = x.ExternalID
@@ -281,7 +294,13 @@ func Apply(ctx context.Context, d *sql.DB, p Plan, encode func([][2]float64) str
 	if n, _ := res.RowsAffected(); int(n) != len(p.DeleteDrives) {
 		return fmt.Errorf("deleted %d drives, planned %d", n, len(p.DeleteDrives))
 	}
+	return nil
+}
 
+// insertAndCommit inserts the plan's trips and charges, hands their
+// markers to sink, and commits.
+func insertAndCommit(ctx context.Context, tx *sql.Tx, p Plan, tag string, encode func([][2]float64) string, sink func([]BackupRow) error) error {
+	v := p.Vehicle
 	var inserted []BackupRow
 	for _, t := range p.InsertDrives {
 		id := ExternalID(v.RivianID, "d", t.Start)

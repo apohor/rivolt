@@ -65,19 +65,28 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 			cur.Path = append(cur.Path, [2]float64{r.Lat, r.Lon})
 		}
 	}
+	lastOdo := 0.0 // the latest real odometer reading (a row may leave it blank)
 	for i := range rows {
 		r := rows[i]
 		var prev *Row
 		if i > 0 {
 			prev = &rows[i-1]
 		}
-		odoRose := prev != nil && prev.OdoMi > 0 && r.OdoMi > prev.OdoMi
-		if prev != nil && r.At.Sub(prev.At) >= MaxRowGap {
+		odoRose := lastOdo > 0 && r.OdoMi > lastOdo
+		before := lastOdo
+		if r.OdoMi > 0 {
+			lastOdo = r.OdoMi
+		}
+		gap := time.Duration(0)
+		if prev != nil {
+			gap = r.At.Sub(prev.At)
+		}
+		if gap >= MaxRowGap {
 			// Telemetry was lost: whatever came before is over, and a
 			// rise across the silence can't be placed in time.
 			flush()
 			if odoRose {
-				silences = append(silences, Silence{From: prev.At, To: r.At, Miles: r.OdoMi - prev.OdoMi})
+				silences = append(silences, Silence{From: prev.At, To: r.At, Miles: r.OdoMi - before})
 			}
 			continue
 		}
@@ -103,25 +112,35 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 		}
 		// Moving. Was the car parked since the last movement? Power said
 		// so for TripBreak, or the odometer and GPS stood still for
-		// OdoBreak (the rows up to the one before this showed no change).
+		// OdoBreak (the rows up to the one before this showed no change),
+		// or no rows came for OdoBreak (asleep: a park can hide in the
+		// lull, so the trip after it starts fresh).
+		lull := gap >= OdoBreak
 		if cur != nil {
 			still := prev.At.Sub(lastMove)
-			if (powerStop && r.At.Sub(lastMove) >= TripBreak) || still >= OdoBreak {
+			if (powerStop && r.At.Sub(lastMove) >= TripBreak) || still >= OdoBreak || lull {
 				flush()
 			}
 		}
 		powerStop = false
 		if cur == nil {
 			cur = &Trip{Start: r.At, StartOdoMi: r.OdoMi, StartSoC: r.SoC}
-			if prev != nil && prev.OdoMi > 0 && (r.OdoMi == 0 || prev.OdoMi < r.OdoMi) {
+			if before > 0 && (r.OdoMi == 0 || before < r.OdoMi) {
 				// The car may already be moving at its first driving
-				// row: the row before holds the start odometer.
-				cur.StartOdoMi = prev.OdoMi
+				// row: the last reading before holds the start odometer.
+				cur.StartOdoMi = before
 				if prev.SoC > 0 {
 					cur.StartSoC = prev.SoC
 				}
 			}
-			if r.Power == "" && prev != nil {
+			switch {
+			case prev == nil:
+			case lull:
+				// When the car set off inside the lull is unknown: the
+				// trip starts at this row and holds the miles across it.
+				cur.Notes = append(cur.Notes, fmt.Sprintf("no rows for %s before its first moving row: start time is that row's, %.1f mi across the gap counted in it",
+					gap.Round(time.Minute), r.OdoMi-before))
+			case r.Power == "":
 				// Movement seen by comparison happened between the two
 				// rows: the trip starts at the last row that saw the car
 				// still, and there.
@@ -130,6 +149,9 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 					cur.StartSoC = prev.SoC
 				}
 				addPoint(*prev)
+			}
+			if cur.Start.Equal(rows[0].At) {
+				cur.Notes = append(cur.Notes, "starts at the window's first row: may be the tail of a drive")
 			}
 		}
 		cur.End = r.At
@@ -149,6 +171,9 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 		addPoint(r)
 		if r.SpeedMph > cur.MaxSpeedMph {
 			cur.MaxSpeedMph = r.SpeedMph
+		}
+		if i == len(rows)-1 {
+			cur.Notes = append(cur.Notes, "ends at the window's last row: may continue past it")
 		}
 	}
 	flush()
@@ -199,6 +224,10 @@ func MakeInsertPlan(v Vehicle, since, until time.Time, trips []Trip, chs []Charg
 			continue
 		}
 		p.InsertDrives = append(p.InsertDrives, t)
+		for _, n := range t.Notes {
+			p.Notes = append(p.Notes, fmt.Sprintf("trip %s–%s (%.1f mi) %s",
+				t.Start.UTC().Format(time.RFC3339), t.End.UTC().Format(time.RFC3339), t.DistanceMi(), n))
+		}
 		// The odometer moved, so the trip is real; a stored charge that
 		// spans it was glued across the drive (no drive was open to end
 		// it). Listed for the operator, not changed here.

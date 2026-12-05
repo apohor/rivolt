@@ -33,9 +33,9 @@ on stderr. To see what a run did: `SELECT * FROM operator_actions ORDER BY start
 
 ## What the digest does and does not prove
 
-The five CLIs with `--expect-sha` (close-stale, blips, route-gaps, route-points, stretched) abort unless the dry run they recompute matches the flag, so for
-them the recorded digest is the one the run was checked against. The other five (charge-energy, r2-history, fragments, phantoms, reprice) and every
-restore record `RIVOLT_APPROVED_DIGEST` as given and do not recompute it: **the approver checks it by hand against the dry-run file** before the run
+The CLIs with `--expect-sha` (close-stale, blips, route-gaps, route-points, stretched, and r2-history with `--split odometer`) abort unless the dry run
+they recompute matches the flag, so for them the recorded digest is the one the run was checked against. The others (charge-energy, r2-history in its
+default power mode, fragments, phantoms, reprice) and every restore record `RIVOLT_APPROVED_DIGEST` as given and do not recompute it: **the approver checks it by hand against the dry-run file** before the run
 (and again against the `operator_actions` row afterwards).
 
 ## Switch-over (the existing path keeps working)
