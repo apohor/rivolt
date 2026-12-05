@@ -3654,6 +3654,21 @@ func (m *StateMonitor) bondCharge(vehicleID, chargeID string) {
 	m.mu.Unlock()
 }
 
+// newSessionSlack is how far a Parallax push's elapsed time may sit below the last Parallax-reported elapsed time and still
+// be the same session: Parallax counts whole minutes and never counts back within a session.
+const newSessionSlack = time.Minute
+
+// startsNewSession reports whether push is from a later session than cached: a Parallax push (whose frame always carries
+// every count, a zero included) whose elapsed time is well below the elapsed time Parallax last reported. Only Parallax is
+// compared with Parallax: ChargingSession's elapsed time runs on the charger's own clock and is not evidence either way.
+// It does not depend on whether the charge opened before or after a replayed snapshot arrived.
+func startsNewSession(cached, push *LiveSession) bool {
+	if !push.parallax || !cached.pxElapsedKnown {
+		return false
+	}
+	return time.Duration(push.TimeElapsedSeconds)*time.Second+newSessionSlack < time.Duration(cached.pxElapsed)*time.Second
+}
+
 // applyLiveSession merges a pushed LiveSession into m.lastSession
 // (preserving non-zero fields from the previous snapshot so
 // concurrent ChargingSession + Parallax subscribers don't clobber
@@ -3662,7 +3677,22 @@ func (m *StateMonitor) bondCharge(vehicleID, chargeID string) {
 func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, sess *LiveSession) {
 	m.publishSession(vehicleID, sess)
 	m.mu.Lock()
-	if prev := m.lastSession[vehicleID]; prev != nil {
+	prev := m.lastSession[vehicleID]
+	if prev != nil && startsNewSession(prev, sess) {
+		// The cached session is an earlier one by Parallax's own count: at plug-in the cloud replays the previous session's snapshot (its total,
+		// range and elapsed time), before or after the charge opens, and the new session's first frames report zero for
+		// what they have not counted yet. Carrying that snapshot's counts over the zeros showed the last charge's whole
+		// total and range on a 1-min charge until the new session's own counts passed zero. Only what describes the
+		// charger, not the session's counts, carries over.
+		prev = &LiveSession{IsRivianCharger: prev.IsRivianCharger, RivianChargerKnown: prev.RivianChargerKnown,
+			Network: prev.Network, SoCPct: prev.SoCPct, VehicleChargerState: prev.VehicleChargerState}
+	}
+	if sess.parallax {
+		sess.pxElapsed, sess.pxElapsedKnown = sess.TimeElapsedSeconds, true
+	} else if prev != nil {
+		sess.pxElapsed, sess.pxElapsedKnown = prev.pxElapsed, prev.pxElapsedKnown
+	}
+	if prev != nil {
 		// Preserve IsRivianCharger once any source has reported it.
 		// Only the REST poller selects this field; WS subscribers
 		// leave it false, so we keep prev's true value across pushes.
@@ -3743,10 +3773,10 @@ func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, s
 	// upsertLiveCharge will refuse to credit its energy / power
 	// fields to a future session that opens with a different bond.
 	m.lastSessionFor[vehicleID] = m.chargeBond[vehicleID]
-	prev := m.cache[vehicleID]
+	cached := m.cache[vehicleID]
 	var merged *State
-	if prev != nil {
-		cp := *prev
+	if cached != nil {
+		cp := *cached
 		if sess.PowerKW > 0 {
 			cp.ChargerPowerKW = sess.PowerKW
 		}
@@ -3760,7 +3790,7 @@ func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, s
 	}
 	m.mu.Unlock()
 	if merged != nil {
-		m.record(ctx, vehicleID, prev, merged)
+		m.record(ctx, vehicleID, cached, merged)
 	}
 }
 

@@ -217,3 +217,106 @@ func TestLogChargeCloseStartDelta(t *testing.T) {
 		}
 	}
 }
+
+// At plug-in the cloud replays the previous session's snapshot (its total, range and elapsed time), before or after the
+// charge opens, and the new session's first frames report zero for what they have not counted yet. The new charge's live
+// session must not show the old snapshot's figures in place of those zeros, on the Now card or on the row.
+func TestPlugInReplayDoesNotFillTheNewSessionsZeros(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 7, 13, 20, 7, 0, 0, time.UTC)
+	ctx := context.Background()
+	frame := func(sec int, cs, status string, kw float64) State {
+		return State{At: t0.Add(time.Duration(sec) * time.Second), Gear: "P", ChargerState: cs, ChargerStatus: status,
+			ChargerPowerKW: kw, BatteryLevelPct: 26, OdometerKm: 30000, Latitude: 34.16, Longitude: -118.17, PowerState: "ready"}
+	}
+	for _, tc := range []struct {
+		name     string
+		replayAt int // seconds; the charge opens at 40
+	}{
+		{"replay before the charge opens", 5},
+		{"replay after the charge opens", 45},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewReplayer("v")
+			push := func(sec int, s LiveSession) {
+				s.At = t0.Add(time.Duration(sec) * time.Second)
+				s.parallax = true
+				r.m.applyLiveSession(ctx, r.vehicle, &s)
+			}
+			replay := func(sec int) {
+				push(sec, LiveSession{Active: true, TotalChargedEnergyKWh: 36.8, RangeAddedKm: 120, TimeElapsedSeconds: 6 * 3600, KilometersChargedPerHour: 24})
+			}
+			r.Feed(frame(0, "charging_ready", "chrgr_sts_not_connected", 0))
+			for s := 0; s <= 160; s += 5 {
+				if s == tc.replayAt {
+					replay(s)
+				}
+				if s < 40 || s%10 != 0 {
+					continue
+				}
+				// Plugged in: the charge opens, and the new session counts up from zero.
+				r.Feed(frame(s, "charging_active", "chrgr_sts_connected_charging", 7.6))
+				if s == tc.replayAt {
+					continue
+				}
+				elapsed := int64(0)
+				if s >= 100 {
+					elapsed = 60
+				}
+				push(s, LiveSession{Active: true, PowerKW: 7.6, TimeElapsedSeconds: elapsed, KilometersChargedPerHour: 24})
+			}
+			sess, now := r.m.LiveSessionForCharge(r.vehicle)
+			if sess == nil {
+				t.Fatalf("no live session for the open charge (energy so far %.2f kWh)", now.EnergyKWh)
+			}
+			if sess.TotalChargedEnergyKWh != 0 || sess.RangeAddedKm != 0 {
+				t.Errorf("new session shows %.1f kWh, %.0f km added: the previous session's figures; want 0 and 0",
+					sess.TotalChargedEnergyKWh, sess.RangeAddedKm)
+			}
+			if sess.TimeElapsedSeconds != 60 {
+				t.Errorf("elapsed %d s, want the new session's 60", sess.TimeElapsedSeconds)
+			}
+			r.m.sessMu.Lock()
+			c := r.m.sessions[r.vehicle].charge
+			r.m.sessMu.Unlock()
+			if row := r.m.liveChargeRow(r.vehicle, c); row.MilesAdded > 1 || row.EnergyAddedKWh > 1 {
+				t.Errorf("row credits the previous session: %.1f kWh, %.1f mi", row.EnergyAddedKWh, row.MilesAdded)
+			}
+		})
+	}
+}
+
+// Within one session the feeds complement each other. Only Parallax is compared with Parallax: a ChargingSession push, on the
+// charger's own clock, never starts a new session, and a Parallax push behind ChargingSession's elapsed time keeps the
+// Rivian price and start time.
+func TestSameSessionPushesKeepEachOthersCounts(t *testing.T) {
+	t.Parallel()
+	cached := &LiveSession{TimeElapsedSeconds: 1800, TotalChargedEnergyKWh: 3.6, pxElapsed: 1800, pxElapsedKnown: true}
+	for _, push := range []*LiveSession{
+		{TimeElapsedSeconds: 0},                    // ChargingSession before it reports elapsed
+		{TimeElapsedSeconds: 60},                   // ChargingSession, its own clock
+		{TimeElapsedSeconds: 1760, parallax: true}, // Parallax, whole minutes
+	} {
+		if startsNewSession(cached, push) {
+			t.Errorf("push %+v taken as a new session", *push)
+		}
+	}
+	if !startsNewSession(cached, &LiveSession{parallax: true}) {
+		t.Error("a Parallax push at 0 s elapsed after 30 min of Parallax elapsed is a new session")
+	}
+	if startsNewSession(&LiveSession{TimeElapsedSeconds: 1800}, &LiveSession{parallax: true}) {
+		t.Error("a Parallax push was compared with ChargingSession's elapsed time")
+	}
+
+	// A Rivian charger: ChargingSession runs 7 min ahead of Parallax (the handshake before charging); Parallax pushes keep its price.
+	ctx := context.Background()
+	r := NewReplayer("v")
+	r.m.applyLiveSession(ctx, r.vehicle, &LiveSession{Active: true, PowerKW: 150, TimeElapsedSeconds: 1500, CurrentPrice: "12.40",
+		CurrentCurrency: "USD", StartTime: "2026-07-13T20:00:00Z", TotalChargedEnergyKWh: 30})
+	for _, el := range []int64{1020, 1080} {
+		r.m.applyLiveSession(ctx, r.vehicle, &LiveSession{Active: true, PowerKW: 150, TimeElapsedSeconds: el, TotalChargedEnergyKWh: 30.5, parallax: true})
+	}
+	if s := r.m.LatestLiveSession(r.vehicle); s.CurrentPrice != "12.40" || s.CurrentCurrency != "USD" || s.StartTime == "" {
+		t.Errorf("Parallax pushes behind ChargingSession's clock dropped the Rivian price/start: %q %q %q", s.CurrentPrice, s.CurrentCurrency, s.StartTime)
+	}
+}
