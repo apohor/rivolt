@@ -105,3 +105,33 @@ func (m *StateMonitor) retryParallaxProbe(ctx context.Context, vehicleID string,
 		return
 	}
 }
+
+// ParallaxProbeObserver is optionally implemented by the SleepObserver (main's metrics adapter): told +1 when a monitor's start probe failed
+// and its retry begins, and -1 when the retry ends (it answered, or the monitor stopped). The sum is the monitors running without Parallax
+// only because the probe has not answered: an R2 records no drives then.
+type ParallaxProbeObserver interface {
+	OnParallaxProbePending(delta int)
+}
+
+// startParallaxRetry runs retryParallaxProbe in the background and counts the vehicle as pending until it ends.
+func (m *StateMonitor) startParallaxRetry(ctx context.Context, vehicleID string, gate *parallaxGate) {
+	done := m.parallaxProbePending()
+	go func() {
+		defer done()
+		m.retryParallaxProbe(ctx, vehicleID, gate)
+	}()
+}
+
+// parallaxProbePending counts one pending probe and returns the call that ends it. Both go to the observer the monitor had at the start, so
+// the pair always balances.
+func (m *StateMonitor) parallaxProbePending() (done func()) {
+	m.mu.RLock()
+	obs := m.sleepObserver
+	m.mu.RUnlock()
+	o, ok := obs.(ParallaxProbeObserver)
+	if !ok {
+		return func() {}
+	}
+	o.OnParallaxProbePending(1)
+	return func() { o.OnParallaxProbePending(-1) }
+}

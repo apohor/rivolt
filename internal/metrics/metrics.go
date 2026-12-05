@@ -184,6 +184,16 @@ type Metrics struct {
 	// ChargewatchLastSuccess is the Unix time of the last good open-charge measurement. The gauges above keep their last values when a read
 	// fails, so a broken watcher would read as "all clear"; an alert on time() minus this catches it. No labels.
 	ChargewatchLastSuccess prometheus.Gauge
+	// DrivewatchMiles is, per vehicle, the miles over the last 3 hours that no drive row covers (kind=unrecorded) and the miles moved with gear
+	// or power state empty (kind=blind), from internal/drivewatch. Only vehicles with some are exported, at most drivewatch.MaxVehicles; the
+	// vehicle label is the first 8 characters of the vehicles row's uuid (no VIN, Rivian or user id). DrivewatchMoved is the fleet's
+	// counted miles over the same window (no labels), and DrivewatchLastSuccess the Unix time of the last good measurement.
+	DrivewatchMiles       *prometheus.GaugeVec
+	DrivewatchMoved       prometheus.Gauge
+	DrivewatchLastSuccess prometheus.Gauge
+	// ParallaxProbePending is the number of vehicle monitors on this pod whose start SupportedFeatures probe failed and whose retry has not
+	// answered yet: those vehicles run without Parallax, and an R2 without Parallax records no drives (Dec 2026).
+	ParallaxProbePending prometheus.Gauge
 	// VehiclesFallbackTotal counts the "linked account, no vehicle stored yet" Rivian lookups of /api/vehicles by outcome: stored (vehicles came back
 	// and were stored), empty, error, skipped (inside the 5-minute window after an attempt, no Rivian call), unsynced (a connected account's rows the owner has not marked synced yet: the transition path, expected to fall to 0). A steady rate of error means an
 	// account whose lookup keeps failing; none at all is the goal (single-owner M3-5a). Outcome label only.
@@ -722,6 +732,22 @@ func New() *Metrics {
 			Name: "rivolt_vehicles_fallback_total",
 			Help: "The linked-account-with-no-stored-vehicle Rivian lookups of /api/vehicles, by outcome (stored, empty, error, skipped, unsynced).",
 		}, []string{"outcome"}),
+		DrivewatchMiles: prometheus.NewGaugeVec(prometheus.GaugeOpts{
+			Name: "rivolt_drivewatch_miles",
+			Help: "Per vehicle (uuid prefix), miles over the last 3 hours that no drive covers (kind=unrecorded) or moved with gear or power state empty (kind=blind); only vehicles with some.",
+		}, []string{"vehicle", "kind"}),
+		DrivewatchMoved: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "rivolt_drivewatch_moved_miles",
+			Help: "Odometer miles the whole fleet moved over the last 3 hours, as counted by the drive-capture watch.",
+		}),
+		DrivewatchLastSuccess: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "rivolt_drivewatch_last_success_timestamp_seconds",
+			Help: "Unix time of the last successful drive-capture measurement (the rivolt_drivewatch gauges keep their last values when a read fails).",
+		}),
+		ParallaxProbePending: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "rivolt_rivian_parallax_probe_pending",
+			Help: "Vehicle monitors on this pod whose start Parallax (SupportedFeatures) probe failed and whose retry has not answered yet.",
+		}),
 		ChargewatchLastSuccess: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "rivolt_chargewatch_last_success_timestamp_seconds",
 			Help: "Unix time of the last successful open-charge measurement (the rivolt_open_charges gauges keep their last values when a read fails).",
@@ -1279,6 +1305,10 @@ func New() *Metrics {
 		m.OpenCharges,
 		m.OpenChargesOldestSeconds,
 		m.ChargewatchLastSuccess,
+		m.DrivewatchMiles,
+		m.DrivewatchMoved,
+		m.DrivewatchLastSuccess,
+		m.ParallaxProbePending,
 		m.VehiclesFallbackTotal,
 		m.GeocodeCanceledTotal,
 		m.AIOperatorTokensTotal,

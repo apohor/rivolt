@@ -1859,8 +1859,9 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		})
 	})
 	if pxStatus == "probe_error" {
-		// A failed probe is retried, not final: see parallax_probe_retry.go.
-		go m.retryParallaxProbe(refreshCtx, vehicleID, pxGate)
+		// A failed probe is retried, not final: see parallax_probe_retry.go. Until a retry answers, the vehicle counts as pending
+		// (rivolt_rivian_parallax_probe_pending).
+		m.startParallaxRetry(refreshCtx, vehicleID, pxGate)
 	}
 
 	// Resubscribe loop: SubscribeVehicleState has per-connection
