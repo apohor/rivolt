@@ -217,3 +217,50 @@ func TestLogChargeCloseStartDelta(t *testing.T) {
 		}
 	}
 }
+
+// At plug-in the cloud replays the previous session's snapshot (its total, range and elapsed time) before the new session's
+// first frames, which report zero for what they have not counted yet. The new charge's live session must not show the old
+// snapshot's figures in place of those zeros, on the Now card or on the row.
+func TestPlugInReplayDoesNotFillTheNewSessionsZeros(t *testing.T) {
+	t.Parallel()
+	t0 := time.Date(2026, 7, 13, 20, 7, 0, 0, time.UTC)
+	ctx := context.Background()
+	r := NewReplayer("v")
+	frame := func(sec int, cs, status string, kw float64) State {
+		return State{At: t0.Add(time.Duration(sec) * time.Second), Gear: "P", ChargerState: cs, ChargerStatus: status,
+			ChargerPowerKW: kw, BatteryLevelPct: 26, OdometerKm: 30000, Latitude: 34.16, Longitude: -118.17, PowerState: "ready"}
+	}
+	push := func(sec int, s LiveSession) {
+		s.At = t0.Add(time.Duration(sec) * time.Second)
+		r.m.applyLiveSession(ctx, r.vehicle, &s)
+	}
+	// Unplugged; the subscription opens and the cloud replays last week's finished session.
+	r.Feed(frame(0, "charging_ready", "chrgr_sts_not_connected", 0))
+	push(5, LiveSession{Active: true, TotalChargedEnergyKWh: 36.8, RangeAddedKm: 120, TimeElapsedSeconds: 6 * 3600, KilometersChargedPerHour: 24})
+	// Plugged in: the charge opens, and the new session counts up from zero.
+	for s := 40; s <= 160; s += 10 {
+		r.Feed(frame(s, "charging_active", "chrgr_sts_connected_charging", 7.6))
+		elapsed := int64(0)
+		if s >= 100 {
+			elapsed = 60
+		}
+		push(s, LiveSession{Active: true, PowerKW: 7.6, TimeElapsedSeconds: elapsed, KilometersChargedPerHour: 24})
+	}
+	sess, now := r.m.LiveSessionForCharge(r.vehicle)
+	if sess == nil {
+		t.Fatalf("no live session for the open charge (energy so far %.2f kWh)", now.EnergyKWh)
+	}
+	if sess.TotalChargedEnergyKWh != 0 || sess.RangeAddedKm != 0 {
+		t.Errorf("new session shows %.1f kWh, %.0f km added: the previous session's figures; want 0 and 0",
+			sess.TotalChargedEnergyKWh, sess.RangeAddedKm)
+	}
+	if sess.TimeElapsedSeconds != 60 {
+		t.Errorf("elapsed %d s, want the new session's 60", sess.TimeElapsedSeconds)
+	}
+	r.m.sessMu.Lock()
+	c := r.m.sessions[r.vehicle].charge
+	r.m.sessMu.Unlock()
+	if row := r.m.liveChargeRow(r.vehicle, c); row.MilesAdded > 1 || row.EnergyAddedKWh > 1 {
+		t.Errorf("row credits the previous session: %.1f kWh, %.1f mi", row.EnergyAddedKWh, row.MilesAdded)
+	}
+}

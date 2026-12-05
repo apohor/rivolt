@@ -3662,7 +3662,17 @@ func (m *StateMonitor) bondCharge(vehicleID, chargeID string) {
 func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, sess *LiveSession) {
 	m.publishSession(vehicleID, sess)
 	m.mu.Lock()
-	if prev := m.lastSession[vehicleID]; prev != nil {
+	prev := m.lastSession[vehicleID]
+	if prev != nil && m.lastSessionFor[vehicleID] != m.chargeBond[vehicleID] {
+		// The cached session was pushed under another charge, or before this one opened: at plug-in the cloud replays the
+		// previous session's snapshot (its total, range and elapsed time) ahead of the new session's first frames, which
+		// report zero for what they have not counted yet. Carrying that snapshot's figures over the zeros showed the last
+		// charge's whole total and range on a 1-min charge until the new session's own counts passed zero. Only what
+		// describes the charger, not the session's counts, carries over.
+		prev = &LiveSession{IsRivianCharger: prev.IsRivianCharger, RivianChargerKnown: prev.RivianChargerKnown,
+			Network: prev.Network, SoCPct: prev.SoCPct}
+	}
+	if prev != nil {
 		// Preserve IsRivianCharger once any source has reported it.
 		// Only the REST poller selects this field; WS subscribers
 		// leave it false, so we keep prev's true value across pushes.
@@ -3743,10 +3753,10 @@ func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, s
 	// upsertLiveCharge will refuse to credit its energy / power
 	// fields to a future session that opens with a different bond.
 	m.lastSessionFor[vehicleID] = m.chargeBond[vehicleID]
-	prev := m.cache[vehicleID]
+	cached := m.cache[vehicleID]
 	var merged *State
-	if prev != nil {
-		cp := *prev
+	if cached != nil {
+		cp := *cached
 		if sess.PowerKW > 0 {
 			cp.ChargerPowerKW = sess.PowerKW
 		}
@@ -3760,7 +3770,7 @@ func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, s
 	}
 	m.mu.Unlock()
 	if merged != nil {
-		m.record(ctx, vehicleID, prev, merged)
+		m.record(ctx, vehicleID, cached, merged)
 	}
 }
 
