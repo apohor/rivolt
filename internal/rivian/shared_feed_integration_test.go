@@ -144,4 +144,20 @@ func TestSharedVehicleRecordsForEveryAccount(t *testing.T) {
 	}
 	reg.FeedShared(ctx)
 	waitFor(t, "the fed run to end", func() bool { return !fol.Subscribed(rid) })
+
+	// The streaming account's session lapses while the follower's is fine. Its run would wait for re-auth and send nothing, and
+	// the heal counts it as streaming: the pass moves the subscription to the account ownerOf picks, the healthy one.
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET needs_reauth = (id = $1) WHERE id IN ($1, $2)`, a, b); err != nil {
+		t.Fatal(err)
+	}
+	if st := reg.FeedShared(ctx); st["handoff"] != 1 {
+		t.Errorf("states = %v, want one account in handoff", st)
+	}
+	if src.Subscribed(rid) {
+		t.Error("the re-auth-pending account still holds the subscription")
+	}
+	if !fol.Subscribed(rid) || fol.Fed(rid) {
+		t.Errorf("the healthy account: subscribed=%v fed=%v, want its own subscription", fol.Subscribed(rid), fol.Fed(rid))
+	}
+	fol.Unsubscribe(rid)
 }

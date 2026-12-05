@@ -1016,7 +1016,8 @@ var sharedFeedEvery = 30 * time.Second
 
 // SharedFeedStates counts, after a pass, the followers of the vehicles this pod streams: "fed" records the vehicle, "checking" waits
 // for its first vehicles list, "unlisted" is an account whose Rivian list does not have the vehicle (left alone), and "no_monitor" an
-// account whose session could not be started on this pod (it records nothing: the alert's case).
+// account whose session could not be started on this pod (it records nothing: the alert's case), "handoff" the accounts of a
+// vehicle whose streaming account may not record, in the pass that moves the subscription to one that may.
 type SharedFeedStates map[string]int
 
 // RunSharedFeeds runs FeedShared every sharedFeedEvery until ctx ends, handing each pass's states to observe (a gauge; nil: none).
@@ -1158,7 +1159,7 @@ func (r *MonitorRegistry) FeedShared(ctx context.Context) SharedFeedStates {
 	for _, f := range stale {
 		r.logger.Info("monitor registry: account may no longer record a shared vehicle; stop its fed run",
 			"user_id", f.uid.String(), "rivian_vehicle_id", f.vid)
-		f.mon.Unsubscribe(f.vid)
+		f.mon.StopFed(f.vid)
 	}
 
 	states := SharedFeedStates{}
@@ -1166,6 +1167,18 @@ func (r *MonitorRegistry) FeedShared(ctx context.Context) SharedFeedStates {
 		src, srcUID, run := r.liveSource(vid)
 		if src == nil {
 			continue // not streamed on this pod
+		}
+		if !users[srcUID] {
+			// The streaming account may not record (re-auth pending, disabled, session gone): its run sends nothing, and the heal
+			// still counts it as streaming while it waits for re-auth. Hand the subscription to the account ownerOf picks now, a
+			// healthy one (users is not empty), whose fed run, if any, gives way to it.
+			r.logger.Warn("monitor registry: the account streaming a shared vehicle may not record; moving the subscription",
+				"user_id", srcUID.String(), "rivian_vehicle_id", vid)
+			states["handoff"] += len(users)
+			if src.unsubscribeIf(vid, func() bool { return src.active[vid] != nil && !src.fed[vid] }) {
+				r.EnsureSubscribed(vid)
+			}
+			continue
 		}
 		for uid := range users {
 			if uid == srcUID {
@@ -1176,6 +1189,7 @@ func (r *MonitorRegistry) FeedShared(ctx context.Context) SharedFeedStates {
 				states["no_monitor"]++
 				continue
 			}
+			mon.noteFollower(vid)
 			if mon.liveRun(vid) != nil {
 				continue // this account streams the vehicle itself as well
 			}
