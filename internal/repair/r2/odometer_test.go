@@ -273,8 +273,8 @@ func TestOdometerTripsGoInParkIsAStop(t *testing.T) {
 		add(start+60*(i+1), "P", dkm, 35)
 	}
 	end := start + 60*20
-	add(end+60, "P", 0, 35) // parked, still "go", speed stale again
-	add(end+120, "P", 0, 35)
+	add(end+60, "P", 0, 50) // parked, still "go", a stale speed again
+	add(end+120, "P", 0, 50)
 	rows = append(rows, Row{At: at(end + 300), Power: "sleep", Gear: "P", OdoMi: odo, SoC: 59})
 
 	trips, _ := OdometerTrips(rows)
@@ -315,9 +315,53 @@ func TestOdometerTripsGoInParkBreaks(t *testing.T) {
 		return rows
 	}
 	if trips, _ := OdometerTrips(mk("P")); len(trips) != 2 {
-		t.Errorf("go in P for 5 min: %d trips, want 2", len(trips))
+		t.Errorf("go in P for 5 min after driving in D: %d trips, want 2", len(trips))
 	}
 	if trips, _ := OdometerTrips(mk("")); len(trips) != 1 {
 		t.Errorf("go with no gear for 5 min: %d trips, want 1", len(trips))
+	}
+}
+
+// The gear can read a stale P through a whole drive. A short wait (at a
+// light) with P showing is then not a park: with no driving gear seen in
+// the trip, only OdoBreak of stillness ends it.
+func TestOdometerTripsStalePDriveKeepsShortStop(t *testing.T) {
+	odo, lat := 100.0, 34.0
+	var rows []Row
+	add := func(sec int, dkm, dlat float64) {
+		odo += dkm * km
+		lat += dlat
+		rows = append(rows, Row{At: at(sec), Power: "go", Gear: "P", OdoMi: odo, SoC: 50, SpeedMph: 30, Lat: lat, Lon: -118})
+	}
+	add(0, 0, 0)
+	for s := 60; s <= 300; s += 60 {
+		add(s, 1, 0.008)
+	}
+	for s := 360; s <= 540; s += 60 { // four minutes still at a light
+		add(s, 0, 0)
+	}
+	for s := 600; s <= 840; s += 60 {
+		add(s, 1, 0.008)
+	}
+	rows = append(rows, Row{At: at(1200), Power: "ready", Gear: "P", OdoMi: odo, SoC: 50})
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 1 || math.Abs(trips[0].DistanceMi()-10*km) > 1e-9 {
+		t.Fatalf("%d trips %+v, want 1 of 10 km", len(trips), trips)
+	}
+}
+
+// A "go" row in P with no speed and no GPS still moves when the odometer
+// rises.
+func TestOdometerTripsGoInParkOdometerRiseMoves(t *testing.T) {
+	var rows []Row
+	odo := 100.0
+	rows = append(rows, Row{At: at(0), Power: "go", Gear: "P", OdoMi: odo, SoC: 50})
+	for s := 60; s <= 480; s += 60 {
+		odo += km
+		rows = append(rows, Row{At: at(s), Power: "go", Gear: "P", OdoMi: odo, SoC: 50})
+	}
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 1 || math.Abs(trips[0].DistanceMi()-8*km) > 1e-9 {
+		t.Fatalf("%d trips %+v, want 1 of 8 km", len(trips), trips)
 	}
 }

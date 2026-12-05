@@ -45,13 +45,15 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 	var silences []Silence
 	var cur *Trip
 	var lastMove time.Time
-	powerStop := false // a reported non-go power since the last movement
+	powerStop := false   // a reported non-go power since the last movement
+	drivingGear := false // the current trip has moved in D, R or N
 	flush := func() {
 		if cur != nil && cur.DistanceMi() >= TripMinMi {
 			out = append(out, *cur)
 		}
 		cur = nil
 		powerStop = false
+		drivingGear = false
 	}
 	addPoint := func(r Row) {
 		if r.Lat == 0 && r.Lon == 0 {
@@ -101,20 +103,23 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 		case parkedGo(r) && !moved:
 			// An R2 can report "go" for hours while it sits in Park
 			// (heat or cabin on), and "go" with no gear at all. With no
-			// driving gear and no odometer or GPS movement, the row is a
-			// stop. Speed is no evidence: it can hold a stale non-zero
-			// value for hours while parked. In P that is a park, which ends a trip after
-			// TripBreak like any other reported stop; with no gear it
-			// says nothing either way, so only OdoBreak of stillness
+			// driving gear and no odometer or GPS movement, the row is
+			// still. Speed is no evidence: it can hold a stale non-zero
+			// value for hours while parked. P is a park, ending a trip
+			// after TripBreak like any other reported stop, only once the
+			// trip has moved in a driving gear: the gear can also read a
+			// stale P through a whole drive, and then a short wait at a
+			// light is not a park. Otherwise only OdoBreak of stillness
 			// ends a trip, as for a blank-power row.
-			parkedStop = r.Gear == "P"
+			parkedStop = r.Gear == "P" && drivingGear
 		default:
 			moving = true
 		}
 		if !moving {
 			if parkedStop {
-				// The parking row carries the trip's final odometer, as in
-				// Segment.
+				// A parking row with a non-go power carries the trip's
+				// final odometer, as in Segment. (A "go" row in P only
+				// gets here with no odometer rise.)
 				if cur != nil && !powerStop && r.OdoMi > cur.EndOdoMi {
 					cur.EndOdoMi, cur.End = r.OdoMi, r.At
 					if r.SoC > 0 {
@@ -171,6 +176,9 @@ func OdometerTrips(rows []Row) ([]Trip, []Silence) {
 		}
 		cur.End = r.At
 		lastMove = r.At
+		if r.Gear == "D" || r.Gear == "R" || r.Gear == "N" {
+			drivingGear = true
+		}
 		if r.OdoMi > cur.EndOdoMi {
 			cur.EndOdoMi = r.OdoMi
 		}
