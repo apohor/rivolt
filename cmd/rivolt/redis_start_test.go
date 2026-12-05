@@ -22,10 +22,11 @@ func TestPingRedisUntilUpWaitsOutABriefRefusal(t *testing.T) {
 	t.Cleanup(mr.Close)
 	rdb := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 50 * time.Millisecond, MaxRetries: -1})
 	t.Cleanup(func() { _ = rdb.Close() })
-	go func() { time.Sleep(300 * time.Millisecond); _ = mr.StartAddr(addr) }()
+	// 1.5 s: past the client's own dial retries (5 x 100 ms), so only pingRedisUntilUp's loop can wait it out.
+	go func() { time.Sleep(1500 * time.Millisecond); _ = mr.StartAddr(addr) }()
 	lg := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if !pingRedisUntilUp(context.Background(), rdb, 5*time.Second, 2*time.Second, lg, "test") {
-		t.Fatal("gave up on a Redis that answered at 300ms")
+		t.Fatal("gave up on a Redis that answered at 1.5s")
 	}
 }
 
