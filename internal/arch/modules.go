@@ -20,8 +20,10 @@ var modules = map[string]string{
 	"internal/singleton": "platform", "internal/clientip": "platform", "internal/edgeguard": "platform", "internal/histwin": "platform", "internal/histfloor": "platform",
 	"internal/testpg": "platform", "internal/rolltest": "platform", "internal/integration": "platform", "internal/ci": "platform",
 	"internal/arch": "platform",
-	// Leaves with no in-repo imports that several modules use: mail transport, the app link, the LLM adapters, the electricity schedule.
+	// Leaves with no in-repo imports that several modules use: mail transport, the app link, the LLM adapters, the electricity schedule,
+	// the signup source vocabulary.
 	"internal/email": "platform", "internal/emailshell": "platform", "internal/iosapp": "platform", "internal/ai": "platform", "internal/offpeak": "platform", "internal/stateprice": "platform",
+	"internal/signupsource": "platform", // a new account's client and source vocabulary (db stores it, oidc and api tag it)
 
 	// ingest: the Rivian wire and connector.
 	"internal/rivian": "ingest", "internal/leases": "ingest", "internal/fence": "ingest", "internal/leaseguard": "platform", "internal/forward": "ingest",

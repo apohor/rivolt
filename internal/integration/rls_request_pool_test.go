@@ -371,7 +371,7 @@ func TestGrantAppPrivileges(t *testing.T) {
 	if err := f.owner.QueryRowContext(ctx, `SELECT has_function_privilege($1, 'rivolt_current_user_id()', 'EXECUTE')`, f.role).Scan(&fn); err != nil || !fn {
 		t.Errorf("rivolt_current_user_id(): EXECUTE %v (%v)", fn, err)
 	}
-	for _, v := range []string{"activated", "user_rivian_connected"} {
+	for _, v := range []string{"activated", "user_rivian_connected", "user_session_activity"} {
 		if priv(v, "SELECT") {
 			t.Errorf("view %s is readable by the request role", v)
 		}

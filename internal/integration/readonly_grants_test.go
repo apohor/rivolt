@@ -4,6 +4,7 @@ package integration_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -110,6 +111,38 @@ func TestGrantReadonly(t *testing.T) {
 	var n int
 	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM user_secrets`).Scan(&n); err == nil {
 		t.Error("grafana_ro read user_secrets directly")
+	}
+	_, _ = conn.ExecContext(ctx, `RESET ROLE`)
+
+	// The session-activity view (0130): readable as the reporting role with only user_id, kind and the two
+	// times; sessions itself (token hashes, IPs, User-Agents) stays closed.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO sessions (id, user_id, token_hash, expires_at, user_agent, ip_address)
+		VALUES (gen_random_uuid(), $1, '\x01', now() + interval '1 day', 'ua', '192.0.2.1')`, connected); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	if _, err := conn.ExecContext(ctx, `SET ROLE grafana_ro`); err != nil {
+		t.Fatalf("set role: %v", err)
+	}
+	var kind string
+	if err := conn.QueryRowContext(ctx, `SELECT kind FROM user_session_activity WHERE user_id = $1 AND last_seen_at IS NOT NULL`, connected).Scan(&kind); err != nil || kind != "web" {
+		t.Errorf("user_session_activity as grafana_ro: kind %q, %v", kind, err)
+	}
+	var cols []string
+	rows, err := conn.QueryContext(ctx, `SELECT column_name FROM information_schema.columns WHERE table_name = 'user_session_activity' ORDER BY ordinal_position`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for rows.Next() {
+		var c string
+		_ = rows.Scan(&c)
+		cols = append(cols, c)
+	}
+	rows.Close()
+	if strings.Join(cols, ",") != "user_id,kind,created_at,last_seen_at" {
+		t.Errorf("user_session_activity columns = %v; it must never carry token_hash, ip_address or user_agent", cols)
+	}
+	if err := conn.QueryRowContext(ctx, `SELECT count(*) FROM sessions`).Scan(&n); err == nil {
+		t.Error("grafana_ro read sessions directly")
 	}
 	_, _ = conn.ExecContext(ctx, `RESET ROLE`)
 }
