@@ -1749,7 +1749,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		if err != nil {
 			pxStatus = "probe_error"
 			if ctx.Err() == nil {
-				m.logger.Warn("supported-features probe failed; staying on vehicleState GPS",
+				m.logger.Warn("supported-features probe failed; on vehicleState GPS until a retry answers",
 					"vehicle", vehicleID, "err", err.Error())
 			}
 		} else {
@@ -1770,6 +1770,10 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 				"px_state_all", pxStatus,
 				"features", strings.Join(names, ","))
 		}
+	}
+	pxGate := newParallaxGate()
+	if eligibleParallaxGPS {
+		pxGate.set()
 	}
 	source := "vehicle_state"
 	if eligibleParallaxGPS {
@@ -1837,21 +1841,27 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		go m.chargingScheduleLoop(wctx, vehicleID)
 		go m.chargingSessionSubscriber(wctx, vehicleID)
 		go m.batteryStateSubscriber(wctx, vehicleID)
-		if eligibleParallaxGPS {
-			go m.dynamicsGNSSSubscriber(wctx, vehicleID)
+		// Started now when the start probe found the vehicle eligible, or
+		// as soon as a retry of a failed probe does (pxGate).
+		pxGate.whenOpen(wctx, func(pctx context.Context) {
+			go m.dynamicsGNSSSubscriber(pctx, vehicleID)
 			// Liveness watch (Phase-5 prerequisite): warn if the Parallax
 			// stream goes silent while driving — the invisible-death case that
 			// must be detectable before vehicleState can be dropped.
-			go m.parallaxLivenessWatch(wctx, vehicleID)
+			go m.parallaxLivenessWatch(pctx, vehicleID)
 			// Phase 2 drive-dynamics: shadow-log gear/drive_mode/odometer/
 			// power.state vs vehicleState and apply them authoritatively
 			// (gear opens drives, odometer bridges stalls, power.state /
 			// drive_mode fill the cache).
 			if m.parallaxDriveDynamics {
-				go m.driveDynamicsSubscriber(wctx, vehicleID)
+				go m.driveDynamicsSubscriber(pctx, vehicleID)
 			}
-		}
+		})
 	})
+	if pxStatus == "probe_error" {
+		// A failed probe is retried, not final: see parallax_probe_retry.go.
+		go m.retryParallaxProbe(refreshCtx, vehicleID, pxGate)
+	}
 
 	// Resubscribe loop: SubscribeVehicleState has per-connection
 	// retry/backoff internally, but eventually returns (e.g. Rivian
