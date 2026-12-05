@@ -399,7 +399,7 @@ func (s *Service) BeginAppleLink(w http.ResponseWriter, r *http.Request, uid, se
 	if p == nil {
 		return "", ErrAppleNotConfigured
 	}
-	st, cookieVal, authURL, err := s.startFlow(p, p.cfg.Name, appleLinkReturn, true)
+	st, cookieVal, authURL, err := s.startFlow(p, p.cfg.Name, appleLinkReturn, true, "")
 	if err != nil {
 		return "", fmt.Errorf("apple link: start: %w", err)
 	}

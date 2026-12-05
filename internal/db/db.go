@@ -181,10 +181,11 @@ func EnsureUserVerified(ctx context.Context, d *sql.DB, username, email, display
 	// verified flag can never outlive the address it vouched for.
 	// Mail (the monthly statement) is sent only to a verified address.
 	trimmed := strings.TrimSpace(email)
+	src, tagged := signupInfo(ctx)
 	var inserted bool
 	err := d.QueryRowContext(ctx, `
-		INSERT INTO users (id, username, email, display_name, email_verified)
-		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5 AND $3 <> '')
+		INSERT INTO users (id, username, email, display_name, email_verified, signup_client, signup_source)
+		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5 AND $3 <> '', $6, $7)
 		ON CONFLICT (id) DO UPDATE SET
 			username     = EXCLUDED.username,
 			email        = COALESCE(NULLIF(EXCLUDED.email, ''),        users.email),
@@ -195,13 +196,16 @@ func EnsureUserVerified(ctx context.Context, d *sql.DB, username, email, display
 				ELSE EXCLUDED.email_verified
 			END
 		RETURNING (xmax = 0)
-	`, id, u, trimmed, strings.TrimSpace(displayName), emailVerified).Scan(&inserted)
+	`, id, u, trimmed, strings.TrimSpace(displayName), emailVerified, src.Client, src.Source).Scan(&inserted)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	if inserted {
 		// A brand-new account (the upsert inserted rather than updated).
 		RecordServerEvent(ctx, d, id, EventSignupComplete, map[string]any{"method": signupMethod(ctx)})
+		if tagged {
+			observeSignup(ctx, id, src)
+		}
 	}
 	// Env-driven admin promotion: idempotent UPDATE that no-ops
 	// when the user is already admin or when the email doesn't
@@ -426,17 +430,21 @@ func CreateUser(ctx context.Context, d *sql.DB, username, email, displayName, ro
 		return uuid.Nil, fmt.Errorf("invalid role %q", role)
 	}
 	id := UserIDFor(u)
+	src, tagged := signupInfo(ctx)
 	res, err := d.ExecContext(ctx, `
-		INSERT INTO users (id, username, email, display_name, role)
-		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5)
+		INSERT INTO users (id, username, email, display_name, role, signup_client, signup_source)
+		VALUES ($1, $2, NULLIF($3, ''), NULLIF($4, ''), $5, $6, $7)
 		ON CONFLICT (id) DO NOTHING
-	`, id, u, strings.TrimSpace(email), dn, r)
+	`, id, u, strings.TrimSpace(email), dn, r, src.Client, src.Source)
 	if err != nil {
 		return uuid.Nil, err
 	}
 	n, _ := res.RowsAffected()
 	if n == 0 {
 		return uuid.Nil, ErrUserExists
+	}
+	if tagged {
+		observeSignup(ctx, id, src)
 	}
 	return id, nil
 }

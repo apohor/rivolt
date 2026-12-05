@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/metrics"
+	"github.com/apohor/rivolt/internal/signupsource"
 )
 
 // Signup-to-first-vehicle funnel events. Each one marks a step a user
@@ -19,7 +20,8 @@ import (
 // Keep this list the whole vocabulary - it becomes a Prometheus
 // label, so it must stay small and fixed.
 const (
-	funnelSignupCreated       = "signup_created"
+	// FunnelSignupCreated is counted by db.SignupObserver (main), for every way an account is created.
+	FunnelSignupCreated       = "signup_created"
 	funnelOnboardingComplete  = "onboarding_completed"
 	funnelOnboardingSkipped   = "onboarding_skipped_connect"
 	funnelRivianLoginAttempt  = "rivian_login_attempt"
@@ -42,4 +44,14 @@ func recordFunnel(ctx context.Context, m *metrics.Metrics, uid uuid.UUID, event 
 	}
 	args := append([]any{"event", event, "user_id", uid.String()}, attrs...)
 	slog.InfoContext(ctx, "funnel", args...)
+}
+
+// RecordSignup is db.SignupObserver's body (wired in main): one new account, counted as the funnel's signup_created step and in
+// rivolt_signups_total by client and source (closed vocabularies, internal/signupsource), with the funnel log line carrying both.
+func RecordSignup(ctx context.Context, m *metrics.Metrics, uid uuid.UUID, info signupsource.Info) {
+	info = info.Normalize()
+	if m != nil {
+		m.SignupsTotal.WithLabelValues(info.Client, info.Source).Inc()
+	}
+	recordFunnel(ctx, m, uid, FunnelSignupCreated, "client", info.Client, "source", info.Source)
 }

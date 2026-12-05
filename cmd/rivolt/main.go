@@ -101,6 +101,7 @@ import (
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/signupgate"
 	"github.com/apohor/rivolt/internal/signuprequests"
+	"github.com/apohor/rivolt/internal/signupsource"
 	"github.com/apohor/rivolt/internal/singleton"
 	"github.com/apohor/rivolt/internal/statement"
 	"github.com/apohor/rivolt/internal/stripebill"
@@ -758,6 +759,14 @@ func runServer() {
 				appMetrics.PayingTwice.Set(float64(st.PayingTwice))
 			})
 		})
+		// The engagement dashboard's active users (sessions seen in 1/7/30 days, app vs web), no user labels, every five minutes.
+		role.start("active_users", func() {
+			db.RunActiveUsers(ctx, pgPool, demo.UserID(), 5*time.Minute, func(a db.ActiveUsers) {
+				for k, n := range a {
+					appMetrics.ActiveUsers.WithLabelValues(k[0], k[1]).Set(float64(n))
+				}
+			})
+		})
 	}
 	if secret := strings.TrimSpace(os.Getenv("RIVOLT_STRIPE_WEBHOOK_SECRET")); secret != "" && pgPool != nil {
 		wh := &stripebill.Handler{DB: pgPool, Secret: secret, Invalidate: entitlementsSvc.Invalidate, Log: logger, Lease: leaseCheck(leaseGuard, "stripe"),
@@ -1000,6 +1009,11 @@ func runServer() {
 	// breaker gauge/counter) and the lease coordinator (which
 	// writes to the leases gauge) can both wire in at construction.
 	db.ServerEventObserver = func(event, outcome string) { appMetrics.ServerEventsTotal.WithLabelValues(event, outcome).Inc() }
+	// Every new account from a signup (OIDC callback or token sign-up): the funnel's signup_created and rivolt_signups_total by client and
+	// source (internal/signupsource).
+	db.SignupObserver = func(ctx context.Context, uid uuid.UUID, info signupsource.Info) {
+		api.RecordSignup(ctx, appMetrics, uid, info)
+	}
 	rivian.RecorderWriteFailureObserver = func(kind string) { appMetrics.RecorderWriteFailuresTotal.WithLabelValues(kind).Inc() }
 	// Every kind the recorder reports starts at 0, so a missing series means a broken scrape, not "no failures".
 	for _, kind := range []string{"drive_upsert", "charge_upsert", "stale_drive", "stale_charge"} {

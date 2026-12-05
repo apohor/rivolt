@@ -340,6 +340,12 @@ type Metrics struct {
 	// cardinality stays bounded. The per-user trail lives in the
 	// matching "funnel" log line instead.
 	FunnelEventsTotal *prometheus.CounterVec
+	// SignupsTotal counts new accounts by client (ios_app, web_mobile, web_desktop, unknown) and source bucket
+	// (internal/signupsource; both closed vocabularies).
+	SignupsTotal *prometheus.CounterVec
+	// ActiveUsers is the number of accounts with a session seen in the last 1, 7 and 30 days, by client (app, web, any), without the demo
+	// account (engagement stats, every 5 minutes; every replica exports the same figure). No user labels.
+	ActiveUsers *prometheus.GaugeVec
 
 	// Authenticated requests by how they were authenticated: cookie, kratos,
 	// bypass. A fixed vocabulary; no user data.
@@ -1111,6 +1117,20 @@ func New() *Metrics {
 			Name: "rivolt_archive_deletions_last_run_timestamp_seconds",
 			Help: "Unix time of the archive deletion job's last completed run (the job's start time until its first run); 0 while the archive is off.",
 		}),
+		SignupsTotal: prometheus.NewCounterVec(
+			prometheus.CounterOpts{
+				Name: "rivolt_signups_total",
+				Help: "New accounts by signup client (ios_app, web_mobile, web_desktop, unknown) and source bucket (closed vocabulary).",
+			},
+			[]string{"client", "source"},
+		),
+		ActiveUsers: prometheus.NewGaugeVec(
+			prometheus.GaugeOpts{
+				Name: "rivolt_active_users",
+				Help: "Accounts with a session seen in the window (1d, 7d, 30d), by client (app, web, any); demo account excluded. Every jobs replica exports the same figure: aggregate with max, not sum.",
+			},
+			[]string{"window", "client"},
+		),
 		FunnelEventsTotal: prometheus.NewCounterVec(
 			prometheus.CounterOpts{
 				Name: "rivolt_funnel_events_total",
@@ -1402,6 +1422,8 @@ func New() *Metrics {
 		m.ArchiveDeletionsOverdue,
 		m.ArchiveDeletionsLastRun,
 		m.FunnelEventsTotal,
+		m.SignupsTotal,
+		m.ActiveUsers,
 		m.AuthRequestsTotal,
 		m.ServerEventsTotal,
 		m.VehicleSleepsTotal,
