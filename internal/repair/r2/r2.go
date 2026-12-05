@@ -50,6 +50,7 @@ type Trip struct {
 	EndLat, EndLon       float64
 	MaxSpeedMph          float64
 	Path                 [][2]float64 // lat, lon
+	Notes                []string     // odometer mode: what the operator should look at
 }
 
 // DistanceMi is the odometer distance.
