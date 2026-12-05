@@ -286,21 +286,37 @@ func TestPlugInReplayDoesNotFillTheNewSessionsZeros(t *testing.T) {
 	}
 }
 
-// Within one session the feeds complement each other: a ChargingSession push that has no elapsed time yet, or one a little
-// behind Parallax's whole minutes, keeps the counts already known.
+// Within one session the feeds complement each other. Only Parallax is compared with Parallax: a ChargingSession push, on the
+// charger's own clock, never starts a new session, and a Parallax push behind ChargingSession's elapsed time keeps the
+// Rivian price and start time.
 func TestSameSessionPushesKeepEachOthersCounts(t *testing.T) {
 	t.Parallel()
-	cached := &LiveSession{TimeElapsedSeconds: 1800, TotalChargedEnergyKWh: 3.6, parallax: true}
+	cached := &LiveSession{TimeElapsedSeconds: 1800, TotalChargedEnergyKWh: 3.6, pxElapsed: 1800, pxElapsedKnown: true}
 	for _, push := range []*LiveSession{
-		{TimeElapsedSeconds: 0},    // ChargingSession before it reports elapsed
-		{TimeElapsedSeconds: 1790}, // ChargingSession, seconds vs Parallax's minutes
-		{TimeElapsedSeconds: 1740, parallax: true},
+		{TimeElapsedSeconds: 0},                    // ChargingSession before it reports elapsed
+		{TimeElapsedSeconds: 60},                   // ChargingSession, its own clock
+		{TimeElapsedSeconds: 1760, parallax: true}, // Parallax, whole minutes
 	} {
 		if startsNewSession(cached, push) {
 			t.Errorf("push %+v taken as a new session", *push)
 		}
 	}
 	if !startsNewSession(cached, &LiveSession{parallax: true}) {
-		t.Error("a Parallax push at 0 s elapsed after a 30-min session is a new session")
+		t.Error("a Parallax push at 0 s elapsed after 30 min of Parallax elapsed is a new session")
+	}
+	if startsNewSession(&LiveSession{TimeElapsedSeconds: 1800}, &LiveSession{parallax: true}) {
+		t.Error("a Parallax push was compared with ChargingSession's elapsed time")
+	}
+
+	// A Rivian charger: ChargingSession runs 7 min ahead of Parallax (the handshake before charging); Parallax pushes keep its price.
+	ctx := context.Background()
+	r := NewReplayer("v")
+	r.m.applyLiveSession(ctx, r.vehicle, &LiveSession{Active: true, PowerKW: 150, TimeElapsedSeconds: 1500, CurrentPrice: "12.40",
+		CurrentCurrency: "USD", StartTime: "2026-07-13T20:00:00Z", TotalChargedEnergyKWh: 30})
+	for _, el := range []int64{1020, 1080} {
+		r.m.applyLiveSession(ctx, r.vehicle, &LiveSession{Active: true, PowerKW: 150, TimeElapsedSeconds: el, TotalChargedEnergyKWh: 30.5, parallax: true})
+	}
+	if s := r.m.LatestLiveSession(r.vehicle); s.CurrentPrice != "12.40" || s.CurrentCurrency != "USD" || s.StartTime == "" {
+		t.Errorf("Parallax pushes behind ChargingSession's clock dropped the Rivian price/start: %q %q %q", s.CurrentPrice, s.CurrentCurrency, s.StartTime)
 	}
 }
