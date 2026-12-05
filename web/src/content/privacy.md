@@ -1,6 +1,6 @@
 # Rivolt Privacy Policy
 
-Last updated: December 5, 2026
+Last updated: November 30, 2026
 
 **Who runs Rivolt.** Rivolt (rivolt.dev) is run by **ZeroDowntime LLC, a Texas limited liability company** ("we"). Contact: support@rivolt.dev. Rivolt is independent and not affiliated with Rivian. This policy covers the hosted service only, not copies of the open-source code that others run themselves.
 
@@ -21,7 +21,6 @@ Last updated: December 5, 2026
 - **Shared trip links**, only if you make one from a saved trip. Anyone who has the link can open a read-only copy of the plan, with no account: its title (the words you choose for the link, not the saved trip's name), the route, charging stops (public chargers, with their names), times and battery levels, the departure date and time, and an elevation profile. The start and the destination are shown only as approximate areas, and the first and last few kilometers of the route, and any part of the route near a stop you added yourself, are left out. A stop you added yourself still appears, as an unnamed point rounded to an approximate area, with its arrival and departure times and battery levels. A link never shows your name, email, vehicle, costs, or saved places. The copy is frozen when you make it: later edits to the saved trip do not change it. We store the copy and only a one-way hash of the link, so the link itself is shown to you once and we cannot show it again. We do not record who opens a link, how often, or from where, beyond the technical logs above (which never contain the link: its secret part is never sent in a page address). You can turn a link off at any time from the trip's Share window, and it stops working at once. A link also stops working when it expires, if you chose an expiry, and when you delete the trip or your account; turned-off and expired links are deleted 30 days later. Anyone who has the link can pass it on, so share it as you would a photo of your route.
 - **Technical logs:** IP address, pages requested, errors, your account id, your vehicle's Rivian id and some raw vehicle data, to run and fix the service. Kept 90 days.
 - **Product analytics:** our own simple usage events (no IP address, location, amounts or emails), with a random id stored in your browser. Kept 90 days. If your browser sends Do Not Track or Global Privacy Control, we record nothing.
-- **How you joined:** when you create your account, we note whether it was in the Rivolt iPhone app or in a browser on a phone or a computer, and roughly how you found Rivolt (for example a search engine, Reddit, a Rivian forum, the App Store, or directly). To know the second, the website keeps that one word in a cookie in your browser for 90 days; we never keep the address of the page that sent you. This stays with your account until you delete it. If your browser sends Do Not Track or Global Privacy Control, we record neither.
 
 **Who we share it with.** Only these, and only for the service:
 - **Your sign-in provider (Google, GitHub or Apple)**, if you use it to sign in to Rivolt.
