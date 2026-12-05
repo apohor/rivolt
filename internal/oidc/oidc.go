@@ -82,6 +82,7 @@ import (
 
 	"github.com/apohor/rivolt/internal/identity"
 	"github.com/apohor/rivolt/internal/logging"
+	"github.com/apohor/rivolt/internal/signupsource"
 )
 
 // ProviderConfig is one IdP's static configuration, supplied by
@@ -605,6 +606,10 @@ type flowState struct {
 	// Link marks a "Link Apple to my account" flow. A hint only (the cookie is unsigned): it can only make the callback stricter,
 	// refusing a flow whose request has expired instead of letting it end as an ordinary sign-in.
 	Link bool `json:"l,omitempty"`
+	// Src is the signup source bucket from the first-party rivolt_src cookie at start (signupsource.Sources), read here because
+	// Apple's form_post callback is a cross-site POST that carries no SameSite=Lax cookie. Like Return, a hint the browser could
+	// change: it only labels a new account's users.signup_source, and anything outside the vocabulary is stored as unknown.
+	Src string `json:"src,omitempty"`
 }
 
 func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
@@ -622,7 +627,7 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 	if !safeReturnPath(ret) {
 		ret = s.postLoginURL
 	}
-	_, cookieVal, authURL, err := s.startFlow(p, name, ret, false)
+	_, cookieVal, authURL, err := s.startFlow(p, name, ret, false, signupsource.SourceFromCookie(r))
 	if err != nil {
 		http.Error(w, "start", http.StatusInternalServerError)
 		return
@@ -633,7 +638,7 @@ func (s *Service) handleStart(w http.ResponseWriter, r *http.Request) {
 
 // startFlow makes the state, nonce and PKCE verifier for one sign-in with p and returns the flow state, the state cookie's
 // value and the provider's authorize URL.
-func (s *Service) startFlow(p *provider, name, ret string, link bool) (flowState, string, string, error) {
+func (s *Service) startFlow(p *provider, name, ret string, link bool, src string) (flowState, string, string, error) {
 	// state == nonce: we generate one 32-byte random and use it
 	// for both. Reusing is safe because the nonce is opaque to
 	// us — only the IdP echoes it back inside the signed ID
@@ -654,6 +659,7 @@ func (s *Service) startFlow(p *provider, name, ret string, link bool) (flowState
 		Verifier: verifier,
 		Return:   ret,
 		Link:     link,
+		Src:      src,
 	}
 	cookieVal, err := encodeState(st)
 	if err != nil {
@@ -930,7 +936,10 @@ func (s *Service) handleCallback(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	uid, err := s.ensureUser(r.Context(), username, email, display, claimEmailVerified && email != "")
+	// A new account records where it came from (internal/signupsource): the browser's device class, or the iPhone app when this
+	// sign-in returns to the app's finish page, and the source bucket kept at start.
+	signupCtx := signupsource.With(r.Context(), signupsource.Resolve(r.UserAgent(), st.Src, st.Return == signupsource.AppFinishPath))
+	uid, err := s.ensureUser(signupCtx, username, email, display, claimEmailVerified && email != "")
 	if err != nil {
 		// ErrUserForbidden lets main signal "this row exists but
 		// has been admin-disabled" without leaking the column

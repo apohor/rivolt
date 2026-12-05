@@ -36,6 +36,9 @@ var readonlyTables = []string{
 	// A view: a has-a-Rivian-session boolean per user, never the
 	// session itself (migration 0052).
 	"user_rivian_connected",
+	// A view: sessions without the token hash, IP or User-Agent (user_id, kind, created_at, last_seen_at), for the engagement
+	// dashboard's active users and retention (migration 0130).
+	"user_session_activity",
 }
 
 // readonlyColumns grants a column subset where the table holds a secret.

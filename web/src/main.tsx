@@ -7,11 +7,15 @@ import App from "./App";
 import { AppShell } from "./lib/sideQueryClient";
 import { isTermsRequiredError } from "./lib/terms";
 import { registerServiceWorker } from "./pwa";
+import { rememberSignupSource } from "./lib/signupSource";
 // Catches the browser's install prompt early (it fires once, at load); the first-charge card offers it.
 import "./lib/installPrompt";
 import "./index.css";
 
 // A request the server refused with terms_required means the Terms gate should be showing: refetch who we are.
+// Where this visit came from, as one bucket in the first-party rivolt_src cookie, for the account a signup creates (users.signup_source).
+rememberSignupSource();
+
 const termsRequired = (e: unknown) => {
   if (isTermsRequiredError(e)) void queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
 };

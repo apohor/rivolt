@@ -26,6 +26,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/signupsource"
 )
 
 const (
@@ -255,6 +257,7 @@ type appleHarness struct {
 	intents  *fakeIntents
 	live     bool // what SessionLive answers
 	outcomes []string
+	signups  []signupsource.Info // the signup Info each EnsureUser call's ctx carried
 }
 
 func newAppleHarness(t *testing.T) *appleHarness {
@@ -277,8 +280,10 @@ func newAppleHarness(t *testing.T) *appleHarness {
 			h.issued = append(h.issued, uid)
 			return nil
 		},
-		EnsureUser: func(_ context.Context, username, email, display string, verified bool) (uuid.UUID, error) {
+		EnsureUser: func(ctx context.Context, username, email, display string, verified bool) (uuid.UUID, error) {
 			h.ensured = append(h.ensured, ensured{username, email, display, verified})
+			info, _ := signupsource.From(ctx)
+			h.signups = append(h.signups, info)
 			return uuid.NewSHA1(uuid.NameSpaceURL, []byte(username)), nil
 		},
 		UserExists: func(_ context.Context, username string) (bool, error) { return h.existing[username], nil },
