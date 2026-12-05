@@ -1221,15 +1221,19 @@ func runServer() {
 			ropts := redisOptions(addr, os.Getenv)
 			logger.Info("redis: client", append([]any{"addr", addr}, redisAuthAttrs(ropts)...)...)
 			rdb := redis.NewClient(ropts)
-			pingCtx, pingCancel := context.WithTimeout(ctx, 5*time.Second)
-			err := rdb.Ping(pingCtx).Err()
-			pingCancel()
-			if err != nil {
-				logger.Warn("replay: live state store disabled (redis unreachable)", "addr", addr, "err", err.Error())
-				_ = rdb.Close()
-			} else {
-				sharedRedis = rdb
+			// Wired whether or not Redis answers yet: the store is gated on redisUp, which
+			// pingRedisUntilUp sets once Redis answers (a new pod's first dial can be refused
+			// for a moment), so a slow first ping no longer turns the store off for the
+			// life of the process.
+			sharedRedis = rdb
+			if pingRedisUntilUp(ctx, rdb, 10*time.Second, 30*time.Second, logger, "replay: live state store") {
 				redisUp.Store(true)
+			} else {
+				role.start("replay_redis_retry", func() {
+					if pingRedisUntilUp(ctx, rdb, 0, 30*time.Second, logger, "replay: live state store") {
+						redisUp.Store(true)
+					}
+				})
 			}
 		}
 	case "mock":
@@ -1276,9 +1280,11 @@ func runServer() {
 			rlCfg.KeyPrefix = redisKeyPrefix + ":rl"
 			rlCfg.FallbackDivisor = replicaDivisor
 			rlCfg.OnFallback = func(class ratelimit.Class) { appMetrics.RivianBudgetFallbackTotal.WithLabelValues(string(class)).Inc() }
-			// Redis may not be up yet when the pod boots; the limiter keeps retrying
+			// Redis may refuse a new pod's first dial for a moment (network policy not yet
+			// programmed for the pod) or be down at boot: the limiter retries on a short step
+			// for up to 10 s before the monitors start, then keeps retrying in the background
 			// instead of staying off until the next restart.
-			sharedLimiter = ratelimit.NewRetrying(ctx, rdb, rlCfg, logger, 5*time.Second, 30*time.Second, func() { redisUp.Store(true) })
+			sharedLimiter = ratelimit.NewRetrying(ctx, rdb, rlCfg, logger, 5*time.Second, 30*time.Second, 10*time.Second, func() { redisUp.Store(true) })
 			// The other Redis users (live state, plan legs) are wired once, below, over
 			// this client whether or not Redis answered yet: the plan-leg cache bounds
 			// and backs off its own calls, and the live-state store is gated on redisUp.

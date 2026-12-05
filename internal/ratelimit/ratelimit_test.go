@@ -176,7 +176,7 @@ func TestRetryingStartsLimitingWhenRedisComesUp(t *testing.T) {
 	defer cancel()
 	cfg := Config{MainCapacity: 6, MainRefillPerSec: 0.001, FallbackDivisor: 3}
 	ready := make(chan struct{})
-	r := NewRetrying(ctx, rdb, cfg, nil, 200*time.Millisecond, 20*time.Millisecond, func() { close(ready) })
+	r := NewRetrying(ctx, rdb, cfg, nil, 200*time.Millisecond, 20*time.Millisecond, 0, func() { close(ready) })
 
 	if r.Ready() {
 		t.Fatal("ready with Redis down")
@@ -367,5 +367,68 @@ func TestBudgetDecisionsDoNotDependOnWhoIsAsking(t *testing.T) {
 	}
 	if refused == 0 || refused == len(free) {
 		t.Fatalf("the script refused %d of %d calls: it must exhaust the buckets and still allow some, or it proves nothing", refused, len(free))
+	}
+}
+
+// A new pod's first dial is refused for a moment (network policy not yet programmed for the pod), then Redis answers:
+// NewRetrying waits that out on its short start step and returns on the global budget, so the vehicle monitors that
+// start right after never draw from the small per-process bucket (Dec 5: one refusal meant 30 s on it).
+func TestRetryingWaitsOutABriefRefusalAtStart(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("miniredis: %v", err)
+	}
+	addr := mr.Addr()
+	mr.Close() // refused at "boot"
+	t.Cleanup(mr.Close)
+	rdb := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 100 * time.Millisecond, MaxRetries: -1})
+	t.Cleanup(func() { _ = rdb.Close() })
+	go func() {
+		time.Sleep(400 * time.Millisecond)
+		_ = mr.StartAddr(addr)
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cfg := Config{MainCapacity: 6, MainRefillPerSec: 0.001, FallbackDivisor: 3}
+	start := time.Now()
+	r := NewRetrying(ctx, rdb, cfg, nil, 200*time.Millisecond, 30*time.Second, 5*time.Second, nil)
+	if !r.Ready() {
+		t.Fatalf("not ready after %v with Redis up from 400ms: the pod would start on the fallback bucket", time.Since(start))
+	}
+	if d := time.Since(start); d > 3*time.Second {
+		t.Errorf("took %v to connect to a Redis that came up at 400ms", d)
+	}
+}
+
+// Redis still down when startWait runs out: NewRetrying returns (the pod is not held up) on the fallback bucket and
+// connects in the background on a doubling wait, not a fixed retryEvery.
+func TestRetryingGivesUpWaitingAtStartAndConnectsLater(t *testing.T) {
+	mr, err := miniredis.Run()
+	if err != nil {
+		t.Fatalf("miniredis: %v", err)
+	}
+	addr := mr.Addr()
+	mr.Close()
+	t.Cleanup(mr.Close)
+	rdb := redis.NewClient(&redis.Options{Addr: addr, DialTimeout: 50 * time.Millisecond, MaxRetries: -1})
+	t.Cleanup(func() { _ = rdb.Close() })
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ready := make(chan struct{})
+	start := time.Now()
+	r := NewRetrying(ctx, rdb, Config{MainCapacity: 6, MainRefillPerSec: 0.001, FallbackDivisor: 3}, nil, 100*time.Millisecond, 30*time.Second, 300*time.Millisecond, func() { close(ready) })
+	if d := time.Since(start); d > 2*time.Second {
+		t.Fatalf("NewRetrying held the boot for %v with startWait 300ms", d)
+	}
+	if r.Ready() {
+		t.Fatal("ready with Redis down")
+	}
+	if err := mr.StartAddr(addr); err != nil {
+		t.Fatalf("restart miniredis: %v", err)
+	}
+	select {
+	case <-ready:
+	case <-time.After(10 * time.Second):
+		t.Fatal("never connected in the background (first background wait is 2s, not retryEvery's 30s)")
 	}
 }
