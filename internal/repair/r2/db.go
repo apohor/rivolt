@@ -128,6 +128,14 @@ type Plan struct {
 	InsertDrives  []Trip
 	InsertCharges []Charge
 	Skipped       []string // why something was left alone
+	Notes         []string // added as planned, but worth a look
+	// InsertOnly (odometer mode): nothing is deleted; KeptDrives are the
+	// stored drives in the window, left as they are, and the apply
+	// refuses if any drive overlaps a trip by the time it runs.
+	InsertOnly bool
+	KeptDrives []Existing
+	// Metadata "repair" value on inserted drives.
+	RepairTag string
 }
 
 // MakePlan refuses any vehicle but an R2: the segmentation rests on an
@@ -200,6 +208,30 @@ func Apply(ctx context.Context, d *sql.DB, p Plan, encode func([][2]float64) str
 	}
 	defer func() { _ = tx.Rollback() }()
 	v := p.Vehicle
+	if p.InsertOnly && len(p.DeleteDrives) > 0 {
+		return fmt.Errorf("an insert-only plan deletes nothing; it lists %d drive(s) to delete", len(p.DeleteDrives))
+	}
+	if p.InsertOnly {
+		// A drive may have been written since the dry run (an earlier
+		// apply of the same plan, say): refuse any overlap, so a trip
+		// never lands on a stored drive. The window is in the past, so
+		// the recorder doesn't race this.
+		for _, t := range p.InsertDrives {
+			var n int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM drives WHERE vehicle_id = $1 AND started_at < $3::timestamptz AND ended_at > $2::timestamptz`,
+				v.ID, t.Start.UTC(), t.End.UTC()).Scan(&n); err != nil {
+				return err
+			}
+			if n > 0 {
+				return fmt.Errorf("trip %s–%s now overlaps %d stored drive(s): the data changed since the dry run",
+					t.Start.UTC().Format(time.RFC3339), t.End.UTC().Format(time.RFC3339), n)
+			}
+		}
+	}
+	tag := p.RepairTag
+	if tag == "" {
+		tag = "r2-history"
+	}
 	ext := make([]string, len(p.DeleteDrives))
 	for i, x := range p.DeleteDrives {
 		ext[i] = x.ExternalID
@@ -263,11 +295,11 @@ func Apply(ctx context.Context, d *sql.DB, p Plan, encode func([][2]float64) str
 			       start_lat, start_lon, end_lat, end_lon, max_speed_mph, avg_speed_mph,
 			       energy_used_kwh, source, route_polyline, metadata)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'live',NULLIF($18,''),
-			        jsonb_build_object('repair', 'r2-history'))`,
+			        jsonb_build_object('repair', $19::text))`,
 			v.UserID, v.ID, id, t.Start.UTC(), t.End.UTC(),
 			nz(t.StartSoC), nz(t.EndSoC), nz(t.StartOdoMi), nz(t.EndOdoMi), nz(t.DistanceMi()),
 			nz(t.StartLat), nz(t.StartLon), nz(t.EndLat), nz(t.EndLon), nz(t.MaxSpeedMph), nz(t.AvgSpeedMph()),
-			energy, encode(t.Path)); err != nil {
+			energy, encode(t.Path), tag); err != nil {
 			return fmt.Errorf("insert drive %s: %w", id, err)
 		}
 		inserted = append(inserted, marker("inserted_drive", id))
