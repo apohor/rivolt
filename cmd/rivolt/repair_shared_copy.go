@@ -77,7 +77,11 @@ func runRepairSharedCopy(args []string) int {
 		fmt.Fprintln(os.Stderr, tool+":", err)
 		return 1
 	}
-	acct := sharedCopyAccount(ctx, settings.NewFactory(pool).For(dst.UserID))
+	acct, err := sharedCopyAccount(ctx, settings.NewFactory(pool).For(dst.UserID))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, tool+": the target account's settings:", err)
+		return 1
+	}
 
 	if !*apply {
 		plan, err := sharedcopy.MakePlan(ctx, pool, src, dst, t0, t1, acct)
@@ -122,38 +126,43 @@ func runRepairSharedCopy(args []string) int {
 	return 0
 }
 
-// sharedCopyAccount prices and places charges as the target account's recorder would: home or away against its saved home; a charge
-// the source account priced itself is priced again at the target's home rate when it was slow charging not away from home, and left
-// unpriced otherwise (a fast charge priced by hand, AC away from home).
-func sharedCopyAccount(ctx context.Context, ss *settings.Store) sharedcopy.Account {
-	home := rivian.HomeLookup(func() (float64, float64, bool) {
-		h, err := settings.GetHomeLocation(ctx, ss)
-		if err != nil || !h.Set {
-			return 0, 0, false
-		}
-		return h.Latitude, h.Longitude, true
-	})
+// sharedCopyAccount prices and places charges as the target account's recorder would, from its settings read once (an error stops
+// the run: a guessed home or rate would misplace or misprice every row). Home or away against its saved home (none saved: no place).
+// Slow charging not away from home gets its home rate; a fast charge or AC away is left unpriced for the account to price, since its
+// network rates and memberships are its own (the recorder's network pricing needs the live detector, not run here).
+func sharedCopyAccount(ctx context.Context, ss *settings.Store) (sharedcopy.Account, error) {
+	h, err := settings.GetHomeLocation(ctx, ss)
+	if err != nil {
+		return sharedcopy.Account{}, fmt.Errorf("home location: %w", err)
+	}
+	cfg, err := settings.GetChargingConfig(ctx, ss)
+	if err != nil {
+		return sharedcopy.Account{}, fmt.Errorf("charging config: %w", err)
+	}
+	home := rivian.HomeLookup(func() (float64, float64, bool) { return h.Latitude, h.Longitude, h.Set })
 	return sharedcopy.Account{
 		Place: func(lat, lon float64) string { return rivian.PlaceOf(lat, lon, home) },
 		Price: func(c *sharedcopy.Charge) {
 			if rivian.IsDCFCSession(c.MaxPowerKW, c.EnergyKWh, c.ActiveSeconds, c.EndedAt.Sub(c.StartedAt)) || c.Place == rivian.PlaceAway {
 				return
 			}
-			cfg, err := settings.GetChargingConfig(ctx, ss)
-			if err != nil || cfg.HomePricePerKWh <= 0 {
+			if cfg.HomePricePerKWh <= 0 {
 				return
 			}
 			c.PricePerKWh, c.Currency = cfg.HomePricePerKWh, cfg.HomeCurrency
 			c.Cost = cfg.HomePricePerKWh * c.EnergyKWh
 			c.NewCostSource = rivian.CostSourceHomeRate
 		},
-	}
+	}, nil
 }
 
 // printSharedCopyPlan prints counts and ids only (uuid prefixes), never positions or names.
 func printSharedCopyPlan(p *sharedcopy.Plan) {
 	fmt.Printf("from vehicle row %s to vehicle row %s, rows started in [%s, %s)\n", p.Src.ID.String()[:8], p.Dst.ID.String()[:8],
 		p.Since.Format(time.RFC3339), p.Until.Format(time.RFC3339))
+	if p.From.After(p.Since) {
+		fmt.Printf("the target's vehicle row was created at %s: rows that started before it are not copied\n", p.From.Format(time.RFC3339))
+	}
 	var mi float64
 	for _, d := range p.Drives {
 		mi += d.DistanceMi
@@ -206,22 +215,27 @@ func runSharedCopyUndo(ctx context.Context, tool string, dst uuid.UUID, batchArg
 		return 1
 	}
 	defer pool.Close()
-	d, c, err := sharedcopy.UndoCount(ctx, pool, dst, batch)
+	u, err := sharedcopy.MakeUndoPlan(ctx, pool, dst, batch, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, tool+":", err)
 		return 1
 	}
-	digest := sharedcopy.UndoDigest(dst, batch, d, c)
-	fmt.Printf("batch %s on vehicle row %s: %d drive(s), %d charge(s)\nsha256: %s\n", batch, dst.String()[:8], d, c, digest)
+	digest := u.Digest(dst, batch)
+	fmt.Printf("batch %s on vehicle row %s: %d drive(s), %d charge(s) to delete\n", batch, dst.String()[:8], len(u.Drives), len(u.Charges))
+	keys := make([]string, 0, len(u.Blocked))
+	for k := range u.Blocked {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		fmt.Printf("  blocked (%s): %d\n", k, u.Blocked[k])
+	}
+	fmt.Printf("sha256: %s\n", digest)
 	if !apply {
-		fmt.Println("dry run; nothing deleted. Apply with --apply --expect-sha SHA.")
+		fmt.Println("dry run; nothing deleted. Apply with --apply --expect-sha SHA (refused while any row is blocked).")
 		return 0
 	}
-	if expectSHA != digest {
-		fmt.Fprintln(os.Stderr, tool+": NOT applied: the batch changed since the approved dry run")
-		return 1
-	}
-	n, err := sharedcopy.Undo(ctx, pool, dst, batch)
+	n, err := sharedcopy.Undo(ctx, pool, dst, batch, expectSHA)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, tool+": NOT applied:", err)
 		return 1
