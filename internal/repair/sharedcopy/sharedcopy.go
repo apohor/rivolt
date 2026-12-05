@@ -111,7 +111,7 @@ type Account struct {
 // stripKeys are the metadata keys a copy drops: the source account's receipt correction, other repairs' markers (their restores work
 // by row id, so a copy must not look repaired), a copy marker and the live-drive flag.
 const stripKeys = `- 'energy_source' - 'energy_recorded_kwh' - 'avg_power_recorded_kw' - 'cost_recorded' - 'cost_applied' - 'receipt_started_at'
-	- 'receipt_ended_at' - 'stretched_repair' - 'stale_open_closed' - 'repair' - 'shared_backfill' - 'open'`
+	- 'receipt_ended_at' - 'stretched_repair' - 'energy_repair' - 'stale_open_closed' - 'repair' - 'shared_backfill' - 'open'`
 
 // recordedEnergy and recordedAvgPower are the recorder's own values of a charge whose energy a receipt corrected (as
 // receipts.restoreEnergySQL puts them back).
