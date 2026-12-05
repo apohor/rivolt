@@ -108,7 +108,7 @@ func loadCharges(ctx context.Context, d *sql.DB, userID uuid.UUID, vehicleID str
 		       c.cost::float8, COALESCE(c.currency, ''), c.price_per_kwh::float8,
 		       COALESCE(c.final_state, ''), c.source,
 		       c.lat, c.lon, c.created_at, c.active_seconds::float8, COALESCE(c.place, ''), `+pricingCols+billedCols+estimateCols+`,
-		       COALESCE(c.metadata->>'energy_estimated' = 'true', false)
+		       COALESCE(c.metadata->>'energy_estimated' = 'true', false), COALESCE(c.metadata ? 'shared_backfill', false)
 		FROM charges c
 		JOIN vehicles v ON v.id = c.vehicle_id`+billedJoin+`
 		WHERE c.user_id = $1
@@ -146,7 +146,7 @@ func scanCharges(rows *sql.Rows) ([]Charge, error) {
 			&costSource, &network,
 			&netState, &netConf, &netEv,
 			&billed, &billedCur, &billedVendor, &billedCharger, &billedHome,
-			&estMonth, &estURL, &c.EnergyEstimated,
+			&estMonth, &estURL, &c.EnergyEstimated, &c.SharedCopy,
 		); err != nil {
 			return nil, err
 		}
@@ -172,7 +172,7 @@ func loadDrives(ctx context.Context, d *sql.DB, userID uuid.UUID, vehicleID stri
 		       dr.started_at, dr.ended_at,
 		       dr.distance_mi, dr.energy_used_kwh, dr.source, dr.created_at,
 		       dr.start_lat, dr.start_lon, dr.end_lat, dr.end_lon,
-		       dr.start_soc_pct, dr.end_soc_pct
+		       dr.start_soc_pct, dr.end_soc_pct, COALESCE(dr.metadata ? 'shared_backfill', false)
 		FROM drives dr
 		JOIN vehicles v ON v.id = dr.vehicle_id
 		WHERE dr.user_id = $1
@@ -190,7 +190,7 @@ func loadDrives(ctx context.Context, d *sql.DB, userID uuid.UUID, vehicleID stri
 		var dr Drive
 		var dist, energy, sLat, sLon, eLat, eLon, sSoC, eSoC sql.NullFloat64
 		if err := rows.Scan(&dr.ID, &dr.VehicleID, &dr.StartedAt, &dr.EndedAt,
-			&dist, &energy, &dr.Source, &dr.CreatedAt, &sLat, &sLon, &eLat, &eLon, &sSoC, &eSoC); err != nil {
+			&dist, &energy, &dr.Source, &dr.CreatedAt, &sLat, &sLon, &eLat, &eLon, &sSoC, &eSoC, &dr.SharedCopy); err != nil {
 			return nil, err
 		}
 		dr.StartSoC, dr.EndSoC = ptr(sSoC), ptr(eSoC)

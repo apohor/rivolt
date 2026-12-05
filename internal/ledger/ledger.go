@@ -105,21 +105,24 @@ type Charge struct {
 	// EnergyEstimated: the energy was estimated from the SoC gain because its metered count had been lost (charges.metadata
 	// "energy_estimated"); the cost, priced from it, is estimated with it.
 	EnergyEstimated bool
-	ID              string // charges.external_id, the id /api/charges exposes
-	VehicleID       string // Rivian vehicle id
-	StartedAt       time.Time
-	EndedAt         time.Time
-	StartSoC        *float64
-	EndSoC          *float64
-	EnergyKWh       *float64
-	PeakKW          *float64
-	Cost            *float64
-	Currency        string
-	PricePerKWh     *float64
-	FinalState      string
-	Source          string
-	Lat, Lon        *float64
-	CreatedAt       time.Time
+	// SharedCopy: a repair copied the row from another account holding the same truck (metadata "shared_backfill",
+	// repair-shared-vehicle-copy). Milestones skip it: a repair never announces anything.
+	SharedCopy  bool
+	ID          string // charges.external_id, the id /api/charges exposes
+	VehicleID   string // Rivian vehicle id
+	StartedAt   time.Time
+	EndedAt     time.Time
+	StartSoC    *float64
+	EndSoC      *float64
+	EnergyKWh   *float64
+	PeakKW      *float64
+	Cost        *float64
+	Currency    string
+	PricePerKWh *float64
+	FinalState  string
+	Source      string
+	Lat, Lon    *float64
+	CreatedAt   time.Time
 	// ActiveSeconds is charges.active_seconds (time actually drawing
 	// power); nil when not recorded. Feeds the shared DCFC rule.
 	ActiveSeconds *float64
@@ -165,6 +168,8 @@ type Drive struct {
 	EnergyKWh  *float64
 	Source     string
 	CreatedAt  time.Time
+	// SharedCopy: as Charge.SharedCopy.
+	SharedCopy bool
 	// Start and end positions; nil when not recorded. Used only to
 	// measure distance from home (trips); never returned.
 	StartLat, StartLon *float64

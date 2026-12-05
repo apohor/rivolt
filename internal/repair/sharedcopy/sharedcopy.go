@@ -11,6 +11,10 @@
 //
 // Rows that overlap a row the target already has, that are still open, or whose external id the target already holds are skipped
 // with a reason. Every copied row carries metadata.shared_backfill = {batch, from}: Undo deletes a batch, and only rows of it.
+//
+// A repair announces nothing: the inserts call no close hook, the marker keeps a copied row out of the milestone totals
+// (ledger SharedCopy, api liveOnlyInput), so no later close or catch-up pushes a milestone the copy reached, and a copied row
+// does not make a vehicle recently active for the milestone catch-up (milestones Vehicles).
 package sharedcopy
 
 import (
