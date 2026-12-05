@@ -56,6 +56,7 @@ import (
 	"github.com/apohor/rivolt/internal/demo"
 	"github.com/apohor/rivolt/internal/drain"
 	"github.com/apohor/rivolt/internal/drives"
+	"github.com/apohor/rivolt/internal/drivewatch"
 	"github.com/apohor/rivolt/internal/elevation"
 	"github.com/apohor/rivolt/internal/email"
 	"github.com/apohor/rivolt/internal/engage"
@@ -720,6 +721,25 @@ func runServer() {
 				appMetrics.OpenChargesOldestSeconds.WithLabelValues("no_frame").Set(s.OldestNoFrameSec)
 			}, func(err error) {
 				logger.Warn("open-charge watch: measuring failed; the rivolt_open_charges gauges keep their last values", "err", err.Error())
+			})
+		})
+	}
+	// Miles driven that no drive row covers, and miles moved with gear or power state empty, per vehicle over the last 3 hours (the Dec 2026
+	// R2 misses: frames kept arriving, drives did not). Every replica exports the same figures, like chargewatch.
+	if pgPool != nil {
+		dwExport := &drivewatch.Exporter{Miles: appMetrics.DrivewatchMiles, Moved: appMetrics.DrivewatchMoved}
+		role.start("drivewatch", func() {
+			drivewatch.Run(ctx, pgPool, 5*time.Minute, time.Now, func(s drivewatch.Summary) {
+				dwExport.Report(s)
+				appMetrics.DrivewatchLastSuccess.Set(float64(time.Now().Unix()))
+				for _, v := range s.Vehicles {
+					if v.Unrecorded >= 1 {
+						logger.Warn("drive-capture watch: miles with no drive recorded", "vehicle", drivewatch.Label(v.ID),
+							"unrecorded_mi", fmt.Sprintf("%.1f", v.Unrecorded), "blind_mi", fmt.Sprintf("%.1f", v.Blind), "window", drivewatch.Window.String())
+					}
+				}
+			}, func(err error) {
+				logger.Warn("drive-capture watch: measuring failed; the rivolt_drivewatch gauges keep their last values", "err", err.Error())
 			})
 		})
 	}
@@ -4094,6 +4114,14 @@ func (s *sleepMetrics) OnParallaxReplayIgnored(topic string) {
 		return
 	}
 	s.m.ParallaxReplaysIgnoredTotal.WithLabelValues(topic).Inc()
+}
+
+// OnParallaxProbePending implements rivian.ParallaxProbeObserver.
+func (s *sleepMetrics) OnParallaxProbePending(delta int) {
+	if s == nil || s.m == nil {
+		return
+	}
+	s.m.ParallaxProbePending.Add(float64(delta))
 }
 
 // OnNavFrame implements rivian.NavObserver. topic is the RVM name; the label

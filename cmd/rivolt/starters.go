@@ -103,6 +103,7 @@ var starters = map[string]starter{
 	// and sets gauges, so it runs with the jobs. The module says whose code it is; the kind says where it runs.
 	"chargewatch":              {kind: startJobs, single: singleEveryPod, by: "read-only gauges", onAdmin: true},
 	"entitlement_stats":        {kind: startJobs, single: singleEveryPod, by: "read-only gauges", onAdmin: true},
+	"drivewatch":               {kind: startJobs, single: singleEveryPod, by: "read-only gauges", onAdmin: true},
 	"push_notifications_sweep": {kind: startJobs, single: singleEveryPod, by: "one idempotent DELETE an hour", onAdmin: true, offDemoOnly: true},
 	"demo_pricing":             {kind: startJobs, single: singleLock, by: "advisory lock pricing (demo onOneReplica)", onAdmin: true, demo: true},
 	"demo_weather":             {kind: startJobs, single: singleLock, by: "advisory lock weather (demo onOneReplica)", onAdmin: true, demo: true},
