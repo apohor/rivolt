@@ -14,7 +14,7 @@ const RepairRole = "rivolt_repair"
 
 // repairWriteTables are the tables the repairs write. Each has the operator guard trigger (migration 0108): a write by the repair role needs
 // an open operator action. Keep this list and the migration's in step (TestRepairGuardTablesMatchTheGrants).
-var repairWriteTables = []string{"charges", "drives", "charges_capped_backup", "charges_deleted_backup", "vehicles"}
+var repairWriteTables = []string{"charges", "drives", "charges_capped_backup", "charges_deleted_backup", "vehicles", "vehicle_state"}
 
 // RepairDeniedTables is the denylist, for tests.
 func RepairDeniedTables() []string { return append([]string(nil), repairDeniedTables...) }
