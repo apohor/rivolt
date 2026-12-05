@@ -1,7 +1,7 @@
 # Running a repair CLI as the operator (single-owner M4-4)
 
 The repair CLIs (`repair-charge-stretched`, `repair-charge-close-stale`, `repair-charge-blips`, `repair-charge-energy`, `repair-charge-fragments`,
-`repair-phantom-charges`, `repair-r2-history`, `repair-route-gaps`, `repair-route-points`, `reprice`) write rows the owner also writes, from outside
+`repair-phantom-charges`, `repair-r2-history`, `repair-shared-vehicle-copy`, `repair-route-gaps`, `repair-route-points`, `reprice`) write rows the owner also writes, from outside
 any lease. Fencing cannot cover them, so the database keeps a record of every mutating run and refuses the repair role's writes without one.
 
 ## What exists
