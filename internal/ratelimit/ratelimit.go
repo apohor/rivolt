@@ -386,10 +386,19 @@ func (r *Retrying) Allow(ctx context.Context, class Class) (bool, time.Duration)
 // Ready reports whether the Redis connection has been made.
 func (r *Retrying) Ready() bool { return r.l.Load() != nil }
 
-// NewRetrying tries New once (bounded by pingTimeout) and, if that fails, keeps
-// trying every retryEvery in the background until it works or ctx is done.
-// onReady, when set, is called once when the connection is made later.
-func NewRetrying(ctx context.Context, rdb *redis.Client, cfg Config, logger *slog.Logger, pingTimeout, retryEvery time.Duration, onReady func()) *Retrying {
+// NewRetrying connects the limiter to Redis without letting a slow first connection decide the pod's budget for long.
+//
+// A new pod's first dial can be refused for a moment even with Redis up: the cluster's network-policy controller adds the
+// pod's address to Redis's ingress allow list just after the pod starts, and a connection before that is rejected
+// ("connection refused"). Until Dec 5 one refusal put the pod on the per-process fallback bucket for a fixed retryEvery
+// (30 s), exactly while every vehicle monitor starts; their start-up calls were refused by that small bucket.
+//
+// So the first connection is retried on a short, doubling step (startStep, at most startStepMax) for up to startWait
+// before NewRetrying returns; a pod whose Redis is merely late starts on the global budget. If Redis is still not there,
+// the pod runs on the fallback bucket and keeps trying in the background, the wait doubling from startStepMax up to
+// retryEvery, until it works or ctx is done. onReady, when set, is called once when that later connection is made.
+// Each attempt is bounded by pingTimeout.
+func NewRetrying(ctx context.Context, rdb *redis.Client, cfg Config, logger *slog.Logger, pingTimeout, retryEvery, startWait time.Duration, onReady func()) *Retrying {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -404,29 +413,55 @@ func NewRetrying(ctx context.Context, rdb *redis.Client, cfg Config, logger *slo
 		r.l.Store(l)
 		return nil
 	}
+	start := time.Now()
 	err := try()
 	if err == nil {
 		return r
 	}
-	logger.Warn("ratelimit: redis unreachable; running without the global budget and retrying", "every", retryEvery.String(), "err", err.Error())
+	step := startStep
+	for time.Since(start)+step <= startWait && ctx.Err() == nil {
+		select {
+		case <-ctx.Done():
+		case <-time.After(step):
+		}
+		if err = try(); err == nil {
+			logger.Info("ratelimit: redis reachable after a refused first dial", "after", time.Since(start).Round(time.Millisecond).String())
+			return r
+		}
+		if step *= 2; step > startStepMax {
+			step = startStepMax
+		}
+	}
+	logger.Warn("ratelimit: redis unreachable; running without the global budget and retrying",
+		"waited", time.Since(start).Round(time.Millisecond).String(), "every_max", retryEvery.String(), "err", err.Error())
 	go func() {
-		t := time.NewTicker(retryEvery)
-		defer t.Stop()
+		wait := startStepMax
 		for {
+			if wait > retryEvery {
+				wait = retryEvery
+			}
 			select {
 			case <-ctx.Done():
 				return
-			case <-t.C:
-				if err := try(); err != nil {
-					continue
-				}
-				logger.Info("ratelimit: redis reachable; global budget enabled")
-				if onReady != nil {
-					onReady()
-				}
-				return
+			case <-time.After(wait):
 			}
+			if err := try(); err != nil {
+				wait *= 2
+				continue
+			}
+			logger.Info("ratelimit: redis reachable; global budget enabled")
+			if onReady != nil {
+				onReady()
+			}
+			return
 		}
 	}()
 	return r
 }
+
+// The first connection's retry step: short, because the refusal it waits out (network policy not yet programmed for a
+// new pod) lasts about a second.
+const (
+	startStep    = 100 * time.Millisecond
+	startStepMax = 2 * time.Second
+)
