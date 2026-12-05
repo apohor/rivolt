@@ -118,6 +118,18 @@ func TestHistoryImportPreviewIsRateLimitedPerUser(t *testing.T) {
 	}
 }
 
+// A repair's shared-vehicle copy is live data of the target account, but it never counts toward a milestone: no push from a repair.
+func TestLiveOnlyInputDropsSharedCopies(t *testing.T) {
+	in := ledger.Input{
+		Charges: []ledger.Charge{{ID: "own", Source: "live"}, {ID: "copy", Source: "live", SharedCopy: true}},
+		Drives:  []ledger.Drive{{ID: "copy", Source: "live", SharedCopy: true}, {ID: "own", Source: "live"}},
+	}
+	got := liveOnlyInput(in)
+	if len(got.Charges) != 1 || got.Charges[0].ID != "own" || len(got.Drives) != 1 || got.Drives[0].ID != "own" {
+		t.Errorf("kept %+v and %+v, want only the account's own live rows", got.Charges, got.Drives)
+	}
+}
+
 func TestLiveOnlyInputDropsImportedAndElectrafiRows(t *testing.T) {
 	in := ledgerInputForTest()
 	got := liveOnlyInput(in)

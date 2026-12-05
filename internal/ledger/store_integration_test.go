@@ -290,3 +290,33 @@ func TestLoad_EstimateReport(t *testing.T) {
 		t.Errorf("plain row: %+v", p)
 	}
 }
+
+// A repair's shared-vehicle copy (metadata "shared_backfill") loads with SharedCopy set; the account's own rows load without it.
+func TestLoad_MarksSharedCopies(t *testing.T) {
+	pool := openPG(t)
+	ctx := context.Background()
+	u, err := db.EnsureUser(ctx, pool, "ledger-shared-copy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := vehicle(t, pool, u, "rv-shared")
+	at := time.Date(2026, 10, 5, 12, 0, 0, 0, time.UTC)
+	mark := `{"shared_backfill": {"batch": "b", "from": "f"}}`
+	mustExec(t, pool, `INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, metadata)
+		VALUES ($1,$2,'c-own',$3,$4,'live','{}'), ($1,$2,'c-copy',$4,$5,'live',$6::jsonb)`, u, v, at, at.Add(time.Hour), at.Add(2*time.Hour), mark)
+	mustExec(t, pool, `INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source, metadata)
+		VALUES ($1,$2,'d-own',$3,$4,'live','{}'), ($1,$2,'d-copy',$4,$5,'live',$6::jsonb)`, u, v, at, at.Add(time.Hour), at.Add(2*time.Hour), mark)
+
+	p, _ := ledger.ParsePeriod("2026-10", time.UTC)
+	from, to := ledger.LoadWindow(p)
+	cs, ds, err := ledger.Load(ctx, pool, u, "", from, to)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if len(cs) != 2 || cs[0].ID != "c-own" || cs[0].SharedCopy || !cs[1].SharedCopy {
+		t.Errorf("charges = %+v, want c-own unmarked, c-copy marked", cs)
+	}
+	if len(ds) != 2 || ds[0].ID != "d-own" || ds[0].SharedCopy || !ds[1].SharedCopy {
+		t.Errorf("drives = %+v, want d-own unmarked, d-copy marked", ds)
+	}
+}

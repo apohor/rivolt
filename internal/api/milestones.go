@@ -33,16 +33,18 @@ func MilestoneLedgerInput(pool *sql.DB, sf *settings.Factory) func(ctx context.C
 
 // liveOnlyInput drops imported and ElectraFi rows: only what Rivolt recorded
 // itself counts toward a milestone, so an import never announces "1000 miles".
+// It drops a repair's shared-vehicle copy too (SharedCopy): a repair never
+// announces anything, now or at a later close or catch-up.
 func liveOnlyInput(in ledger.Input) ledger.Input {
 	cs := make([]ledger.Charge, 0, len(in.Charges))
 	for _, c := range in.Charges {
-		if c.Source == "live" {
+		if c.Source == "live" && !c.SharedCopy {
 			cs = append(cs, c)
 		}
 	}
 	ds := make([]ledger.Drive, 0, len(in.Drives))
 	for _, d := range in.Drives {
-		if d.Source == "live" {
+		if d.Source == "live" && !d.SharedCopy {
 			ds = append(ds, d)
 		}
 	}
