@@ -101,8 +101,8 @@ func TestOdometerTripFields(t *testing.T) {
 func TestOdometerTripsPowerRowsFollowPower(t *testing.T) {
 	rows := []Row{
 		{At: at(0), Power: "ready", OdoMi: 100, SoC: 50},
-		{At: at(60), Power: "go", OdoMi: 100, SoC: 50},
-		{At: at(120), Power: "go", OdoMi: 101, SoC: 49},
+		{At: at(60), Power: "go", Gear: "D", OdoMi: 100, SoC: 50},
+		{At: at(120), Power: "go", Gear: "D", OdoMi: 101, SoC: 49},
 		{At: at(150), Power: "ready", OdoMi: 101.6, SoC: 49}, // parking row: final odometer
 		{At: at(400), Power: "ready", OdoMi: 101.6, SoC: 49},
 		{At: at(460), Power: "", OdoMi: 102.2, SoC: 48}, // power lost, moving by odometer
@@ -237,5 +237,131 @@ func TestOdometerTripsBlankOdometerRow(t *testing.T) {
 	trips, _ := OdometerTrips(rows)
 	if len(trips) != 1 || trips[0].Start != at(360) || math.Abs(trips[0].DistanceMi()-2*km) > 1e-9 {
 		t.Fatalf("trips %+v", trips)
+	}
+}
+
+// An R2 can sit in Park reporting power "go" for hours (cabin or heat
+// on). With no speed and no odometer or GPS movement those rows are a
+// stop: eight hours of them, then a real drive, give one short trip,
+// not one that starts eight hours early.
+func TestOdometerTripsGoInParkIsAStop(t *testing.T) {
+	var rows []Row
+	odo, lat := 20000.0, 34.0
+	add := func(sec int, gear string, dkm, mph float64) {
+		odo += dkm * km
+		rows = append(rows, Row{At: at(sec), Power: "go", Gear: gear, OdoMi: odo, SoC: 60, SpeedMph: mph, Lat: lat, Lon: -118})
+	}
+	// Eight hours in P, "go", still. The speed field holds a stale
+	// non-zero value, as it did on the real car: it is not movement.
+	const stale = 8.77
+	for s := 0; s < 8*3600; s += 75 {
+		add(s, "P", 0, stale)
+	}
+	for s := 8 * 3600; s < 8*3600+600; s += 75 { // and some with no gear
+		add(s, "", 0, stale)
+	}
+	start := 8*3600 + 600
+	// The drive. The gear still reads P, as it did on the real car; the
+	// GPS moves about 900 m a row, so the rows between odometer steps
+	// are driving.
+	for i := 0; i < 20; i++ {
+		dkm := 0.0
+		if i%2 == 1 {
+			dkm = 1
+		}
+		lat += 0.008
+		add(start+60*(i+1), "P", dkm, 35)
+	}
+	end := start + 60*20
+	add(end+60, "P", 0, 50) // parked, still "go", a stale speed again
+	add(end+120, "P", 0, 50)
+	rows = append(rows, Row{At: at(end + 300), Power: "sleep", Gear: "P", OdoMi: odo, SoC: 59})
+
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 1 {
+		t.Fatalf("%d trips %+v, want 1", len(trips), trips)
+	}
+	tr := trips[0]
+	if tr.Start.Before(at(start)) || tr.End != at(end) || math.Abs(tr.DistanceMi()-10*km) > 1e-9 {
+		t.Errorf("trip %s → %s %.2f mi, want from %s to %s, 10 km", tr.Start.Sub(t0), tr.End.Sub(t0), tr.DistanceMi(),
+			at(start).Sub(t0), at(end).Sub(t0))
+	}
+	if tr.MaxSpeedMph != 35 {
+		t.Errorf("max speed %v", tr.MaxSpeedMph)
+	}
+}
+
+// "go" in P is a stop like "ready": a park of TripBreak between two
+// drives splits them, even though the odometer stood still for less than
+// OdoBreak. "go" with no gear is not a stop on its own: under OdoBreak
+// of stillness it stays one trip.
+func TestOdometerTripsGoInParkBreaks(t *testing.T) {
+	mk := func(gear string) []Row {
+		odo := 100.0
+		var rows []Row
+		add := func(sec int, g string, dkm, mph float64) {
+			odo += dkm * km
+			rows = append(rows, Row{At: at(sec), Power: "go", Gear: g, OdoMi: odo, SoC: 50, SpeedMph: mph})
+		}
+		add(0, "D", 0, 0)
+		add(60, "D", 1, 30)
+		add(120, "D", 1, 30)
+		for s := 180; s <= 420; s += 60 { // 5 min still
+			add(s, gear, 0, 0)
+		}
+		add(480, "D", 1, 30)
+		add(540, "D", 1, 30)
+		rows = append(rows, Row{At: at(900), Power: "ready", Gear: "P", OdoMi: odo, SoC: 50})
+		return rows
+	}
+	if trips, _ := OdometerTrips(mk("P")); len(trips) != 2 {
+		t.Errorf("go in P for 5 min after driving in D: %d trips, want 2", len(trips))
+	}
+	if trips, _ := OdometerTrips(mk("")); len(trips) != 1 {
+		t.Errorf("go with no gear for 5 min: %d trips, want 1", len(trips))
+	}
+}
+
+// The gear can read a stale P through a whole drive. A short wait (at a
+// light) with P showing is then not a park: with no driving gear seen in
+// the trip, only OdoBreak of stillness ends it.
+func TestOdometerTripsStalePDriveKeepsShortStop(t *testing.T) {
+	odo, lat := 100.0, 34.0
+	var rows []Row
+	add := func(sec int, dkm, dlat float64) {
+		odo += dkm * km
+		lat += dlat
+		rows = append(rows, Row{At: at(sec), Power: "go", Gear: "P", OdoMi: odo, SoC: 50, SpeedMph: 30, Lat: lat, Lon: -118})
+	}
+	add(0, 0, 0)
+	for s := 60; s <= 300; s += 60 {
+		add(s, 1, 0.008)
+	}
+	for s := 360; s <= 540; s += 60 { // four minutes still at a light
+		add(s, 0, 0)
+	}
+	for s := 600; s <= 840; s += 60 {
+		add(s, 1, 0.008)
+	}
+	rows = append(rows, Row{At: at(1200), Power: "ready", Gear: "P", OdoMi: odo, SoC: 50})
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 1 || math.Abs(trips[0].DistanceMi()-10*km) > 1e-9 {
+		t.Fatalf("%d trips %+v, want 1 of 10 km", len(trips), trips)
+	}
+}
+
+// A "go" row in P with no speed and no GPS still moves when the odometer
+// rises.
+func TestOdometerTripsGoInParkOdometerRiseMoves(t *testing.T) {
+	var rows []Row
+	odo := 100.0
+	rows = append(rows, Row{At: at(0), Power: "go", Gear: "P", OdoMi: odo, SoC: 50})
+	for s := 60; s <= 480; s += 60 {
+		odo += km
+		rows = append(rows, Row{At: at(s), Power: "go", Gear: "P", OdoMi: odo, SoC: 50})
+	}
+	trips, _ := OdometerTrips(rows)
+	if len(trips) != 1 || math.Abs(trips[0].DistanceMi()-8*km) > 1e-9 {
+		t.Fatalf("%d trips %+v, want 1 of 8 km", len(trips), trips)
 	}
 }

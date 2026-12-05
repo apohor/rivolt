@@ -38,7 +38,7 @@ func LoadVehicle(ctx context.Context, d *sql.DB, rivianID string) (Vehicle, erro
 // LoadRows reads the vehicle's samples in [since, until), oldest first.
 func LoadRows(ctx context.Context, d *sql.DB, v Vehicle, since, until time.Time) ([]Row, error) {
 	rs, err := d.QueryContext(ctx, `
-		SELECT at, COALESCE(power_state,''), COALESCE(charging_state,''),
+		SELECT at, COALESCE(power_state,''), COALESCE(shift_state,''), COALESCE(charging_state,''),
 		       COALESCE(odometer_mi,0), COALESCE(battery_level_pct,0), COALESCE(speed_mph,0),
 		       COALESCE(lat,0), COALESCE(lon,0), COALESCE(charger_power_kw,0)
 		FROM vehicle_state
@@ -51,10 +51,11 @@ func LoadRows(ctx context.Context, d *sql.DB, v Vehicle, since, until time.Time)
 	var out []Row
 	for rs.Next() {
 		var r Row
-		if err := rs.Scan(&r.At, &r.Power, &r.ChargingState, &r.OdoMi, &r.SoC, &r.SpeedMph, &r.Lat, &r.Lon, &r.KW); err != nil {
+		if err := rs.Scan(&r.At, &r.Power, &r.Gear, &r.ChargingState, &r.OdoMi, &r.SoC, &r.SpeedMph, &r.Lat, &r.Lon, &r.KW); err != nil {
 			return nil, err
 		}
 		r.Power = strings.ToLower(strings.TrimSpace(r.Power))
+		r.Gear = strings.ToUpper(strings.TrimSpace(r.Gear))
 		out = append(out, r)
 	}
 	return out, rs.Err()

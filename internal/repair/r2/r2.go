@@ -16,6 +16,7 @@ import (
 type Row struct {
 	At            time.Time
 	Power         string // power_state; "" = not reported
+	Gear          string // shift_state, upper case; "" = not reported
 	ChargingState string
 	OdoMi         float64
 	SoC           float64
