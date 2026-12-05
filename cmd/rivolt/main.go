@@ -2576,7 +2576,7 @@ func runServer() {
 			// Shared vehicles: every account that holds a vehicle this pod streams records it too, from the one subscription.
 			role.start("shared_vehicle_feeds", func() {
 				monitorRegistry.RunSharedFeeds(ctx, func(st rivian.SharedFeedStates) {
-					for _, k := range []string{"fed", "checking", "unlisted", "no_monitor"} {
+					for _, k := range []string{"fed", "checking", "unlisted", "no_monitor", "handoff"} {
 						appMetrics.SharedVehicleFollowers.WithLabelValues(k).Set(float64(st[k]))
 					}
 				})

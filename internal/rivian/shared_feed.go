@@ -157,6 +157,35 @@ func (m *StateMonitor) fedVehicles() []string {
 	return out
 }
 
+// Follows reports whether FeedShared found this account following vehicleID (another account on this pod streams it).
+func (m *StateMonitor) Follows(vehicleID string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return m.follower[vehicleID]
+}
+
+// noteFollower marks vehicleID as one this account follows. It stays marked: the mark only matters while the account has no
+// subscription of its own to the vehicle, and a live run lifts it (Follows && liveRun == nil).
+func (m *StateMonitor) noteFollower(vehicleID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.follower == nil {
+		m.follower = map[string]bool{}
+	}
+	m.follower[vehicleID] = true
+}
+
+// StopFed ends this monitor's fed run of vehicleID, and nothing else: a live run that replaced it in the meantime is left alone.
+func (m *StateMonitor) StopFed(vehicleID string) bool {
+	m.mu.Lock()
+	if !m.fed[vehicleID] {
+		m.mu.Unlock()
+		return false
+	}
+	m.mu.Unlock()
+	return m.unsubscribeIf(vehicleID, func() bool { return m.fed[vehicleID] })
+}
+
 // liveRun is the context of this monitor's own (not fed) subscription to vehicleID, or nil when it has none.
 func (m *StateMonitor) liveRun(vehicleID string) context.Context {
 	m.mu.RLock()
@@ -170,12 +199,17 @@ func (m *StateMonitor) liveRun(vehicleID string) context.Context {
 	return m.activeCtx[vehicleID]
 }
 
+// listingMaxAge is how long a successful read of the account's vehicles list counts. It is read again once vehicleInfoMaxAge
+// has passed and retried every feedListingRetry while that fails; a list older than this is unknown again, so an account whose
+// reads keep failing (Rivian errors, our own call budget) stops recording instead of trusting a list that may predate a sale.
+var listingMaxAge = vehicleInfoMaxAge + 2*time.Hour
+
 // Listing is what this account's Rivian vehicles list said about vehicleID at its last successful read: known is false until a
-// read succeeded on this monitor.
+// read succeeded on this monitor, and again once that read is older than listingMaxAge.
 func (m *StateMonitor) Listing(vehicleID string) (listed, known bool) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
-	if m.listedAt.IsZero() {
+	if m.listedAt.IsZero() || m.clock().Sub(m.listedAt) > listingMaxAge {
 		return false, false
 	}
 	return m.listed[vehicleID], true
@@ -274,7 +308,11 @@ func (m *StateMonitor) runFeed(ctx context.Context, cancel context.CancelFunc, v
 				reported = d
 			}
 			m.refreshListing(ctx, vehicleID)
-			if listed, known := m.Listing(vehicleID); known && !listed {
+			switch listed, known := m.Listing(vehicleID); {
+			case !known:
+				m.logger.Warn("shared vehicle: this account's Rivian list could not be read for too long; stop recording until it is", "vehicle", vehicleID)
+				return
+			case !listed:
 				m.logger.Info("shared vehicle: this account's Rivian list no longer has the vehicle; stop recording it", "vehicle", vehicleID)
 				return
 			}

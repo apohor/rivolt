@@ -443,6 +443,7 @@ type StateMonitor struct {
 	// last successful read (guarded by mu).
 	feeds    feedHub
 	fed      map[string]bool
+	follower map[string]bool // vehicles another account on this pod streams and this one follows (FeedShared): no REST of its own
 	listed   map[string]bool
 	listedAt time.Time
 }
@@ -1491,7 +1492,9 @@ func (m *StateMonitor) confirmStillCharging(ctx context.Context, rivianVehicleID
 
 	// A vehicle this account records from another account's stream is never asked about over REST: the streaming account's
 	// janitor asks for the truck, and a follower's call would double it. Its cache is the streaming account's state.
-	if m.Fed(rivianVehicleID) {
+	// That holds whenever this account follows the vehicle and has no subscription of its own, fed run or not (a fed run that
+	// ended, an account whose list lacks the truck).
+	if m.Fed(rivianVehicleID) || (m.Follows(rivianVehicleID) && m.liveRun(rivianVehicleID) == nil) {
 		return false, ""
 	}
 
@@ -1628,7 +1631,16 @@ func (m *StateMonitor) SessionKind(vehicleID string) string {
 // of state from here on, and /api/state on this pod follows its
 // published snapshot.
 func (m *StateMonitor) Unsubscribe(vehicleID string) {
+	m.unsubscribeIf(vehicleID, nil)
+}
+
+// unsubscribeIf is Unsubscribe when cond (checked under m.mu with the entry; nil: always) holds. Reports whether it ran.
+func (m *StateMonitor) unsubscribeIf(vehicleID string, cond func() bool) bool {
 	m.mu.Lock()
+	if cond != nil && !cond() {
+		m.mu.Unlock()
+		return false
+	}
 	cancel, ok := m.active[vehicleID]
 	if ok {
 		// Drop the entry now so a concurrent EnsureSubscribed for a
@@ -1648,6 +1660,7 @@ func (m *StateMonitor) Unsubscribe(vehicleID string) {
 	if ok && cancel != nil {
 		cancel()
 	}
+	return true
 }
 
 // forgetVehicle drops this pod's per-vehicle state when it stops

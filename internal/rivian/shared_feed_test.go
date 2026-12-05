@@ -2,6 +2,7 @@ package rivian
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -181,4 +182,72 @@ func TestFeedNeverBlocksTheStreamingMonitor(t *testing.T) {
 	if h.n.Load() != 0 {
 		t.Error("follower count not back to 0")
 	}
+}
+
+// A list that cannot be read again stops counting once it is older than listingMaxAge: a follower whose reads keep failing stops
+// recording instead of trusting a list that may predate the truck's sale.
+func TestFollowerStopsWhenItsListGoesStale(t *testing.T) {
+	src, fol, srcRun, _ := sharedPair(t)
+	old := feedListingRetry
+	feedListingRetry = 10 * time.Millisecond
+	t.Cleanup(func() { feedListingRetry = old })
+	var mu sync.Mutex
+	now := time.Now()
+	fol.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
+	listed(fol, "v1")
+	fol.EnsureFed("v1", src, srcRun)
+	waitFor(t, "the follower to subscribe", func() bool { return src.feeds.followers("v1") == 1 })
+	if _, known := fol.Listing("v1"); !known {
+		t.Fatal("a fresh list is unknown")
+	}
+	// The unsigned client cannot read the list again: time passes beyond listingMaxAge.
+	mu.Lock()
+	now = now.Add(listingMaxAge + time.Minute)
+	mu.Unlock()
+	if _, known := fol.Listing("v1"); known {
+		t.Fatal("a list older than listingMaxAge still counts")
+	}
+	waitFor(t, "the fed run to end on a stale list", func() bool { return !fol.Subscribed("v1") })
+}
+
+// The stale-charge janitor never asks Rivian about a vehicle this account follows without a subscription of its own, fed run or
+// not; once the account streams the vehicle itself it asks as before.
+func TestJanitorMakesNoRESTCallForAFollowedVehicle(t *testing.T) {
+	_, fol, _, _ := sharedPair(t)
+	rest := 0
+	fol.restFn = func(ctx context.Context, vid string) (*State, error) {
+		rest++
+		return &State{VehicleID: vid, ChargerState: "charging_complete"}, nil
+	}
+	fol.noteFollower("v1")
+	if ok, _ := fol.confirmStillCharging(context.Background(), "v1"); ok || rest != 0 {
+		t.Fatalf("follower without a run: confirm=%v, %d REST calls, want none", ok, rest)
+	}
+	// Its own subscription: the janitor's REST confirm is back.
+	run, stop := context.WithCancel(context.Background())
+	defer stop()
+	fol.mu.Lock()
+	fol.active["v1"] = stop
+	fol.activeCtx["v1"] = run
+	fol.mu.Unlock()
+	fol.confirmStillCharging(context.Background(), "v1")
+	if rest != 1 {
+		t.Errorf("streaming itself: %d REST calls, want 1", rest)
+	}
+}
+
+// StopFed ends a fed run only: when a live run replaced it in the meantime, the live run stays.
+func TestStopFedLeavesALiveRun(t *testing.T) {
+	src, fol, srcRun, _ := sharedPair(t)
+	listed(fol, "v1")
+	fol.EnsureFed("v1", src, srcRun)
+	waitFor(t, "the follower to subscribe", func() bool { return src.feeds.followers("v1") == 1 })
+	fol.EnsureSubscribed("v1")
+	if fol.StopFed("v1") {
+		t.Error("StopFed stopped a live run")
+	}
+	if !fol.Subscribed("v1") {
+		t.Error("the live run is gone")
+	}
+	fol.Unsubscribe("v1")
 }
