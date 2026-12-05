@@ -163,6 +163,7 @@ var notOwnerSide = map[string]string{
 	"repair/phantom.Apply":         "operator CLI (repair)",
 	"repair/phantom.restoreRows":   "operator CLI (repair undo)",
 	"repair/r2.Apply":              "operator CLI (repair)",
+	"repair/sharedcopy.Apply":      "operator CLI (repair)",
 	"archive.Archiver.archiveOne":  "N19 archive job (singleton)",
 	"archive.loadObject":           "N19 archive job: COPY into its own staging table",
 	"archive.Archiver.dataKey":     "N19 archive job: the user's archive data key",

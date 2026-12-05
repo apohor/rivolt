@@ -147,6 +147,8 @@ func main() {
 			exitRepair(runRepairBlips(os.Args[2:]))
 		case "repair-charge-close-stale":
 			exitRepair(runRepairCloseStale(os.Args[2:]))
+		case "repair-shared-vehicle-copy":
+			exitRepair(runRepairSharedCopy(os.Args[2:]))
 		case "repair-charge-stretched":
 			exitRepair(runRepairStretched(os.Args[2:]))
 		case "repair-r2-history":
@@ -212,6 +214,8 @@ Usage:
   rivolt repair-charge-close-stale [--ids-out FILE]                       (dry run: counts and the sha256; closes open-state rows of dormant accounts)
   rivolt repair-charge-close-stale --apply --expect-count N --expect-sha SHA --backup CSV
   rivolt repair-charge-close-stale --restore BATCH [--apply]
+  rivolt repair-shared-vehicle-copy --from VEHICLE --to VEHICLE --since T --until T   (dry run: counts and the sha256; copies a shared vehicle's gap)
+  rivolt repair-shared-vehicle-copy ... --apply --expect-count N --expect-sha SHA --backup CSV | --to VEHICLE --undo BATCH [--apply --expect-sha SHA]
   rivolt repair-charge-stretched [--ids-out FILE] [--flagged-out FILE]    (dry run: counts and the sha256 of the capped ids)
   rivolt repair-charge-stretched --apply --expect-count N --expect-sha SHA --backup CSV
   rivolt repair-charge-stretched --restore BATCH [--apply]
