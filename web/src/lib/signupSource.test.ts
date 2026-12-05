@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { rememberSignupSource, sourceFor } from "./signupSource";
+import { cookieDomain, rememberSignupSource, sourceFor } from "./signupSource";
 
 describe("sourceFor", () => {
   it("prefers utm_source and buckets it", () => {
@@ -62,5 +62,15 @@ describe("rememberSignupSource", () => {
     Object.defineProperty(navigator, "globalPrivacyControl", { value: true, configurable: true });
     rememberSignupSource("", "https://www.reddit.com/");
     expect(cookie()).toBeUndefined();
+  });
+});
+
+describe("cookieDomain", () => {
+  it("shares the cookie between the public demo and the app only", () => {
+    expect(cookieDomain("rivolt.dev")).toBe("; Domain=rivolt.dev");
+    expect(cookieDomain("demo.rivolt.dev")).toBe("; Domain=rivolt.dev");
+    expect(cookieDomain("preview.rivolt.dev")).toBe("");
+    expect(cookieDomain("localhost")).toBe("");
+    expect(cookieDomain("evilrivolt.dev")).toBe("");
   });
 });

@@ -9,8 +9,9 @@
 -- Accounts made before this file, by an admin, or under Do Not Track / Global Privacy Control stay 'unknown'. Readable by the reporting role (grafana_ro) with the rest of users.
 --
 -- user_session_activity: the sessions table without its token hash, IP or User-Agent (the reporting role can't read sessions), for the
--- engagement dashboard's active-user and retention panels. A view runs with its owner's privileges, like user_rivian_connected (0052);
--- sessions has no row-level security. Granted through readonlyTables (internal/db/readonly.go).
+-- engagement dashboard's active-user and retention panels. A view runs with its owner's privileges, like user_rivian_connected (0052).
+-- sessions has row-level security enabled but not forced (0008), so the owner reads every row through the view; forcing it on sessions
+-- would make this view return no rows (grafana_ro sets no app.user_id). Granted through readonlyTables (internal/db/readonly.go).
 --
 -- Rollback: DROP VIEW user_session_activity; ALTER TABLE users DROP COLUMN signup_client, DROP COLUMN signup_source.
 SET LOCAL lock_timeout = '2s';

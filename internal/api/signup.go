@@ -155,9 +155,11 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 		}
 
 		// --- Create the user row (username = email) ---
-		// Tagged as a signup (internal/signupsource): the account records this browser's device class and source cookie, and
-		// db.SignupObserver counts it (signup_created).
-		userID, err := db.CreateUser(signupsource.With(r.Context(), signupsource.FromRequest(r)), d, email, email, body.DisplayName, "user")
+		// Tagged as a signup (internal/signupsource): the account records this browser's device class and source cookie. It is
+		// counted (db.SignupObserver: signup_created, rivolt_signups_total) only once the IdP account exists, below: a refused IdP
+		// create deletes this row and the person retries with the same token.
+		signupCtx := db.DeferSignupReport(signupsource.With(r.Context(), signupsource.FromRequest(r)))
+		userID, err := db.CreateUser(signupCtx, d, email, email, body.DisplayName, "user")
 		if err != nil {
 			if errors.Is(err, db.ErrUserExists) {
 				writeJSON(w, http.StatusConflict, map[string]any{"error": "email already registered"})
@@ -202,6 +204,7 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 				"request_id", tokenReq.ID.String(), "user_id", userID.String(), "err", err.Error())
 		}
 
+		db.ReportSignup(signupCtx, userID)
 		db.RecordServerEvent(r.Context(), d, userID, db.EventSignupComplete, map[string]any{"method": "email"})
 
 		signedIn := false

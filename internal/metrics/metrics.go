@@ -1127,7 +1127,7 @@ func New() *Metrics {
 		ActiveUsers: prometheus.NewGaugeVec(
 			prometheus.GaugeOpts{
 				Name: "rivolt_active_users",
-				Help: "Accounts with a session seen in the window (1d, 7d, 30d), by client (app, web, any); demo account excluded.",
+				Help: "Accounts with a session seen in the window (1d, 7d, 30d), by client (app, web, any); demo account excluded. Every jobs replica exports the same figure: aggregate with max, not sum.",
 			},
 			[]string{"window", "client"},
 		),

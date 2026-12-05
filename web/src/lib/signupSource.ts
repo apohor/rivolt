@@ -22,7 +22,8 @@ const COOKIE = "rivolt_src";
 const MAX_AGE_S = 90 * 24 * 3600;
 
 // Hosts that say nothing about how someone found Rivolt: our own sites (rivolt.dev, auth.rivolt.dev, ...) and the sign-in providers a
-// visitor comes back from (their redirect makes them the referrer).
+// visitor comes back from (their redirect makes them the referrer). github.com is one of those (GitHub sign-in), so a visit from the
+// public repo is "direct" unless its link carries utm_source=github.
 const IGNORED = [/(^|\.)rivolt\.dev$/, /^accounts\.google\.[a-z.]+$/, /^appleid\.apple\.com$/, /^github\.com$/];
 
 const HOSTS: [RegExp, SignupSource][] = [
@@ -72,6 +73,13 @@ export function sourceFor(search: string, referrer: string): SignupSource | null
   return "other";
 }
 
+// cookieDomain shares the cookie between the public demo (demo.rivolt.dev) and the app (rivolt.dev): the demo's sign-up button sends
+// visitors to rivolt.dev, whose referrer is then ours and says nothing, so the source the demo saw must already be in the cookie.
+// Anywhere else (preview, localhost) the cookie stays on its own host.
+export function cookieDomain(hostname: string): string {
+  return hostname === "rivolt.dev" || hostname === "demo.rivolt.dev" ? "; Domain=rivolt.dev" : "";
+}
+
 function dntOn(): boolean {
   const n = typeof navigator !== "undefined" ? (navigator as Navigator & { globalPrivacyControl?: boolean }) : null;
   return !!n && (n.doNotTrack === "1" || n.globalPrivacyControl === true);
@@ -93,7 +101,7 @@ export function rememberSignupSource(search = window.location.search, referrer =
     if (existing && existing !== "direct" && (SIGNUP_SOURCES as readonly string[]).includes(existing)) return;
     if (existing === next) return;
     const secure = window.location.protocol === "https:" ? "; Secure" : "";
-    document.cookie = `${COOKIE}=${next}; Path=/; Max-Age=${MAX_AGE_S}; SameSite=Lax${secure}`;
+    document.cookie = `${COOKIE}=${next}; Path=/; Max-Age=${MAX_AGE_S}; SameSite=Lax${secure}${cookieDomain(window.location.hostname)}`;
   } catch {
     /* never affects the app */
   }
