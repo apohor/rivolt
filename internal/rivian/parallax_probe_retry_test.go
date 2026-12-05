@@ -236,3 +236,53 @@ func TestRunStartsParallaxAfterAFailedStartProbe(t *testing.T) {
 		t.Fatal("no Parallax gnss subscription after the retry answered AVAILABLE")
 	}
 }
+
+type pendingCounter struct{ n atomic.Int32 }
+
+func (c *pendingCounter) OnSleepEnded(string, time.Duration, bool) {}
+func (c *pendingCounter) OnParallaxProbePending(delta int)         { c.n.Add(int32(delta)) }
+
+// A failed start probe counts the vehicle as pending (rivolt_rivian_parallax_probe_pending) until its retry answers, and the count also
+// comes back down when the monitor stops before any retry answered.
+func TestParallaxRetryCountsPendingUntilItEnds(t *testing.T) {
+	fastProbeRetry(t)
+	var hits atomic.Int32
+	m := featuresPod(t, &hits, 0, nil, false)
+	rl := &refuseFirst{n: 3}
+	m.client.WithRateLimit(rl)
+	obs := &pendingCounter{}
+	m.SetSleepObserver(obs)
+
+	gate := newParallaxGate()
+	m.startParallaxRetry(context.Background(), "veh-a", gate)
+	if got := obs.n.Load(); got != 1 {
+		t.Fatalf("pending right after the start = %d, want 1", got)
+	}
+	if !waitOpen(t, gate, 2*time.Second) {
+		t.Fatal("gate did not open")
+	}
+	deadline := time.Now().Add(time.Second)
+	for obs.n.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := obs.n.Load(); got != 0 {
+		t.Errorf("pending after the retry answered = %d, want 0", got)
+	}
+
+	// Never answers: the count drops when the monitor's context ends.
+	m.client.WithRateLimit(&refuseFirst{n: 1 << 30})
+	ctx, cancel := context.WithCancel(context.Background())
+	m.startParallaxRetry(ctx, "veh-b", newParallaxGate())
+	time.Sleep(20 * time.Millisecond)
+	if got := obs.n.Load(); got != 1 {
+		t.Fatalf("pending while retrying = %d, want 1", got)
+	}
+	cancel()
+	deadline = time.Now().Add(time.Second)
+	for obs.n.Load() != 0 && time.Now().Before(deadline) {
+		time.Sleep(time.Millisecond)
+	}
+	if got := obs.n.Load(); got != 0 {
+		t.Errorf("pending after the monitor stopped = %d, want 0", got)
+	}
+}
