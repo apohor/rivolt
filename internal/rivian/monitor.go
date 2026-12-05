@@ -437,6 +437,15 @@ type StateMonitor struct {
 	// catchup buffers recorder writes while a source monitor replays
 	// already-elapsed frames (replay_catchup.go). nil on live monitors.
 	catchup *catchupWriter
+
+	// Shared vehicles (shared_feed.go). feeds holds the followers of the vehicles this monitor streams; fed marks the vehicles this
+	// monitor records from another monitor's stream (guarded by mu); listed/listedAt are this account's Rivian vehicles list at its
+	// last successful read (guarded by mu).
+	feeds    feedHub
+	fed      map[string]bool
+	follower map[string]bool // vehicles another account on this pod streams and this one follows (FeedShared): no REST of its own
+	listed   map[string]bool
+	listedAt time.Time
 }
 
 // DCFCPriceLookup returns the user's $/kWh for a DC fast-charging
@@ -1481,6 +1490,14 @@ func (m *StateMonitor) confirmStillCharging(ctx context.Context, rivianVehicleID
 		return stillChargingFrame(cached), cached.ChargerState
 	}
 
+	// A vehicle this account records from another account's stream is never asked about over REST: the streaming account's
+	// janitor asks for the truck, and a follower's call would double it. Its cache is the streaming account's state.
+	// That holds whenever this account follows the vehicle and has no subscription of its own, fed run or not (a fed run that
+	// ended, an account whose list lacks the truck).
+	if m.Fed(rivianVehicleID) || (m.Follows(rivianVehicleID) && m.liveRun(rivianVehicleID) == nil) {
+		return false, ""
+	}
+
 	// Cache says NOT charging (terminal state) or has no entry. The
 	// row being open contradicts the cache, so fall back to a REST
 	// confirm. Worst case we wake the car once per stale row, but
@@ -1515,9 +1532,19 @@ func (m *StateMonitor) confirmStillCharging(ctx context.Context, rivianVehicleID
 // removed so a future call can retry.
 func (m *StateMonitor) EnsureSubscribed(vehicleID string) {
 	m.mu.Lock()
-	if _, exists := m.active[vehicleID]; exists {
-		m.mu.Unlock()
-		return
+	if cancelFed, exists := m.active[vehicleID]; exists {
+		if !m.fed[vehicleID] {
+			m.mu.Unlock()
+			return
+		}
+		// This account recorded the vehicle from another account's stream and is now the one to subscribe (that stream ended, or
+		// ownership moved here): the fed run gives way to a live one. Its releaseActive sees the successor and forgets nothing.
+		delete(m.active, vehicleID)
+		delete(m.activeCtx, vehicleID)
+		delete(m.fed, vehicleID)
+		if cancelFed != nil {
+			cancelFed()
+		}
 	}
 	if m.parent == nil {
 		m.mu.Unlock()
@@ -1604,7 +1631,16 @@ func (m *StateMonitor) SessionKind(vehicleID string) string {
 // of state from here on, and /api/state on this pod follows its
 // published snapshot.
 func (m *StateMonitor) Unsubscribe(vehicleID string) {
+	m.unsubscribeIf(vehicleID, nil)
+}
+
+// unsubscribeIf is Unsubscribe when cond (checked under m.mu with the entry; nil: always) holds. Reports whether it ran.
+func (m *StateMonitor) unsubscribeIf(vehicleID string, cond func() bool) bool {
 	m.mu.Lock()
+	if cond != nil && !cond() {
+		m.mu.Unlock()
+		return false
+	}
 	cancel, ok := m.active[vehicleID]
 	if ok {
 		// Drop the entry now so a concurrent EnsureSubscribed for a
@@ -1612,6 +1648,7 @@ func (m *StateMonitor) Unsubscribe(vehicleID string) {
 		// quick succession) doesn't see a stale cancel func.
 		delete(m.active, vehicleID)
 		delete(m.activeCtx, vehicleID)
+		delete(m.fed, vehicleID)
 	}
 	m.mu.Unlock()
 	// A lease hand-off: write any session the throttle left behind before the
@@ -1623,6 +1660,7 @@ func (m *StateMonitor) Unsubscribe(vehicleID string) {
 	if ok && cancel != nil {
 		cancel()
 	}
+	return true
 }
 
 // forgetVehicle drops this pod's per-vehicle state when it stops
@@ -1675,10 +1713,12 @@ func (m *StateMonitor) releaseActive(ctx context.Context, vehicleID string) {
 	case tracked && cur == ctx:
 		delete(m.active, vehicleID)
 		delete(m.activeCtx, vehicleID)
+		delete(m.fed, vehicleID)
 	case !tracked:
 		// Untracked (a monitor built without activeCtx): keep the old
 		// behavior.
 		delete(m.active, vehicleID)
+		delete(m.fed, vehicleID)
 	}
 	_, successor := m.active[vehicleID]
 	m.mu.Unlock()
@@ -3620,6 +3660,7 @@ func (m *StateMonitor) bondCharge(vehicleID, chargeID string) {
 // each other), updates cache.ChargerPowerKW, and triggers a recorder
 // pass. Shared by both the ChargingSession and Parallax subscribers.
 func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, sess *LiveSession) {
+	m.publishSession(vehicleID, sess)
 	m.mu.Lock()
 	if prev := m.lastSession[vehicleID]; prev != nil {
 		// Preserve IsRivianCharger once any source has reported it.
@@ -4460,6 +4501,7 @@ func (m *StateMonitor) RefreshVehicleInfo(ctx context.Context) error {
 	}
 	hook := m.vehicleInfoHook
 	m.infoRefreshedAt = m.clock()
+	m.noteListedLocked(vehicles)
 	m.mu.Unlock()
 	// Persist what was just fetched, outside the lock: no extra Rivian
 	// call, so vehicles.trim / image_url fill from the same two requests.
