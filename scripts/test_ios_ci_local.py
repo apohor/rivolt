@@ -167,5 +167,84 @@ class DiffBusy(unittest.TestCase):
         self.assertEqual(self.run_fn({}, ["argocd-diff-preview"]), "rc=0")
 
 
+class PendingStatuses(unittest.TestCase):
+    """The script announces every check as pending first, and never leaves one pending (wake false-green, Dec 6)."""
+
+    def setUp(self):
+        t = self.t = tempfile.mkdtemp()
+        os.makedirs(os.path.join(t, "bin")); os.makedirs(os.path.join(t, "home", "rivolt-worktrees")); os.makedirs(os.path.join(t, "scr"))
+        sh = open(os.path.join(ROOT, "scripts", "ios-ci-local.sh")).read()
+        open(os.path.join(t, "scr", "ios-ci-local.sh"), "w").write(sh)
+        # the fake runner: "list" prints the checks, "run" ends per RESULTS (check=rc) and writes a result file
+        open(os.path.join(t, "scr", "ios_ci_local_run.py"), "w").write(
+            "import sys, json, os\n"
+            "if sys.argv[1] == 'list':\n    print('build-test'); print('ui-tests (plan)'); print('ui-tests (rest)')\n"
+            "else:\n"
+            "    check = sys.argv[3]; res = sys.argv[sys.argv.index('--result') + 1]\n"
+            "    if os.environ.get('HANG') == check:\n        os.kill(os.getppid(), 15); import time; time.sleep(5)\n"
+            "    rc = int(dict(x.split('=') for x in os.environ['RESULTS'].split(';') if x).get(check, '0'))\n"
+            "    json.dump({'passedTests': 1, 'failedTests': 0, 'skippedTests': 0, 'totalTestCount': 1, 'seconds': 60, 'xcode': 'x', 'xcodegen': 'y'}, open(res, 'w'))\n"
+            "    sys.exit(rc)\n")
+        for tool in ("yq", "xcodegen", "xcodebuild"):
+            open(os.path.join(t, "bin", tool), "w").write("#!/bin/sh\necho '{}'\n")
+            os.chmod(os.path.join(t, "bin", tool), 0o755)
+        # gh: same-repo PR, a fixed head, and every statuses call appended to a log as "context state"
+        open(os.path.join(t, "bin", "gh"), "w").write(
+            "#!/bin/sh\n"
+            "case \"$*\" in\n"
+            "  *isCrossRepository*) echo false;;\n"
+            "  *headRefOid*) cat \"$T/head\";;\n"
+            "  api*statuses*) c=''; s=''; while [ $# -gt 0 ]; do case $1 in -f) shift; case $1 in context=*) c=${1#context=};; state=*) s=${1#state=};; esac;; esac; shift; done; echo \"$c $s\" >> \"$T/log\";;\n"
+            "esac\n")
+        os.chmod(os.path.join(t, "bin", "gh"), 0o755)
+        # a repo whose refs/pull/7/head is a commit that has the workflow file
+        repo = os.path.join(t, "scr")
+        g = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", *a], check=True, capture_output=True, text=True).stdout.strip()
+        g("init", "-q"); os.makedirs(os.path.join(repo, ".github", "workflows"))
+        open(os.path.join(repo, ".github", "workflows", "ios.yml"), "w").write("jobs: {}\n")
+        g("add", ".github"); g("commit", "-q", "-m", "x")
+        sha = g("rev-parse", "HEAD"); g("update-ref", "refs/pull/7/head", sha); g("remote", "add", "origin", repo)
+        open(os.path.join(t, "head"), "w").write(sha + "\n")
+
+    def run_script(self, extra=(), results="", hang=""):
+        t = self.t
+        env = dict(os.environ, PATH=os.path.join(t, "bin") + ":" + os.environ["PATH"], HOME=os.path.join(t, "home"), T=t,
+                   CI_LOCAL_LOCK=os.path.join(t, "lock"), RESULTS=results, HANG=hang)
+        subprocess.run(["bash", os.path.join(t, "scr", "ios-ci-local.sh"), "7", *extra], env=env, capture_output=True, text=True, timeout=60)
+        try:
+            return [l.split() for l in open(os.path.join(t, "log")).read().splitlines()]
+        except OSError:
+            return []
+
+    def states(self, log, check):
+        return [l[-1] for l in log if " ".join(l[:-1]) == "local/" + check]
+
+    def test_pending_first_then_terminal(self):
+        log = self.run_script()
+        self.assertEqual([" ".join(l[:-1]) for l in log[:3]], ["local/build-test", "local/ui-tests (plan)", "local/ui-tests (rest)"])
+        self.assertEqual([l[-1] for l in log[:3]], ["pending"] * 3)
+        for c in ("build-test", "ui-tests (plan)", "ui-tests (rest)"):
+            self.assertEqual(self.states(log, c), ["pending", "success"])
+
+    def test_only_limits_the_pending_set(self):
+        log = self.run_script(extra=["--only", "build-test"])
+        self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
+        self.assertEqual(self.states(log, "ui-tests (plan)"), [])
+
+    def test_cannot_run_is_error_not_pending(self):
+        log = self.run_script(results="ui-tests (plan)=2;ui-tests (rest)=1")
+        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "failure"])
+
+    def test_interrupt_resolves_pending_to_error(self):
+        log = self.run_script(hang="ui-tests (plan)")
+        self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
+        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
+
+    def test_no_status_flag_posts_nothing(self):
+        self.assertEqual(self.run_script(extra=["--no-status"]), [])
+
+
 if __name__ == "__main__":
     unittest.main()
