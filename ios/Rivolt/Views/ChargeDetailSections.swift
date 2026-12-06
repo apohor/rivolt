@@ -11,7 +11,6 @@ struct ChargeDetailSections: View {
     var calendar: Calendar = .current
 
     @Environment(AppState.self) private var state
-    @Environment(\.requestReview) private var requestReview
     @State private var model = ChargeCurveModel()
 
     var body: some View {
@@ -22,21 +21,15 @@ struct ChargeDetailSections: View {
         }
         .task(id: charge.id) { await model.load(source: state.client, charge: charge) }
         // The one place Rivolt asks for an App Store rating: a finished charge's detail, after the person has had a few seconds to look.
-        // Apple's own sheet, no screen of ours first; nothing is sent or logged. The rule is `ReviewPrompt`.
+        // Apple's own sheet, no screen of ours first; nothing is sent or logged. The rule is `ReviewPrompt`. It is asked with the foreground window
+        // scene: SwiftUI's `requestReview` environment action logged "Could not get scene to request a review" from this view and drew nothing on the
+        // simulator, while this form draws the sheet (development build; a TestFlight build never shows it). No scene in front: no ask, and the version's ask is not spent.
         .task(id: charge.id) {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled else { return }
             guard ReviewPrompt.isFinished(endedAt: charge.endedAt) else { return }
-            if ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion, isActive: UIApplication.shared.applicationState == .active) { askForRating() }
+            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+            if let scene, ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion, isActive: UIApplication.shared.applicationState == .active) { AppStore.requestReview(in: scene) }
         }
-    }
-
-    /// Apple's sheet, asked with the foreground window scene. SwiftUI's `requestReview` environment action logged "Could not get scene to
-    /// request a review" from this view on the simulator (iOS 26.2 and 27.2, one active scene, one key window) and drew nothing; the UIKit-scene form draws
-    /// the sheet in a development build. The environment action stays as the fallback when no scene is in front. (A TestFlight build never shows the sheet.)
-    private func askForRating() {
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        guard let scene else { requestReview(); return }
-        if #available(iOS 18.0, *) { AppStore.requestReview(in: scene) } else { SKStoreReviewController.requestReview(in: scene) }
     }
 }
