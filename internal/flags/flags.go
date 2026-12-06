@@ -31,6 +31,7 @@
 package flags
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -390,6 +391,52 @@ func (s *Store) loop(ctx context.Context) {
 	}
 }
 
+// Tracked is every flag name the Store reads.
+var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, InactiveAccountPurgeName}
+
+// Decode reads a stored value of one of the leniently read flags the way the
+// running code does: unknown keys are ignored and, when the value doesn't
+// decode at all, the flag's off state comes back with the error. Durations
+// are kept as stored; WakeSafetyState's CheckEvery and MaxHold clamp them.
+// The admin site shows a flag's effective state from this, so it can never
+// show off what the code treats as on. A name it doesn't cover is an error
+// and a nil state.
+func Decode(name string, raw []byte) (any, error) {
+	dec := func(dst any) error {
+		if len(bytes.TrimSpace(raw)) == 0 {
+			return nil
+		}
+		return json.Unmarshal(raw, dst)
+	}
+	switch name {
+	case SleepSafeName:
+		var st SleepSafeState
+		if err := dec(&st); err != nil {
+			return SleepSafeState{}, err
+		}
+		return st, nil
+	case InactiveAccountPurgeName:
+		var st InactivePurgeState
+		if err := dec(&st); err != nil {
+			return InactivePurgeState{}, err
+		}
+		return st, nil
+	case WakeSafetyName:
+		var st WakeSafetyState
+		if err := dec(&st); err != nil {
+			return WakeSafetyState{}, err
+		}
+		return st, nil
+	case StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName:
+		var st AudienceState
+		if err := dec(&st); err != nil {
+			return AudienceState{}, err
+		}
+		return st, nil
+	}
+	return nil, fmt.Errorf("flags: %q is not read leniently", name)
+}
+
 // refresh reads every tracked flag row from Postgres in one query
 // and swaps each into its respective snapshot pointer. Rows that
 // aren't present fall back to safe defaults (not-paused for the
@@ -397,9 +444,7 @@ func (s *Store) loop(ctx context.Context) {
 func (s *Store) refresh(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT name, value FROM flags WHERE name = ANY($1)`,
-		[]string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, InactiveAccountPurgeName})
+	rows, err := s.db.QueryContext(ctx, `SELECT name, value FROM flags WHERE name = ANY($1)`, Tracked)
 	if err != nil {
 		return fmt.Errorf("select flags: %w", err)
 	}
@@ -438,46 +483,32 @@ func (s *Store) refresh(ctx context.Context) error {
 			if err := json.Unmarshal(raw, &aiCallCap); err != nil {
 				return fmt.Errorf("decode flag %q: %w", name, err)
 			}
-		case SleepSafeName:
-			if err := json.Unmarshal(raw, &sleepSafe); err != nil {
-				return fmt.Errorf("decode flag %q: %w", name, err)
+		case SleepSafeName, StatementEmailName, DCFCAutoNetworkName, InactiveAccountPurgeName, RivianReceiptsName, LiveDestinationName, WakeSafetyName:
+			// These read leniently (Decode): unknown keys are ignored, and a row
+			// that doesn't decode reads as off, never as on, and never stops
+			// the other flags (kill switch included) from refreshing.
+			v, err := Decode(name, raw)
+			if err != nil {
+				s.logger.Warn("flags: malformed, treating as off", "flag", name, "err", err.Error())
 			}
-		case StatementEmailName:
-			// A malformed row reads as off (it only gates sends).
-			if err := json.Unmarshal(raw, &statementEmail); err != nil {
-				s.logger.Warn("flags: statement_email_enabled malformed, treating as off", "err", err.Error())
-				statementEmail = AudienceState{}
-			}
-		case DCFCAutoNetworkName:
-			// A malformed row reads as off (the feature is opt-in).
-			if err := json.Unmarshal(raw, &dcfcAutoNet); err != nil {
-				s.logger.Warn("flags: dcfc_auto_network malformed, treating as off", "err", err.Error())
-				dcfcAutoNet = AudienceState{}
-			}
-		case InactiveAccountPurgeName:
-			// It deletes data: a malformed row reads as off, never as on.
-			if err := json.Unmarshal(raw, &inactivePurge); err != nil {
-				s.logger.Warn("flags: inactive_account_purge malformed, treating as off", "err", err.Error())
-				inactivePurge = InactivePurgeState{}
-			}
-		case RivianReceiptsName:
-			// Extra upstream calls: a malformed row reads as off.
-			if err := json.Unmarshal(raw, &rivianReceipts); err != nil {
-				s.logger.Warn("flags: rivian_receipts malformed, treating as off", "err", err.Error())
-				rivianReceipts = AudienceState{}
-			}
-		case LiveDestinationName:
-			// A decoded destination is a precise location: a malformed row reads as off.
-			if err := json.Unmarshal(raw, &liveDest); err != nil {
-				s.logger.Warn("flags: live_destination malformed, treating as off", "err", err.Error())
-				liveDest = AudienceState{}
-			}
-		case WakeSafetyName:
-			// Experiment switches: a typo reads as all-off rather than
-			// freezing every other flag (kill switch included).
-			if err := json.Unmarshal(raw, &wakeSafety); err != nil {
-				s.logger.Warn("flags: wake_safety malformed, treating as off", "err", err.Error())
-				wakeSafety = WakeSafetyState{}
+			switch st := v.(type) {
+			case SleepSafeState:
+				sleepSafe = st
+			case InactivePurgeState:
+				inactivePurge = st
+			case WakeSafetyState:
+				wakeSafety = st
+			case AudienceState:
+				switch name {
+				case StatementEmailName:
+					statementEmail = st
+				case DCFCAutoNetworkName:
+					dcfcAutoNet = st
+				case RivianReceiptsName:
+					rivianReceipts = st
+				case LiveDestinationName:
+					liveDest = st
+				}
 			}
 		}
 	}

@@ -140,18 +140,52 @@ func (e Entry) Validate(raw json.RawMessage) (json.RawMessage, error) {
 	return out, nil
 }
 
-// Summary is what the audit log keeps of a value: switches and counts, never
-// the user or vehicle lists themselves. A value that does not decode
-// summarizes as {"malformed": true}.
-func (e Entry) Summary(raw json.RawMessage) map[string]any {
-	if e.summary == nil || e.validate == nil {
+// Effective is the stored value as the running code reads it (flags.Decode:
+// unknown keys ignored, durations clamped), so the admin site never shows a
+// flag off that the code treats as on. malformed: the value doesn't decode at
+// all, and the code reads the flag as off (the zero state is returned).
+func (e Entry) Effective(raw json.RawMessage) (state any, malformed bool) {
+	if e.validate == nil {
+		return nil, false
+	}
+	v, err := flags.Decode(e.Name, raw)
+	if v == nil {
+		return nil, false
+	}
+	if ws, ok := v.(flags.WakeSafetyState); ok {
+		ws.HoldCheckEvery, ws.HoldMax = ws.CheckEvery().String(), ws.MaxHold().String()
+		v = ws
+	}
+	return v, err != nil
+}
+
+// Warnings are what the strict check (Validate) finds wrong with a stored
+// value that the running code still reads: an unknown key, a duration out of
+// bounds (clamped), all combined with a list. Empty when the value is clean
+// or nothing is stored.
+func (e Entry) Warnings(raw json.RawMessage) []string {
+	if e.validate == nil || len(bytes.TrimSpace(raw)) == 0 {
 		return nil
 	}
-	if len(bytes.TrimSpace(raw)) == 0 {
-		raw = json.RawMessage("{}")
+	if _, err := e.validate(raw); err != nil {
+		return []string{strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": ")}
 	}
-	v, err := e.validate(raw)
-	if err != nil {
+	return nil
+}
+
+// Summary is what the audit log keeps of a value: switches and counts, never
+// the user or vehicle lists themselves. It describes the value as the running
+// code reads it (Effective); one that doesn't decode at all reads as off and
+// summarizes as {"malformed": true}.
+func (e Entry) Summary(raw json.RawMessage) map[string]any {
+	if e.summary == nil {
+		return nil
+	}
+	v, malformed := e.Effective(raw)
+	if v == nil {
+		return nil
+	}
+	if malformed {
 		return map[string]any{"malformed": true}
 	}
 	return e.summary(v)
@@ -359,7 +393,7 @@ func wakeSafety(raw json.RawMessage) (any, error) {
 	return out, nil
 }
 
-// Kept to 8 keys: the audit log keeps 20 per row, and a row holds the
+// Always 8 keys: the audit log keeps 20 per row, and a row holds the
 // before and the after.
 func wakeSafetySummary(v any) map[string]any {
 	st := v.(flags.WakeSafetyState)
@@ -368,12 +402,9 @@ func wakeSafetySummary(v any) map[string]any {
 		m[name+"_all"] = vs.All
 		m[name+"_count"] = len(vs.Vehicles)
 	}
-	if st.HoldCheckEvery != "" {
-		m["hold_check_every"] = st.HoldCheckEvery
-	}
-	if st.HoldMax != "" {
-		m["hold_max"] = st.HoldMax
-	}
+	// The durations as the code applies them (defaults filled in, clamped).
+	m["hold_check_every"] = st.CheckEvery().String()
+	m["hold_max"] = st.MaxHold().String()
 	return m
 }
 

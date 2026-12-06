@@ -100,6 +100,25 @@ func TestAdminConfigEndToEnd(t *testing.T) {
 	if version("sleep_safe_vehicles") != "" {
 		t.Fatal("refused write stored a row")
 	}
+	// null is not a value (it would be stored as {} with no summary).
+	if w := do("PUT", "/config/flags/dcfc_auto_network", `{"value":null}`); w.Code != 400 {
+		t.Fatalf("null value: %d %s", w.Code, w.Body)
+	}
+	// A vehicle Rivolt knows is accepted, and an unknown user id is refused
+	// (users are checked by uuid, on the primary key).
+	if _, err := pool.ExecContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id, model) VALUES ($1, '01-000000045', 'R1S')`, someone); err != nil {
+		t.Fatal(err)
+	}
+	if w := do("PUT", "/config/flags/sleep_safe_vehicles", `{"value":{"vehicles":["01-000000045"]}}`); w.Code != 200 {
+		t.Fatalf("known vehicle: %d %s", w.Code, w.Body)
+	}
+	if !fs.SleepSafe().Covers("01-000000045") {
+		t.Fatal("saved sleep-safe vehicle not in the cache")
+	}
+	const nobody = "00000000-0000-4000-8000-000000000099"
+	if w := do("PUT", "/config/flags/dcfc_auto_network", `{"value":{"users":["`+nobody+`"]}}`); w.Code != 400 || !strings.Contains(w.Body.String(), nobody) {
+		t.Fatalf("unknown user: %d %s", w.Code, w.Body)
+	}
 
 	// The listing shows the stored value and version.
 	w := do("GET", "/config", "")
@@ -164,5 +183,77 @@ func TestAdminConfigEndToEnd(t *testing.T) {
 				t.Fatalf("audit kept a user id under %s", k)
 			}
 		}
+	}
+}
+
+// A stored value the admin route would refuse still reads the way the code
+// reads it, and one that doesn't decode at all can't stop the other flags
+// (the kill switch included) from refreshing.
+func TestAdminConfigShowsWhatTheCodeReads(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	admin, err := db.EnsureUser(ctx, pool, "config-reads-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := flags.OpenStore(ctx, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Written over psql, the way these flags were set before the admin page.
+	for name, v := range map[string]string{
+		flags.RivianReceiptsName: `{"all":true,"note":"x"}`, // unknown key: the code reads it as on for everyone
+		flags.SleepSafeName:      `{"all":"yes"}`,           // doesn't decode: off
+		flags.KillSwitchName:     `{"paused":true}`,
+	} {
+		if _, err := pool.ExecContext(ctx, `INSERT INTO flags (name, value, updated_by) VALUES ($1, $2::jsonb, 'psql') ON CONFLICT (name) DO UPDATE SET value = EXCLUDED.value`, name, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Any write refreshes the cache; the undecodable sleep-safe row must not stop it.
+	if _, err := fs.SetIfUnchanged(ctx, flags.DCFCAutoNetworkName, json.RawMessage(`{"all":true}`), admin.String(), time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if !fs.KillSwitch().Paused || !fs.RivianReceipts().Enabled(admin.String()) || !fs.DCFCAutoNetwork().All {
+		t.Fatalf("refresh stalled: kill %+v receipts %+v dcfc %+v", fs.KillSwitch(), fs.RivianReceipts(), fs.DCFCAutoNetwork())
+	}
+	if fs.SleepSafe().All {
+		t.Fatal("an undecodable sleep-safe row must read as off")
+	}
+
+	w := httptest.NewRecorder()
+	handleAdminConfigGet(fs)(w, httptest.NewRequest(http.MethodGet, "/config", nil))
+	var list struct {
+		Items []struct {
+			Name      string          `json:"name"`
+			Effective json.RawMessage `json:"effective"`
+			Malformed bool            `json:"malformed"`
+			Warnings  []string        `json:"warnings"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range list.Items {
+		switch it.Name {
+		case flags.RivianReceiptsName:
+			if it.Malformed || !strings.Contains(string(it.Effective), `"all":true`) || len(it.Warnings) != 1 {
+				t.Fatalf("receipts on for everyone must show on, with a warning: %+v %s", it, it.Effective)
+			}
+		case flags.SleepSafeName:
+			if !it.Malformed || strings.Contains(string(it.Effective), `"all":true`) {
+				t.Fatalf("undecodable sleep-safe must show malformed and off: %+v %s", it, it.Effective)
+			}
+		}
+	}
+	// The audit's before is the value as read: on for everyone, not just "malformed".
+	e, _ := adminconfig.Find(flags.RivianReceiptsName)
+	if b := configAuditSpec(fs, e).beforeCtx(ctx); b["all"] != true || b["malformed"] != nil {
+		t.Fatalf("audit before %v", b)
 	}
 }

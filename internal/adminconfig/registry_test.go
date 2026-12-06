@@ -3,7 +3,9 @@ package adminconfig
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/apohor/rivolt/internal/flags"
 )
@@ -27,6 +29,11 @@ func TestRegistry_NamesAreUniqueAndEditableEntriesValidate(t *testing.T) {
 		if e.Editable && (e.validate == nil || e.summary == nil) {
 			t.Fatalf("%s is editable but has no check or summary", e.Name)
 		}
+		if e.Editable {
+			if _, err := flags.Decode(e.Name, nil); err != nil {
+				t.Fatalf("%s is editable but flags.Decode doesn't read it, so its effective state can't be shown: %v", e.Name, err)
+			}
+		}
 		if !e.Editable && e.EditedAt == "" {
 			t.Fatalf("%s is listed only, so it must say where it is edited", e.Name)
 		}
@@ -35,8 +42,7 @@ func TestRegistry_NamesAreUniqueAndEditableEntriesValidate(t *testing.T) {
 		}
 	}
 	// Every flag the running code reads is in the registry.
-	for _, n := range []string{flags.KillSwitchName, flags.TripPlannerEnabledName, flags.SignupCapName, flags.AICallCapName, flags.SleepSafeName,
-		flags.WakeSafetyName, flags.StatementEmailName, flags.DCFCAutoNetworkName, flags.RivianReceiptsName, flags.LiveDestinationName, flags.InactiveAccountPurgeName} {
+	for _, n := range flags.Tracked {
 		if !seen[n] {
 			t.Fatalf("%s missing from the registry", n)
 		}
@@ -109,8 +115,60 @@ func TestSummary_CountsNotLists(t *testing.T) {
 	if s["hold_asleep_count"] != 2 || s["hold_max"] != "1h0m0s" || len(s) > 8 {
 		t.Fatalf("wake summary %v", s)
 	}
-	if s := entry(t, flags.InactiveAccountPurgeName).Summary(json.RawMessage(`{"bogus":1}`)); s["malformed"] != true {
-		t.Fatalf("malformed summary %v", s)
+	// An unknown key is ignored by the running code, so the summary is the
+	// value as read, not "malformed".
+	if s := entry(t, flags.InactiveAccountPurgeName).Summary(json.RawMessage(`{"bogus":1}`)); s["malformed"] != nil || s["all"] != false || s["dry_run"] != false {
+		t.Fatalf("unknown-key summary %v", s)
+	}
+	// Only a value that doesn't decode at all (the code reads it as off) is malformed.
+	for _, in := range []string{`{"all":"yes"}`, `[1]`, `not json`} {
+		if s := entry(t, flags.InactiveAccountPurgeName).Summary(json.RawMessage(in)); s["malformed"] != true || len(s) != 1 {
+			t.Fatalf("malformed summary of %s: %v", in, s)
+		}
+	}
+}
+
+// What the admin site shows must match what the code does: the lenient read
+// (flags.Decode) decides on or off, and the strict check only warns.
+func TestEffective_MatchesTheRunningCode(t *testing.T) {
+	cases := []struct {
+		name, in  string
+		on        func(v any) bool // the effective state, as the code would act on it
+		warn      string           // a substring of the one warning; "" for none
+		malformed bool
+	}{
+		{flags.RivianReceiptsName, `{"all":true,"note":"x"}`, func(v any) bool { return v.(flags.AudienceState).Enabled(u1) }, `"note"`, false},
+		{flags.DCFCAutoNetworkName, `{"users":["` + u1 + `"],"extra":[1]}`, func(v any) bool { return v.(flags.AudienceState).Enabled(u1) }, `"extra"`, false},
+		{flags.InactiveAccountPurgeName, `{"all":true,"note":"x"}`, func(v any) bool { return v.(flags.InactivePurgeState).Enabled(u1) }, `"note"`, false},
+		{flags.InactiveAccountPurgeName, `{"all":true,"dry_run":true}`, func(v any) bool { return v.(flags.InactivePurgeState).Enabled(u1) }, "", false},
+		{flags.SleepSafeName, `{"all":true,"vehicles":["01-000000001"]}`, func(v any) bool { return v.(flags.SleepSafeState).Covers("01-000000002") }, "cannot be combined", false},
+		{flags.WakeSafetyName, `{"hold_asleep":{"all":true},"hold_max":"3h"}`, func(v any) bool {
+			w := v.(flags.WakeSafetyState)
+			return w.HoldAsleep.Covers("01-000000001") && w.MaxHold() == 2*time.Hour
+		}, "hold_max", false},
+		{flags.RivianReceiptsName, `{"all":"yes"}`, func(v any) bool { return v.(flags.AudienceState).Enabled(u1) }, "", true},
+	}
+	for _, c := range cases {
+		e := entry(t, c.name)
+		v, malformed := e.Effective(json.RawMessage(c.in))
+		if malformed != c.malformed {
+			t.Errorf("%s %s: malformed = %v, want %v", c.name, c.in, malformed, c.malformed)
+		}
+		// The code's own read of the same bytes.
+		code, _ := flags.Decode(c.name, []byte(c.in))
+		if want := !c.malformed && c.on(code); c.on(v) != want {
+			t.Errorf("%s %s: shown on = %v, code reads on = %v", c.name, c.in, c.on(v), want)
+		}
+		w := e.Warnings(json.RawMessage(c.in))
+		if c.warn == "" && !c.malformed && len(w) != 0 {
+			t.Errorf("%s %s: warnings %v, want none", c.name, c.in, w)
+		}
+		if c.warn != "" && (len(w) != 1 || !strings.Contains(w[0], c.warn)) {
+			t.Errorf("%s %s: warnings %v, want one naming %s", c.name, c.in, w, c.warn)
+		}
+	}
+	if s := entry(t, flags.WakeSafetyName).Summary(json.RawMessage(`{"hold_max":"3h"}`)); s["hold_max"] != "2h0m0s" {
+		t.Errorf("clamped duration summarizes as %v, want 2h0m0s (what the code applies)", s["hold_max"])
 	}
 }
 

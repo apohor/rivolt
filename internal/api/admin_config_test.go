@@ -162,7 +162,12 @@ func TestAdminConfigPut_UnknownIdsRefused(t *testing.T) {
 func TestAdminConfigGet_ListsRegistryWithVersionsAndMalformed(t *testing.T) {
 	st := newFakeConfigStore()
 	at := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	// An unknown key: the code ignores it and reads the rest.
 	st.rows[flags.SleepSafeName] = flags.Row{Name: flags.SleepSafeName, Value: json.RawMessage(`{"vehicle":["01-1"]}`), UpdatedAt: at, UpdatedBy: "ops"}
+	// On for everyone as the code reads it, with a stray key: must show on, with a warning.
+	st.rows[flags.InactiveAccountPurgeName] = flags.Row{Name: flags.InactiveAccountPurgeName, Value: json.RawMessage(`{"all":true,"note":"x"}`), UpdatedAt: at}
+	// Doesn't decode: the code reads it as off.
+	st.rows[flags.WakeSafetyName] = flags.Row{Name: flags.WakeSafetyName, Value: json.RawMessage(`{"capture_off":"everyone"}`), UpdatedAt: at}
 	w := httptest.NewRecorder()
 	handleAdminConfigGet(st)(w, httptest.NewRequest(http.MethodGet, "/api/admin/config", nil))
 	if w.Code != http.StatusOK {
@@ -176,6 +181,10 @@ func TestAdminConfigGet_ListsRegistryWithVersionsAndMalformed(t *testing.T) {
 			UpdatedAt *time.Time `json:"updated_at"`
 			UpdatedBy string     `json:"updated_by"`
 			Malformed bool       `json:"malformed"`
+			Warnings  []string   `json:"warnings"`
+			Effective struct {
+				All bool `json:"all"`
+			} `json:"effective"`
 		} `json:"items"`
 		Refresh int `json:"refresh_seconds"`
 	}
@@ -188,8 +197,16 @@ func TestAdminConfigGet_ListsRegistryWithVersionsAndMalformed(t *testing.T) {
 	for _, it := range resp.Items {
 		switch it.Name {
 		case flags.SleepSafeName:
-			if !it.Malformed || it.UpdatedAt == nil || !it.UpdatedAt.Equal(at) || it.UpdatedBy != "ops" {
+			if it.Malformed || len(it.Warnings) != 1 || !strings.Contains(it.Warnings[0], `"vehicle"`) || it.UpdatedAt == nil || !it.UpdatedAt.Equal(at) || it.UpdatedBy != "ops" {
 				t.Fatalf("sleep safe %+v", it)
+			}
+		case flags.InactiveAccountPurgeName:
+			if it.Malformed || !it.Effective.All || len(it.Warnings) != 1 || !strings.Contains(it.Warnings[0], `"note"`) {
+				t.Fatalf("purge on for everyone with a stray key must show on, with a warning: %+v", it)
+			}
+		case flags.WakeSafetyName:
+			if !it.Malformed {
+				t.Fatalf("undecodable wake safety must read malformed (off): %+v", it)
 			}
 		case flags.RivianReceiptsName:
 			if it.UpdatedAt != nil || it.Malformed || !it.Editable {

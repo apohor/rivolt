@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"database/sql"
 	"encoding/json"
@@ -39,9 +40,17 @@ type configItem struct {
 	Value     json.RawMessage `json:"value"`
 	UpdatedAt *time.Time      `json:"updated_at"` // null: no row stored (the flag reads as its default)
 	UpdatedBy string          `json:"updated_by,omitempty"`
-	// Malformed: the stored value does not pass the entry's check (the
-	// running code reads such a value as off).
+	// Effective is the value as the running code reads it (unknown keys
+	// ignored, durations clamped); the UI shows on or off from this, never
+	// from the strict check.
+	Effective any `json:"effective,omitempty"`
+	// Malformed: the stored value doesn't decode at all, so the running code
+	// reads the flag as off (Effective is the off state).
 	Malformed bool `json:"malformed,omitempty"`
+	// Warnings: what the strict check (the one a change must pass) finds
+	// wrong with a stored value the code still reads, e.g. an unknown key or
+	// a clamped duration. Saving it again through this route cleans it.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 func newConfigItem(e adminconfig.Entry, row flags.Row) configItem {
@@ -49,11 +58,10 @@ func newConfigItem(e adminconfig.Entry, row flags.Row) configItem {
 	if !row.Missing {
 		at := row.UpdatedAt
 		it.UpdatedAt = &at
-		if e.Editable {
-			if _, err := e.Validate(row.Value); err != nil {
-				it.Malformed = true
-			}
-		}
+	}
+	if e.Editable {
+		it.Effective, it.Malformed = e.Effective(row.Value)
+		it.Warnings = e.Warnings(row.Value)
 	}
 	return it
 }
@@ -96,8 +104,8 @@ func handleAdminConfigFlagPut(store configFlagStore, refs refChecker, e admincon
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad request: " + err.Error()})
 			return
 		}
-		if len(req.Value) == 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "value is required"})
+		if v := bytes.TrimSpace(req.Value); len(v) == 0 || bytes.Equal(v, []byte("null")) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "value is required (an object; {} turns the setting off)"})
 			return
 		}
 		var ifAt time.Time
@@ -204,7 +212,7 @@ func dbRefChecker(d *sql.DB) refChecker {
 			}
 			return rows.Err()
 		}
-		if err := check(`SELECT id FROM unnest($1::text[]) AS t(id) WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id::text = t.id)`, refs.Users); err != nil {
+		if err := check(`SELECT id::text FROM unnest($1::uuid[]) AS t(id) WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.id = t.id)`, refs.Users); err != nil {
 			return nil, err
 		}
 		if err := check(`SELECT id FROM unnest($1::text[]) AS t(id) WHERE NOT EXISTS (SELECT 1 FROM vehicles v WHERE v.rivian_vehicle_id = t.id)`, refs.Vehicles); err != nil {
