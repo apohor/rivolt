@@ -267,15 +267,69 @@ func TestAdminConfigEndToEnd(t *testing.T) {
 			t.Fatalf("row %d revertible %v, want %v", row.ID, row.Revertible, want)
 		}
 	}
-	// Purge drops the kept values with their audit rows.
-	if _, err := pool.ExecContext(ctx, `UPDATE flag_history SET at = now() - interval '800 days'; UPDATE admin_audit SET at = now() - interval '800 days'`); err != nil {
+	// A revert must name a change to the same setting.
+	if w := do("PUT", "/config/flags/dcfc_auto_network", `{"value":{},"revert_of":`+strconv.FormatInt(ids[2], 10)+`}`); w.Code != 400 {
+		t.Fatalf("revert_of naming another setting: %d %s", w.Code, w.Body)
+	}
+
+	// Purge drops the kept values with their audit rows, by the audit row: a history row is written a moment
+	// after its audit row, so here the audit row is just past the cutoff and its history just inside it.
+	cutoff := `now() - interval '730 days'`
+	if _, err := pool.ExecContext(ctx, `UPDATE admin_audit SET at = `+cutoff+` - interval '500 milliseconds' WHERE id = $1;`, ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := auditStore.Purge(ctx); err != nil {
+	if _, err := pool.ExecContext(ctx, `UPDATE flag_history SET at = `+cutoff+` + interval '500 milliseconds' WHERE audit_id = $1`, ids[0]); err != nil {
 		t.Fatal(err)
 	}
-	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM flag_history`).Scan(&hist); err != nil || hist != 0 {
-		t.Fatalf("flag_history after purge %d (%v)", hist, err)
+	if n, err := auditStore.Purge(ctx); err != nil || n != 1 {
+		t.Fatalf("purge %d (%v), want 1 audit row", n, err)
+	}
+	if code, _ := get(ids[0]); code != http.StatusNotFound {
+		t.Fatalf("history of a purged audit row still served: %d", code)
+	}
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM flag_history WHERE audit_id = $1`, ids[0]).Scan(&hist); err != nil || hist != 0 {
+		t.Fatalf("history of a purged audit row kept: %d (%v)", hist, err)
+	}
+	if code, _ := get(ids[2]); code != 200 {
+		t.Fatalf("history of a kept audit row: %d", code)
+	}
+}
+
+// The history row and the flag change are one write: if the history can't be written, the flag is not
+// changed either (moving the insert after the commit fails this).
+func TestAdminConfigHistoryIsAtomicWithTheChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	fs, err := flags.OpenStore(ctx, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := fs.SetIfUnchanged(ctx, flags.RivianReceiptsName, json.RawMessage(`{"all":true}`), "a", time.Time{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// History for audit row 4242 already exists, so writing it again fails.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO flag_history (audit_id, name, after) VALUES (4242, 'x', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.SetIfUnchanged(ctx, flags.RivianReceiptsName, json.RawMessage(`{}`), "b", at, 4242); err == nil {
+		t.Fatal("the write succeeded although its history could not be written")
+	}
+	rows, err := fs.Rows(ctx, []string{flags.RivianReceiptsName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rows[flags.RivianReceiptsName]
+	if !got.UpdatedAt.Equal(at) || got.UpdatedBy != "a" || !strings.Contains(string(got.Value), "true") {
+		t.Fatalf("the flag changed without its history: %+v", got)
+	}
+	if !fs.RivianReceipts().All {
+		t.Fatal("the cache moved without the write")
 	}
 }
 

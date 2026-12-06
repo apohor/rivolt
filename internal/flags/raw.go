@@ -124,12 +124,14 @@ type HistoryRow struct {
 // ErrNoHistory: no change is recorded for that audit row.
 var ErrNoHistory = errors.New("no flag history for that audit row")
 
-// History returns the change recorded for an admin_audit row.
+// History returns the change recorded for an admin_audit row that still
+// exists (a purged audit row's history is never served).
 func (s *Store) History(ctx context.Context, auditID int64) (HistoryRow, error) {
 	h := HistoryRow{AuditID: auditID}
 	var before, after []byte
 	err := s.db.QueryRowContext(ctx,
-		`SELECT name, before, after, actor, at FROM flag_history WHERE audit_id = $1`, auditID).Scan(&h.Name, &before, &after, &h.Actor, &h.At)
+		`SELECT h.name, h.before, h.after, h.actor, h.at FROM flag_history h
+		 JOIN admin_audit a ON a.id = h.audit_id WHERE h.audit_id = $1`, auditID).Scan(&h.Name, &before, &after, &h.Actor, &h.At)
 	if errors.Is(err, sql.ErrNoRows) {
 		return h, ErrNoHistory
 	}

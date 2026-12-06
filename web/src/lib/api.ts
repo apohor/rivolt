@@ -2747,6 +2747,8 @@ export type AdminConfigHistory = {
   before_missing: boolean; // no row was stored: the value before is the default
   before_effective: unknown; // the value before, as the code reads it
   before_malformed?: boolean;
+  after: unknown; // the value that change stored
+  changed_since: boolean; // the setting changed again after it: reverting also undoes the later changes
   item: AdminConfigItem;
 };
 

@@ -127,6 +127,18 @@ func handleAdminConfigFlagPut(store configFlagStore, refs refChecker, e admincon
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("type %s to confirm this change", e.Name), "confirm_required": true})
 			return
 		}
+		// A revert must name a recorded change to this same setting.
+		if req.RevertOf != 0 {
+			h, err := store.History(r.Context(), req.RevertOf)
+			if err != nil && !errors.Is(err, flags.ErrNoHistory) {
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not read the change being reverted"})
+				return
+			}
+			if err != nil || h.Name != e.Name {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "revert_of must name a recorded change to this setting"})
+				return
+			}
+		}
 		value, err := e.Validate(req.Value)
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
@@ -170,6 +182,7 @@ func handleAdminConfigFlagPut(store configFlagStore, refs refChecker, e admincon
 // the code reads it (what Revert proposes) and the setting as it is now.
 func handleAdminConfigHistory(store configFlagStore) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store") // full flag values, user ids included
 		if store == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "flags store unavailable"})
 			return
@@ -204,12 +217,24 @@ func handleAdminConfigHistory(store configFlagStore) http.HandlerFunc {
 			raw = json.RawMessage("{}")
 		}
 		before, malformed := e.Effective(raw)
+		item := newConfigItem(e, rows[e.Name])
+		// changed_since: the setting reads differently now than right after that change, so reverting it
+		// also undoes what was changed later.
+		after, _ := e.Effective(h.After)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"audit_id": h.AuditID, "name": h.Name, "at": h.At, "actor": h.Actor,
 			"before": h.Before, "before_missing": h.Before == nil, "before_effective": before, "before_malformed": malformed,
-			"item": newConfigItem(e, rows[e.Name]),
+			"after": h.After, "after_effective": after, "changed_since": !sameJSON(after, item.Effective),
+			"item": item,
 		})
 	}
+}
+
+// sameJSON compares two decoded values by their JSON (maps marshal with sorted keys).
+func sameJSON(a, b any) bool {
+	x, err1 := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && bytes.Equal(x, y)
 }
 
 // configAuditSpec audits one registry entry's route: the summary of the

@@ -192,9 +192,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
   const before = item.malformed ? {} : item.effective;
   const [initial] = useState(() => JSON.stringify(draft));
   // Nothing to save when the draft is what was loaded, unless the stored value needs cleaning up.
-  const unchanged = revert
-    ? sameValue(draft, JSON.parse(initial)) ? !item.malformed && sameValue(revert.before_effective, item.effective) : false
-    : !item.malformed && !(item.warnings?.length) && sameValue(draft, JSON.parse(initial));
+  const unchanged = !item.malformed && (revert ? !reviewLines(item.shape, before, draft).some((l) => l.changed) : !(item.warnings?.length) && sameValue(draft, JSON.parse(initial)));
   const needsUsers = (item.shape === "audience" || item.shape === "inactive_purge") && aud === "selected" && users.length === 0;
 
   const save = useMutation({
@@ -303,6 +301,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
         <p data-setting-revert className="text-xs text-neutral-300">
           Reverting the change of {formatDateTime(revert.at)}: this starts from the value before it
           {revert.before_missing ? " (never set, the default)" : ""}. {unchanged ? "The setting already has that value." : "Review it against the value stored now."}
+          {revert.changed_since && <strong className="block text-amber-300">The setting was changed again after that change; reverting it also undoes those later changes.</strong>}
         </p>
       )}
       {stale && (

@@ -298,6 +298,22 @@ func TestAdminConfigHistory_RevertProposesTheValueBefore(t *testing.T) {
 	if w.Code != 200 {
 		t.Fatalf("history: %d %s", w.Code, w.Body)
 	}
+	if cc := w.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Fatalf("Cache-Control %q, want no-store (the body holds user ids)", cc)
+	}
+	var since struct {
+		ChangedSince bool            `json:"changed_since"`
+		After        json.RawMessage `json:"after"`
+	}
+	_ = json.Unmarshal(w.Body.Bytes(), &since)
+	if since.ChangedSince || string(since.After) != `{"all":true}` {
+		t.Fatalf("change 8 is the latest: %+v", since)
+	}
+	// Change 7 was followed by change 8: reverting it also undoes that.
+	_ = json.Unmarshal(getConfigHistory(t, st, "7").Body.Bytes(), &since)
+	if !since.ChangedSince {
+		t.Fatal("change 7 was changed since, and the history must say so")
+	}
 	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
 		t.Fatal(err)
 	}
@@ -341,5 +357,22 @@ func TestConfigAuditSpec_RecordsRevertOf(t *testing.T) {
 	}
 	if d := configAuditSpec(nil, e).custom(map[string]any{"value": map[string]any{}, "revert_of": "41"}); d["revert_of"] != nil {
 		t.Fatalf("a non-number revert_of was kept: %v", d)
+	}
+}
+
+// revert_of must name a recorded change to the same setting; anything else is refused before a write.
+func TestAdminConfigPut_RevertOfMustNameAChangeToThisSetting(t *testing.T) {
+	st := newFakeConfigStore()
+	st.history = map[int64]flags.HistoryRow{5: {AuditID: 5, Name: flags.DCFCAutoNetworkName}, 6: {AuditID: 6, Name: flags.RivianReceiptsName}}
+	for _, id := range []string{"5", "99"} {
+		if w := putConfig(t, st, nil, flags.RivianReceiptsName, `{"value":{},"if_updated_at":"","revert_of":`+id+`}`); w.Code != http.StatusBadRequest {
+			t.Fatalf("revert_of %s: %d %s", id, w.Code, w.Body)
+		}
+	}
+	if st.writes != 0 {
+		t.Fatal("a refused revert wrote")
+	}
+	if w := putConfig(t, st, nil, flags.RivianReceiptsName, `{"value":{},"if_updated_at":"","revert_of":6}`); w.Code != http.StatusOK {
+		t.Fatalf("revert_of 6: %d %s", w.Code, w.Body)
 	}
 }

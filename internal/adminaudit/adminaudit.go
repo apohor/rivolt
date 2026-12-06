@@ -234,15 +234,17 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Row, int64, error) {
 // Purge deletes rows older than the retention window, and the flag values
 // kept for them (flag_history).
 func (s *Store) Purge(ctx context.Context) (int64, error) {
-	window := fmt.Sprintf("%d seconds", int(Retention.Seconds()))
-	if _, err := s.db.ExecContext(ctx, `DELETE FROM flag_history WHERE at < now() - $1::interval`, window); err != nil {
-		return 0, err
-	}
-	res, err := s.db.ExecContext(ctx, `DELETE FROM admin_audit WHERE at < now() - $1::interval`, window)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	// History goes by its audit row's id, not its own time (written a moment later), so no history row
+	// outlives its audit row; one whose audit row is already gone (an older purge) goes too.
+	var n int64
+	err := s.db.QueryRowContext(ctx, `
+		WITH gone AS (DELETE FROM admin_audit WHERE at < now() - $1::interval RETURNING id),
+		     hist AS (DELETE FROM flag_history h
+		               WHERE h.audit_id IN (SELECT id FROM gone)
+		                  OR NOT EXISTS (SELECT 1 FROM admin_audit a WHERE a.id = h.audit_id))
+		SELECT count(*) FROM gone`,
+		fmt.Sprintf("%d seconds", int(Retention.Seconds()))).Scan(&n)
+	return n, err
 }
 
 // MarkRevertible sets Revertible on the successful rows that have a

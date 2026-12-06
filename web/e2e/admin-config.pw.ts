@@ -311,8 +311,9 @@ test("a wake duration stored with other capitals is kept, not dropped", async ({
 const auditRow = (id: number, name: string, revertible: boolean) => ({
   id, at: ago(2 * H), actor_user_id: U1, action: `flag.${name}`, target_type: "flag", target_id: name, details: {}, ip: "10.0.0.1", outcome: "ok", status: 200, revertible,
 });
-const HIST = (before: unknown, at = "2026-12-01T09:00:00Z") => ({
-  audit_id: 41, name: "dcfc_auto_network", at, before, before_missing: before === null, before_effective: before ?? {}, item: ITEMS()[2],
+const HIST = (before: unknown, changedSince = false) => ({
+  audit_id: 41, name: "dcfc_auto_network", at: "2026-12-01T09:00:00Z", before, before_missing: before === null, before_effective: before ?? {},
+  after: { users: [U2] }, changed_since: changedSince, item: ITEMS()[2],
 });
 
 test("Revert… on an audit row opens the editor at the value before, and saves it as a revert", async ({ page }) => {
@@ -340,6 +341,7 @@ test("a revert to the value already stored has nothing to save", async ({ page }
   await open(page, { to: "/admin/config?revert=41", history: { "41": HIST({ users: [U2] }) } });
   const r = row(page, "dcfc_auto_network");
   await expect(r.locator("[data-setting-revert]")).toContainText("The setting already has that value.");
+  await expect(r.locator("[data-setting-revert]")).not.toContainText("changed again");
   await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
   await r.getByRole("button", { name: "Close" }).click();
   await expect(page).toHaveURL(/\/admin\/config$/);
@@ -361,4 +363,16 @@ test("a change that can't be reverted says so and opens no editor", async ({ pag
   await open(page, { to: "/admin/config?revert=99" });
   await expect(page.getByText("Can't revert that change")).toBeVisible();
   await expect(page.locator("[data-setting-editor]")).toHaveCount(0);
+});
+
+test("reverting a change that was changed again says so, and editing back to the stored value can't be saved", async ({ page }) => {
+  await open(page, { to: "/admin/config?revert=41", history: { "41": HIST({ users: [U1] }, true) } });
+  const r = row(page, "dcfc_auto_network");
+  await expect(r.locator("[data-setting-revert]")).toContainText("reverting it also undoes those later changes");
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeEnabled();
+  // Edited back to what is stored now (Ann only): nothing would change.
+  await r.getByRole("checkbox", { name: /Owner/ }).uncheck();
+  await r.getByRole("searchbox", { name: /Search users/ }).fill("ann");
+  await r.getByRole("checkbox", { name: /Ann/ }).check();
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
 });
