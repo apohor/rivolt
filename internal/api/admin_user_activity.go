@@ -17,6 +17,7 @@ import (
 //	GET  /api/admin/users/{id}/timeline?before=&limit=   newest first; next_before (time~kind~key) pages
 //	GET  /api/admin/users/{id}/sessions                   live sessions (no token, no IP)
 //	POST /api/admin/users/{id}/sessions/{sid}/revoke      audited (user.session_revoke)
+//	GET  /api/admin/users/{id}/errors                     reauth gate, failed imports, receipts sync
 //
 // Read only except the revoke, and all on the system pool: these read another
 // user's rows.
@@ -109,5 +110,26 @@ func handleAdminUserSessionRevoke(s sessionRevoker) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"revoked": true})
+	}
+}
+
+// handleAdminUserErrors — GET /api/admin/users/{id}/errors: what is failing for the account now (the
+// Rivian reauth gate, failed imports, the receipts sync). Error texts are cut to 300 characters.
+func handleAdminUserErrors(d *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := adminTarget(w, r, d)
+		if !ok {
+			return
+		}
+		e, err := db.AdminUserErrorsFor(r.Context(), d, user)
+		if err != nil {
+			serverError(w, r, "admin user errors", err)
+			return
+		}
+		if e == nil {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "user not found"})
+			return
+		}
+		writeJSON(w, http.StatusOK, e)
 	}
 }

@@ -243,3 +243,76 @@ func TestAdminUserSessionRevokeIsAudited(t *testing.T) {
 		t.Fatalf("audited sids %q, want [%s, none]", sids, f.sid)
 	}
 }
+
+// Errors: the reauth gate with its reason, failed imports only (newest first, no file name, long errors
+// cut), the receipts sync state, and 404 for an unknown user.
+func TestAdminUserErrors(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	user, err := db.EnsureUser(ctx, pool, "errors-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	quiet, err := db.EnsureUser(ctx, pool, "errors-quiet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	exec(`UPDATE users SET needs_reauth = true, needs_reauth_reason = 'refresh token rejected', needs_reauth_at = $2 WHERE id = $1`, user, now)
+	exec(`INSERT INTO imports (user_id, source, filename, started_at, error) VALUES ($1, 'electrafi', 'private-file.csv', $2, $3)`, user, now.Add(-time.Hour), strings.Repeat("x", 1000))
+	exec(`INSERT INTO imports (user_id, source, filename, started_at, error) VALUES ($1, 'teslafi', 'other.csv', $2, 'bad header')`, user, now.Add(-2*time.Hour))
+	exec(`INSERT INTO imports (user_id, source, filename, started_at) VALUES ($1, 'electrafi', 'fine.csv', $2)`, user, now)
+	exec(`INSERT INTO rivian_receipt_sync (user_id, last_attempt_at, last_error) VALUES ($1, $2, 'upstream 503')`, user, now)
+
+	r := chi.NewRouter()
+	r.Get("/users/{id}/errors", handleAdminUserErrors(pool))
+	get := func(id string) (int, string) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/users/"+id+"/errors", nil))
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("no no-store")
+		}
+		return w.Code, w.Body.String()
+	}
+	code, body := get(user.String())
+	if code != 200 {
+		t.Fatalf("errors %d %s", code, body)
+	}
+	var e db.AdminUserErrors
+	if err := json.Unmarshal([]byte(body), &e); err != nil {
+		t.Fatal(err)
+	}
+	if !e.Reauth.Needed || e.Reauth.Reason != "refresh token rejected" || e.Reauth.At == nil {
+		t.Fatalf("reauth %+v", e.Reauth)
+	}
+	if len(e.FailedImports) != 2 || e.FailedImports[0].Source != "electrafi" || e.FailedImports[1].Error != "bad header" || len([]rune(e.FailedImports[0].Error)) != 300 {
+		t.Fatalf("failed imports %+v", e.FailedImports)
+	}
+	if e.Receipts == nil || e.Receipts.LastError != "upstream 503" || e.Receipts.LastSuccessAt != nil {
+		t.Fatalf("receipts %+v", e.Receipts)
+	}
+	if strings.Contains(body, ".csv") {
+		t.Fatalf("a file name leaked: %s", body)
+	}
+	code, body = get(quiet.String())
+	if code != 200 || !strings.Contains(body, `"failed_imports":[]`) || strings.Contains(body, "receipts") || strings.Contains(body, `"needed":true`) {
+		t.Fatalf("quiet user %d %s", code, body)
+	}
+	if code, _ := get(uuid.NewString()); code != 404 {
+		t.Fatalf("unknown user %d", code)
+	}
+	if code, _ := get("nope"); code != 400 {
+		t.Fatalf("bad id %d", code)
+	}
+}

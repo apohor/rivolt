@@ -1641,6 +1641,7 @@ func New(d Deps) http.Handler {
 				// The user page's Timeline and Sessions (internal/db/admin_user_timeline.go).
 				r.Get("/users/{id}/timeline", handleAdminUserTimeline(d.SystemDB))
 				r.Get("/users/{id}/sessions", handleAdminUserSessions(d.SystemDB, d.AdminSessionRevoker != nil))
+				r.Get("/users/{id}/errors", handleAdminUserErrors(d.SystemDB))
 				if d.AdminSessionRevoker != nil {
 					r.With(audit(auditSpec{action: "user.session_revoke", targetType: "user", idParam: "id", userTarget: true, urlParams: []string{"sid"}})).
 						Post("/users/{id}/sessions/{sid}/revoke", handleAdminUserSessionRevoke(d.AdminSessionRevoker))
