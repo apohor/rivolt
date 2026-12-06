@@ -270,12 +270,20 @@ func TestAdminFleetErrors(t *testing.T) {
 		rcpt = append(rcpt, u)
 	}
 	exec(`INSERT INTO rivian_receipt_sync (user_id, last_attempt_at, last_success_at) VALUES ($1, $2, $2)`, user("fe-rcpt-ok"), now.Add(2*time.Hour))
-	// No data: connected, leased, nothing recorded.
+	// No data: connected, leased, last data 3 hours ago (past NoDataAfter).
 	quiet := user("fe-quiet")
 	exec(`INSERT INTO user_secrets (user_id, name, ciphertext, kek_id) VALUES ($1, 'rivian.session', '\x00', 'k')`, quiet)
 	rid := "fe-q-" + uuid.NewString()[:8]
 	exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2)`, quiet, rid)
 	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ($1, 'pod-q', now() + interval '5 minutes')`, rid)
+	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source) VALUES ((SELECT id FROM vehicles WHERE rivian_vehicle_id = $1), $2, now() - interval '3 hours', 'live')`, rid, quiet)
+	// Streaming with fresh data: not listed.
+	fresh := user("fe-fresh")
+	exec(`INSERT INTO user_secrets (user_id, name, ciphertext, kek_id) VALUES ($1, 'rivian.session', '\x00', 'k')`, fresh)
+	fid := "fe-f-" + uuid.NewString()[:8]
+	exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2)`, fresh, fid)
+	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ($1, 'pod-f', now() + interval '5 minutes')`, fid)
+	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source) VALUES ((SELECT id FROM vehicles WHERE rivian_vehicle_id = $1), $2, now() - interval '10 minutes', 'live')`, fid, fresh)
 
 	by, body := read()
 	for _, leak := range []string{"private-file", "row 7", "upstream 503", "x.csv"} {
@@ -319,6 +327,9 @@ func TestAdminFleetErrors(t *testing.T) {
 	}
 	if !slices.Contains(by["no_data"].UserIDs, quiet) {
 		t.Errorf("no_data does not list the quiet account: %v", by["no_data"].UserIDs)
+	}
+	if slices.Contains(by["no_data"].UserIDs, fresh) {
+		t.Error("no_data lists an account whose data is 10 minutes old")
 	}
 	var long, short int
 	for _, r := range by["reauth_needed"].Reasons {
