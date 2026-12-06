@@ -132,12 +132,14 @@ type FleetErrorReason struct {
 	Count  int    `json:"count"`
 }
 
-// AdminFleetErrors reads what is failing now across the fleet, each kind from
-// a narrow index: reauth needed (users_needs_reauth_idx, partial), streaming
-// but quiet for NoDataAfter (the users list's quiet set), failed imports in
-// FailedImportsWindow (imports_started_at_id_idx) and a failing Rivian
-// receipts sync (rivian_receipt_sync_error_idx, partial). Error texts other
-// than the reauth reason are not returned: the user page shows them.
+// AdminFleetErrors reads what is failing now across the fleet: reauth needed
+// (users_needs_reauth_idx, partial; newest first), streaming but quiet for
+// NoDataAfter (the users list's quiet set; by id), failed imports in
+// FailedImportsWindow (imports_started_at_id_idx; accounts, newest failure
+// first) and a failing Rivian receipts sync (newest attempt first; one narrow
+// row per account, read whole: a partial index measured little gain and would
+// cost the sync's HOT updates). Error texts other than the reauth reason are
+// not returned: the user page shows them.
 func AdminFleetErrors(ctx context.Context, d *sql.DB) ([]FleetErrorKind, error) {
 	out := make([]FleetErrorKind, 0, 4)
 	type src struct {
