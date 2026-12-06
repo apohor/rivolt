@@ -67,8 +67,8 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
   return (
     <div className="@container">
     <div className="flex flex-col gap-4 @5xl:flex-row @5xl:items-start">
-      <nav aria-label="Admin sections" data-admin-nav className="@5xl:sticky @5xl:top-20 @5xl:w-52 @5xl:shrink-0">
-        <div className="flex gap-4 overflow-x-auto pb-1 @5xl:flex-col @5xl:gap-3 @5xl:overflow-visible @5xl:pb-0">
+      <nav aria-label="Admin pages" data-admin-nav className="@5xl:sticky @5xl:top-20 @5xl:w-52 @5xl:shrink-0">
+        <div data-scroll-x className="flex gap-4 overflow-x-auto pb-1 @5xl:flex-col @5xl:gap-3 @5xl:overflow-visible @5xl:pb-0">
           {ADMIN_NAV.map((g) => (
             <div key={g.label} className="shrink-0">
               <div className="px-2 text-[11px] font-medium uppercase tracking-wide text-neutral-500">{g.label}</div>
