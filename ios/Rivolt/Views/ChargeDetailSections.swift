@@ -36,6 +36,7 @@ struct ChargeDetailSections: View {
     /// the sheet in a development build. The environment action stays as the fallback when no scene is in front. (A TestFlight build never shows the sheet.)
     private func askForRating() {
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        if let scene { AppStore.requestReview(in: scene) } else { requestReview() }
+        guard let scene else { requestReview(); return }
+        if #available(iOS 18.0, *) { AppStore.requestReview(in: scene) } else { SKStoreReviewController.requestReview(in: scene) }
     }
 }
