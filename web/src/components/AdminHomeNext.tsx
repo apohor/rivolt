@@ -1,4 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
+import { useAdminOnly } from "../lib/config";
+import { drBadge, fetchDRStatus } from "../lib/drStatus";
 import { backend } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { checks, formatAge, funnelReturned, pctOf, verdict, type Check, type FunnelWeek, type HealthSummary, type Tone } from "../lib/adminHealth";
@@ -20,13 +22,15 @@ export function HomeNext({ goTo }: { goTo: (tab: "operations" | "users") => void
     refetchInterval: 30_000,
     retry: 1,
   });
-  if (q.isLoading) return <Spinner />;
-  if (q.isError || !q.data) return <ErrorBox title="Couldn't load the health summary" detail={String((q.error as Error | null)?.message ?? "")} />;
+  const failover = <FailoverBadge />;
+  if (q.isLoading) return <div className="space-y-4">{failover}<Spinner /></div>;
+  if (q.isError || !q.data) return <div className="space-y-4">{failover}<ErrorBox title="Couldn't load the health summary" detail={String((q.error as Error | null)?.message ?? "")} /></div>;
   const s = q.data;
   const cs = checks(s);
   const v = verdict(cs);
   return (
     <div data-admin-home className="space-y-4">
+      {failover}
       <section aria-label="Overall" data-verdict={v.tone} className={`rounded-xl border p-4 ${TONE[v.tone].border} ${v.tone === "bad" ? "bg-rose-950/30" : v.tone === "warn" ? "bg-amber-950/20" : "bg-neutral-900/50"}`}>
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -51,6 +55,32 @@ export function HomeNext({ goTo }: { goTo: (tab: "operations" | "users") => void
         <InfraCard s={s} />
         <EngagementCard s={s} />
       </div>
+    </div>
+  );
+}
+
+// The failover status from the /dr edge page, on the admin host only (that is where /dr lives). It never
+// holds Home up: loading, an error or a body that isn't the status all read as unavailable.
+function FailoverBadge() {
+  const adminOnly = useAdminOnly();
+  const on = !adminOnly.loading && adminOnly.only;
+  const q = useQuery({
+    queryKey: ["admin", "dr-status"],
+    queryFn: ({ signal }) => fetchDRStatus(signal),
+    enabled: on,
+    refetchInterval: 30_000,
+    retry: 0,
+  });
+  if (!on || q.isLoading) return null;
+  const b = drBadge(q.data ?? null);
+  const t = TONE[b.tone];
+  return (
+    <div role="status" aria-label="Failover" data-dr-badge={b.tone} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm ${t.border}`}>
+      <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${t.chip}`} />
+      <span className={`font-medium ${t.text}`}>{b.text}</span>
+      {b.problem && <span className="text-xs text-neutral-300">{b.problem}</span>}
+      {b.note && <span data-dr-ready className="text-xs text-neutral-400">{b.note}</span>}
+      <a href="/dr" className="ml-auto text-xs text-emerald-300 underline underline-offset-2">Failover status page</a>
     </div>
   );
 }

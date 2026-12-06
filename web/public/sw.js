@@ -16,7 +16,8 @@
 // already gives content-hashed filenames for /assets/*, so runtime
 // stale-while-revalidate is enough and keeps this file trivial.
 
-const CACHE_NAME = "rivolt-shell-v7";
+// v8: drops any cache that stored a /dr response (status.json, or the /dr page as the shell) before /dr was skipped.
+const CACHE_NAME = "rivolt-shell-v8";
 
 // Files that make up the app shell. Everything else (hashed JS/CSS) is
 // cached lazily on first fetch.
@@ -65,6 +66,9 @@ self.addEventListener("fetch", (event) => {
   // Never intercept cross-origin requests or API calls.
   if (url.origin !== self.location.origin) return;
   if (url.pathname.startsWith("/api/")) return;
+  // /dr and /dr/* belong to the failover status Worker, not this app: its status.json must never be served from cache (a stale "ok"),
+  // and its page must never be stored as this app's offline shell. Exactly /dr or under /dr/, never /dr* (a /drive page stays ours).
+  if (url.pathname === "/dr" || url.pathname.startsWith("/dr/")) return;
 
   // For navigations (HTML) use network-first with cache fallback, so a
   // freshly-deployed shell is picked up immediately while offline still

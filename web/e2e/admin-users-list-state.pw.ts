@@ -152,11 +152,19 @@ test("a chip pressed while the search box waits keeps both the search and the ne
   const box = page.getByRole("searchbox", { name: "Search users" });
   const chip = page.getByRole("button", { name: /^Needs attention/ });
   await chip.waitFor();
-  const started = Date.now();
-  await box.fill("ann");
-  await chip.click();
-  // The race only exists while ?q is still unwritten.
-  expect(Date.now() - started, "chip clicked inside the search box's 200 ms wait").toBeLessThan(200);
+  await box.waitFor();
+  // The race only exists while ?q is still unwritten, so type and press in one page task: two Playwright steps can be
+  // more than 200 ms apart on a loaded CI runner, which tested nothing. The input event goes through React's value setter.
+  const gap = await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>('input[type="search"][aria-label="Search users"]')!;
+    const button = [...document.querySelectorAll("button")].find((b) => /^Needs attention/.test(b.textContent ?? ""))!;
+    const t0 = performance.now();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "ann");
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    button.click();
+    return performance.now() - t0;
+  });
+  expect(gap, "chip pressed inside the search box's 200 ms wait").toBeLessThan(200);
   await expect(page).toHaveURL(/q=ann/);
   await expect(page).toHaveURL(/f=attention/);
   // Give the late write time to land, then check nothing was undone.
