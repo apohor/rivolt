@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
-import type { AdminUserRow } from "../../lib/api";
-import { connection, filterUsers, lastData, noDataAlert, purge, type UserFilter } from "../../lib/adminUsers";
+import type { AdminUserCounts, AdminUserRow } from "../../lib/api";
+import { connection, lastData, noDataAlert, purge, type UserFilter } from "../../lib/adminUsers";
 import { useImpersonationDisabled, useRivianActions } from "../../lib/config";
 import { startImpersonation } from "../../lib/impersonation";
 import { TypedConfirmDialog } from "../TypedConfirmDialog";
@@ -9,7 +9,8 @@ import { TypedConfirmDialog } from "../TypedConfirmDialog";
 // The admin Users list: one dense row per user with the things an operator scans for:
 // is Rivian connected, when did data last arrive (red when a leased truck has gone quiet), when was
 // the user last seen, and the inactive-account purge countdown. Row actions sit in the row; delete
-// asks for the account's name to be typed first.
+// asks for the account's name to be typed first. The server searches, filters and pages (rows are the
+// pages loaded so far, for the search and filter in the URL); the chip counts are the server's.
 export type UserActions = {
   sync: (u: AdminUserRow) => void;
   refresh: (u: AdminUserRow) => void;
@@ -17,7 +18,7 @@ export type UserActions = {
   remove: (u: AdminUserRow) => void;
 };
 
-const CHIPS: { id: UserFilter; label: string }[] = [
+export const USER_CHIPS: { id: UserFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "attention", label: "Needs attention" },
   { id: "reauth", label: "Re-auth" },
@@ -38,9 +39,12 @@ function ago(iso: string | null | undefined, now: number): string {
 }
 
 export function UsersList({
-  rows, onSelect, busyID, adminCount, actions, now = Date.now(),
+  rows, counts, more, loading = false, onSelect, busyID, adminCount, actions, now = Date.now(),
 }: {
   rows: AdminUserRow[];
+  counts?: AdminUserCounts;
+  more?: { loading: boolean; load: () => void } | null; // set when the server has another page
+  loading?: boolean; // the search or filter changed and its first page is on the way
   onSelect: (id: string, from: string) => void;
   busyID: string | null;
   adminCount: number;
@@ -54,7 +58,7 @@ export function UsersList({
 
   const urlQ = params.get("q") ?? "";
   const f = params.get("f") as UserFilter | null;
-  const filter: UserFilter = CHIPS.some((c) => c.id === f) ? (f as UserFilter) : "all";
+  const filter: UserFilter = USER_CHIPS.some((c) => c.id === f) ? (f as UserFilter) : "all";
   const setParam = (key: "q" | "f", value: string) =>
     setParams(
       (prev) => {
@@ -98,11 +102,7 @@ export function UsersList({
   const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
   const impersonationDisabled = useImpersonationDisabled();
   const rivianActions = useRivianActions();
-  const shown = useMemo(() => filterUsers(rows, q, filter, now), [rows, q, filter, now]);
-  const counts = useMemo(
-    () => Object.fromEntries(CHIPS.map((c) => [c.id, filterUsers(rows, "", c.id, now).length])) as Record<UserFilter, number>,
-    [rows, now],
-  );
+  const shown = rows;
 
   return (
     <div data-admin-users className="space-y-3">
@@ -116,7 +116,7 @@ export function UsersList({
           className="input !w-full sm:!w-64"
         />
         <div role="group" aria-label="Filter users" className="flex flex-wrap gap-1.5">
-          {CHIPS.map((c) => (
+          {USER_CHIPS.map((c) => (
             <button
               key={c.id}
               type="button"
@@ -126,7 +126,7 @@ export function UsersList({
                 filter === c.id ? "border-emerald-600 bg-emerald-950/50 text-emerald-200" : "border-neutral-700 text-neutral-300 hover:border-neutral-500"
               }`}
             >
-              {c.label} <span className="tabular-nums text-neutral-400">{counts[c.id]}</span>
+              {c.label} {counts && <span className="tabular-nums text-neutral-400">{counts[c.id]}</span>}
             </button>
           ))}
         </div>
@@ -163,9 +163,20 @@ export function UsersList({
               </div>
             </li>
           ))}
-          {shown.length === 0 && <li className="px-3 py-6 text-center text-sm text-neutral-400">No users match.</li>}
+          {shown.length === 0 && !loading && <li className="px-3 py-6 text-center text-sm text-neutral-400">No users match.</li>}
         </ul>
       </div>
+      {loading && <p role="status" className="text-xs text-neutral-400">Loading…</p>}
+      {more && (
+        <button
+          type="button"
+          disabled={more.loading}
+          onClick={more.load}
+          className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-50"
+        >
+          {more.loading ? "Loading…" : "Show more"}
+        </button>
+      )}
 
       {deleting && (
         <TypedConfirmDialog

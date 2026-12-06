@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // The admin site (features.admin_only): the new admin look is on without /api/ledger/enabled, the
@@ -29,7 +29,7 @@ async function open(page: Page, o: { adminOnly?: boolean | "absent"; url?: strin
   // The admin site has none of this: it answers 404, and the test fails if the SPA asks.
   await page.route("**/api/ledger/enabled", (r) => r.fulfill({ status: 404, json: { error: "not found" } }));
   await page.route("**/api/admin/health-summary", (r) => r.fulfill({ json: HEALTH }));
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: [] } }));
+  await stubAdminUsers(page, []);
   page.on("request", (r) => {
     const u = new URL(r.url());
     if (u.pathname.startsWith("/api/")) apiPaths.push(u.pathname);

@@ -5,6 +5,8 @@
 import type { Page, Route } from "@playwright/test";
 import { ledgerMonthFixture, ledgerSummaryFixture, currentMonth } from "../src/lib/ledger";
 import { e2eNow, pinClock } from "./clock";
+import { filterUsers, type UserFilter } from "../src/lib/adminUsers";
+import type { AdminUserRow } from "../src/lib/api";
 import { parkedSeriesFixture, type ParkedCase } from "./parkedSeriesFixture";
 
 export const VEHICLE_ID = "veh-sample-1";
@@ -638,4 +640,37 @@ function encodeThumb(pts: [number, number][]): string {
 // feed folds ("2 short drives"), so a spec that opens a row finds no link. A spec about the period itself sets its own.
 export async function allTime(page: Page): Promise<void> {
   await page.addInitScript(() => localStorage.setItem("rivolt.period", JSON.stringify({ kind: "all", offset: 0 })));
+}
+
+// GET /api/admin/users as the server answers it, over a fixed list: ?ids= picks rows, otherwise ?q and
+// ?f filter (the list's own rules, src/lib/adminUsers), ?limit pages with an opaque cursor, and the first
+// page carries the counts. The rows keep the order given.
+const CHIP_IDS: UserFilter[] = ["all", "attention", "reauth", "nodata", "admins", "disabled"];
+export function adminUsersReply(users: AdminUserRow[], url: URL, now = e2eNow()) {
+  const ids = url.searchParams.get("ids");
+  if (ids) {
+    const want = ids.split(",");
+    return { users: users.filter((u) => want.includes(u.id)) };
+  }
+  const f = (url.searchParams.get("f") ?? "all") as UserFilter;
+  const all = filterUsers(users, url.searchParams.get("q") ?? "", CHIP_IDS.includes(f) ? f : "all", now);
+  const limit = Number(url.searchParams.get("limit") || 50);
+  const from = Number(url.searchParams.get("cursor") || 0);
+  const page = all.slice(from, from + limit);
+  const out: Record<string, unknown> = { users: page };
+  if (from + limit < all.length) out.next_cursor = String(from + limit);
+  if (!url.searchParams.get("cursor")) {
+    const counts: Record<string, number> = Object.fromEntries(CHIP_IDS.map((c) => [c, filterUsers(users, "", c, now).length]));
+    counts.active_admins = users.filter((u) => u.role === "admin" && !u.disabled).length;
+    out.counts = counts;
+  }
+  return out;
+}
+
+// Serves GET /api/admin/users from a fixed list (adminUsersReply); other methods fall through.
+export async function stubAdminUsers(page: Page, users: unknown[]) {
+  await page.route(
+    (u) => u.pathname === "/api/admin/users",
+    (r) => (r.request().method() === "GET" ? r.fulfill({ json: adminUsersReply(users as AdminUserRow[], new URL(r.request().url())) }) : r.fallback()),
+  );
 }

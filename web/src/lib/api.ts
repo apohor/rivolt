@@ -1823,8 +1823,18 @@ export const backend = {
   adminSignupCapPut: (limit: number) =>
     api.put<AdminSignupCapState>("/api/admin/signup-cap", { limit }),
   // Admin user management. Same gating as the AI endpoints.
-  adminListUsers: () =>
-    api.get<{ users: AdminUserRow[] }>("/api/admin/users"),
+  // One page of users, newest first, searched and filtered on the server (?q, ?f), or the rows of the
+  // given ids. The first page also carries the filter counts.
+  adminListUsers: (p: { q?: string; f?: string; limit?: number; cursor?: string; ids?: string[] } = {}) => {
+    const q = new URLSearchParams();
+    if (p.ids) q.set("ids", p.ids.join(","));
+    if (p.q) q.set("q", p.q);
+    if (p.f && p.f !== "all") q.set("f", p.f);
+    if (p.limit) q.set("limit", String(p.limit));
+    if (p.cursor) q.set("cursor", p.cursor);
+    const qs = q.toString();
+    return api.get<AdminUsersPage>(`/api/admin/users${qs ? `?${qs}` : ""}`);
+  },
   // Pre-provision a user row. Auth is OIDC-only; this does NOT
   // issue a password unless the server has the IdP integration
   // configured (Kratos) — in which case the response also carries
@@ -2763,6 +2773,10 @@ export type IdpDeleteFailure = {
 };
 
 // AdminUserRow is one entry from GET /api/admin/users.
+// GET /api/admin/users: a page of rows; next_cursor when there are more; counts on the first page.
+export type AdminUserCounts = { all: number; attention: number; reauth: number; nodata: number; admins: number; disabled: number; active_admins: number };
+export type AdminUsersPage = { users: AdminUserRow[]; next_cursor?: string; counts?: AdminUserCounts; purge_enabled?: boolean };
+
 export type AdminUserRow = {
   id: string;
   username: string;

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // The Users list keeps its search and filter in the URL (so Back, "All users", a reload and a shared
@@ -24,8 +24,9 @@ async function open(page: Page, url = "/admin/users", createPassword: string | n
       created.push(r.request().postDataJSON());
       return r.fulfill({ json: { id: "u9", ...(createPassword ? { password: createPassword } : {}) } });
     }
-    return r.fulfill({ json: { users: USERS } });
+    return r.fallback();
   });
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/users/*", (r) => {
     const id = new URL(r.request().url()).pathname.split("/").pop();
     const u = USERS.find((x) => x.id === id);
