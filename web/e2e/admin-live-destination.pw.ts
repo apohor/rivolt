@@ -24,7 +24,7 @@ async function open(page: Page, users: string[]) {
     state = b.all ? { all: true, users: [] } : { users: b.users };
     return r.fulfill({ json: { live_destination: state } });
   });
-  await page.goto("/admin#operations");
+  await page.goto("/admin/config/flags");
   await expect(page.locator("[data-admin-flags]")).toBeVisible();
   return calls;
 }
