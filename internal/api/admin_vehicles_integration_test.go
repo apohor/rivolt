@@ -51,6 +51,15 @@ func TestAdminVehiclesList(t *testing.T) {
 	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source, lat, lon) VALUES ($1, $2, $3, 'live', 40.123456, -105.654321)`, ids["fl-a"], owner, now.Add(-time.Minute))
 	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source) VALUES ($1, $2, $3, 'live')`, ids["fl-b"], owner, now.Add(-48*time.Hour))
 	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, 'fl-c1', $3, $3, 'live', 'charging_active')`, owner, ids["fl-c"], now.Add(-time.Hour))
+	// e: its lease expired, and a charge in a charging state that came from an import, not live: neither
+	// streaming nor an open charge.
+	var ve string
+	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id, model, created_at) VALUES ($1, 'fl-e', 'R1T', $2) RETURNING id`,
+		owner, now.Add(-5*time.Hour)).Scan(&ve); err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ('fl-e', 'pod-9', now() - interval '1 minute')`)
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, 'fl-e1', $3, $3, 'rivian', 'charging_active')`, owner, ve, now.Add(-time.Hour))
 	fs, err := flags.OpenStore(ctx, pool, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +117,7 @@ func TestAdminVehiclesList(t *testing.T) {
 		got = append(got, v.RivianID)
 		byID[v.RivianID] = v
 	}
-	if strings.Join(got, ",") != "fl-d,fl-c,fl-b,fl-a" {
+	if strings.Join(got, ",") != "fl-d,fl-c,fl-b,fl-a,fl-e" {
 		t.Fatalf("order %v", got)
 	}
 	if a := byID["fl-a"]; !a.Streaming || a.Pod != "pod-1" || a.Quiet || a.LastDataAt == nil || a.OpenCharge || a.SleepSafe {
@@ -123,7 +132,10 @@ func TestAdminVehiclesList(t *testing.T) {
 	if d := byID["fl-d"]; !d.SleepSafe || d.Streaming {
 		t.Fatalf("d %+v", d)
 	}
-	for filter, want := range map[string]string{"streaming": "fl-b,fl-a", "quiet": "fl-b", "charging": "fl-c", "all": "fl-d,fl-c,fl-b,fl-a"} {
+	if e := byID["fl-e"]; e.Streaming || e.Pod != "" || e.OpenCharge || e.Quiet {
+		t.Fatalf("e %+v", e)
+	}
+	for filter, want := range map[string]string{"streaming": "fl-b,fl-a", "quiet": "fl-b", "charging": "fl-c", "all": "fl-d,fl-c,fl-b,fl-a,fl-e"} {
 		_, p, _ := list("filter=" + filter)
 		if g := strings.Join(mine(p), ","); g != want {
 			t.Fatalf("filter %s: %s, want %s", filter, g, want)
@@ -132,6 +144,47 @@ func TestAdminVehiclesList(t *testing.T) {
 	for _, bad := range []string{"filter=moon", "after=not-a-cursor"} {
 		if code, _, _ := list(bad); code != 400 {
 			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+
+	// Equal created_at across page boundaries: every page size returns the same order as one big page,
+	// each vehicle once.
+	tie, err := db.EnsureUser(ctx, pool, "vehicles-tie")
+	if err != nil {
+		t.Fatal(err)
+	}
+	same := now.Add(-time.Hour).Add(-30 * time.Minute)
+	for i := 0; i < 5; i++ {
+		exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id, created_at) VALUES ($1, $2, $3)`, tie, "tie-"+string(rune('a'+i)), same)
+	}
+	ties := func(limit string) []string {
+		var out []string
+		q := "limit=" + limit
+		for i := 0; i < 200; i++ {
+			code, p, body := list(q)
+			if code != 200 {
+				t.Fatalf("tie page %d %s", code, body)
+			}
+			for _, v := range p.Vehicles {
+				if v.UserID == tie {
+					out = append(out, v.ID.String())
+				}
+			}
+			if p.Next == "" {
+				return out
+			}
+			q = "limit=" + limit + "&after=" + p.Next
+		}
+		t.Fatal("tie paging did not end")
+		return nil
+	}
+	one := ties("100")
+	if len(one) != 5 {
+		t.Fatalf("one page: %d tied vehicles, want 5", len(one))
+	}
+	for _, limit := range []string{"1", "2", "3"} {
+		if g := ties(limit); strings.Join(g, ",") != strings.Join(one, ",") {
+			t.Fatalf("limit %s: %v, want %v", limit, g, one)
 		}
 	}
 }

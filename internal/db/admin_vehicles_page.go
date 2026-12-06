@@ -61,47 +61,10 @@ func ListVehiclesPageForAdmin(ctx context.Context, d *sql.DB, f AdminVehicleFilt
 	if limit <= 0 || limit > MaxAdminVehiclesPage {
 		limit = 50
 	}
-	args := []any{limit + 1, pgInterval(NoDataAfter)}
-	where := []string{"TRUE"}
-	if after != "" {
-		at, id, err := decodeCursor(after)
-		if err != nil {
-			return AdminVehiclesPage{}, err
-		}
-		args = append(args, at, id)
-		where = append(where, fmt.Sprintf("(v.created_at, v.id) < ($%d, $%d)", len(args)-1, len(args)))
+	q, args, err := adminVehiclesQuery(f, after, limit)
+	if err != nil {
+		return AdminVehiclesPage{}, err
 	}
-	switch f {
-	case AdminVehiclesStreaming:
-		where = append(where, `v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())`)
-	case AdminVehiclesQuiet:
-		where = append(where, `v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())
-			AND COALESCE((SELECT at FROM vehicle_state WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1), '-infinity') < now() - $2::interval`)
-	case AdminVehiclesCharging:
-		where = append(where, `EXISTS (SELECT 1 FROM charges c WHERE c.user_id = v.user_id AND c.vehicle_id = v.id AND c.source = 'live'
-			AND c.final_state IN ('charging_active', 'charging_ready', 'charging_connecting', 'waiting_on_charger'))`)
-	case AdminVehiclesAll, "":
-	default:
-		return AdminVehiclesPage{}, ErrBadFilter
-	}
-	q := `
-WITH page AS (
-  SELECT v.id, v.rivian_vehicle_id, v.user_id, COALESCE(v.model, ''), COALESCE(v.model_year, 0), v.created_at
-    FROM vehicles v
-   WHERE ` + strings.Join(where, " AND ") + `
-   ORDER BY v.created_at DESC, v.id DESC
-   LIMIT $1
-)
-SELECT p.*,
-       s.at,
-       l.pod_id,
-       EXISTS (SELECT 1 FROM charges c WHERE c.user_id = p.user_id AND c.vehicle_id = p.id AND c.source = 'live'
-               AND c.final_state IN ('charging_active', 'charging_ready', 'charging_connecting', 'waiting_on_charger')),
-       (l.pod_id IS NOT NULL AND COALESCE(s.at, '-infinity') < now() - $2::interval)
-  FROM page p
-  LEFT JOIN LATERAL (SELECT at FROM vehicle_state WHERE vehicle_id = p.id ORDER BY at DESC LIMIT 1) s ON TRUE
-  LEFT JOIN subscription_leases l ON l.vehicle_id = p.rivian_vehicle_id AND l.expires_at > now()
- ORDER BY p.created_at DESC, p.id DESC`
 	rows, err := d.QueryContext(ctx, q, args...)
 	if err != nil {
 		return AdminVehiclesPage{}, fmt.Errorf("admin vehicles: %w", err)
@@ -134,4 +97,53 @@ SELECT p.*,
 		out.Next = encodeCursor(last.CreatedAt, last.ID)
 	}
 	return out, nil
+}
+
+// adminVehiclesQuery is the page query: the page CTE walks
+// vehicles_created_at_id_idx from the cursor and stops after limit+1 rows (the
+// extra row says whether there is a next page); the per-row reads join only
+// those rows.
+func adminVehiclesQuery(f AdminVehicleFilter, after string, limit int) (string, []any, error) {
+	args := []any{limit + 1, pgInterval(NoDataAfter)}
+	where := []string{"TRUE"}
+	if after != "" {
+		at, id, err := decodeCursor(after)
+		if err != nil {
+			return "", nil, err
+		}
+		args = append(args, at, id)
+		where = append(where, fmt.Sprintf("(v.created_at, v.id) < ($%d, $%d)", len(args)-1, len(args)))
+	}
+	switch f {
+	case AdminVehiclesStreaming:
+		where = append(where, `v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())`)
+	case AdminVehiclesQuiet:
+		where = append(where, `v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())
+			AND COALESCE((SELECT at FROM vehicle_state WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1), '-infinity') < now() - $2::interval`)
+	case AdminVehiclesCharging:
+		where = append(where, `EXISTS (SELECT 1 FROM charges c WHERE c.user_id = v.user_id AND c.vehicle_id = v.id AND c.source = 'live'
+			AND c.final_state IN ('charging_active', 'charging_ready', 'charging_connecting', 'waiting_on_charger'))`)
+	case AdminVehiclesAll, "":
+	default:
+		return "", nil, ErrBadFilter
+	}
+	q := `
+WITH page AS (
+  SELECT v.id, v.rivian_vehicle_id, v.user_id, COALESCE(v.model, ''), COALESCE(v.model_year, 0), v.created_at
+    FROM vehicles v
+   WHERE ` + strings.Join(where, " AND ") + `
+   ORDER BY v.created_at DESC, v.id DESC
+   LIMIT $1
+)
+SELECT p.*,
+       s.at,
+       l.pod_id,
+       EXISTS (SELECT 1 FROM charges c WHERE c.user_id = p.user_id AND c.vehicle_id = p.id AND c.source = 'live'
+               AND c.final_state IN ('charging_active', 'charging_ready', 'charging_connecting', 'waiting_on_charger')),
+       (l.pod_id IS NOT NULL AND COALESCE(s.at, '-infinity') < now() - $2::interval)
+  FROM page p
+  LEFT JOIN LATERAL (SELECT at FROM vehicle_state WHERE vehicle_id = p.id ORDER BY at DESC LIMIT 1) s ON TRUE
+  LEFT JOIN subscription_leases l ON l.vehicle_id = p.rivian_vehicle_id AND l.expires_at > now()
+ ORDER BY p.created_at DESC, p.id DESC`
+	return q, args, nil
 }
