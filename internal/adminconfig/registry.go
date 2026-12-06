@@ -194,7 +194,7 @@ func userList(field string, in []string) ([]string, error) {
 	return out, nil
 }
 
-// Rivian vehicle ids look like "01-123456789". Kept loose on purpose: the
+// Rivian vehicle ids look like "01-000000001". Kept loose on purpose: the
 // admin API also checks that each id is a vehicle Rivolt knows (References).
 var vehicleIDRe = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z-]{2,40}$`)
 

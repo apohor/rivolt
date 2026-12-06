@@ -94,7 +94,7 @@ func TestAdminConfigEndToEnd(t *testing.T) {
 	}
 
 	// Unknown ids are refused before anything is written.
-	if w := do("PUT", "/config/flags/sleep_safe_vehicles", `{"value":{"vehicles":["01-404404404"]}}`); w.Code != 400 || !strings.Contains(w.Body.String(), "01-404404404") {
+	if w := do("PUT", "/config/flags/sleep_safe_vehicles", `{"value":{"vehicles":["01-000000044"]}}`); w.Code != 400 || !strings.Contains(w.Body.String(), "01-000000044") {
 		t.Fatalf("unknown vehicle: %d %s", w.Code, w.Body)
 	}
 	if version("sleep_safe_vehicles") != "" {
