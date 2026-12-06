@@ -29,9 +29,10 @@ const ITEMS = () => [
   { ...base, name: "inactive_account_purge", label: "Inactive account purge", group: "Accounts", description: "Deletes accounts.", risk: "high", shape: "inactive_purge", value: { dry_run: true, all: true }, effective: { dry_run: true, all: true } },
 ];
 
-type Put = { name: string; body: { value: unknown; if_updated_at: string; confirm?: string } };
+type Put = { name: string; body: { value: unknown; if_updated_at: string; confirm?: string; revert_of?: number } };
 
-async function open(page: Page, opts: { conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; wakeCaps?: boolean } = {}) {
+type Opts = { conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; wakeCaps?: boolean; to?: string; audit?: unknown[]; history?: Record<string, unknown> };
+async function open(page: Page, opts: Opts = {}) {
   const puts: Put[] = [];
   const items = ITEMS() as Record<string, unknown>[];
   if (opts.wakeCaps) {
@@ -44,7 +45,11 @@ async function open(page: Page, opts: { conflict?: boolean; purgeOff?: boolean; 
   if (opts.purgeOff) Object.assign(items.find((x) => x.name === "inactive_account_purge")!, { value: {}, effective: {} });
   await stubApi(page);
   await stubAdminUsers(page, USERS);
-  await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
+  await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: opts.audit ?? [], next_before: null } }));
+  await page.route("**/api/admin/config/history/*", (r) => {
+    const h = opts.history?.[new URL(r.request().url()).pathname.split("/").pop()!];
+    return h ? r.fulfill({ json: h }) : r.fulfill({ status: 404, json: { error: "that change can't be reverted here (no stored value)" } });
+  });
   await page.route("**/api/admin/config", (r) => r.fulfill({ json: { items, refresh_seconds: 10 } }));
   await page.route("**/api/admin/config/flags/*", async (r) => {
     const name = new URL(r.request().url()).pathname.split("/").pop()!;
@@ -70,8 +75,8 @@ async function open(page: Page, opts: { conflict?: boolean; purgeOff?: boolean; 
     }
     return r.fulfill({ json: { saved: true, item: it } });
   });
-  await page.goto("/admin/config");
-  await expect(page.locator("[data-setting]").first()).toBeVisible();
+  await page.goto(opts.to ?? "/admin/config");
+  if (!opts.to) await expect(page.locator("[data-setting]").first()).toBeVisible();
   return puts;
 }
 const row = (page: Page, name: string) => page.locator(`[data-setting=${name}]`);
@@ -298,4 +303,76 @@ test("a wake duration stored with other capitals is kept, not dropped", async ({
   await r.getByRole("button", { name: "Save change" }).click();
   await expect.poll(() => puts.length).toBe(1);
   expect(puts[0].body.value).toEqual({ hold_asleep: { all: true }, hold_max: "1h0m0s" });
+});
+
+// Revert from the audit log: a settings change whose value before is kept shows Revert…, which opens that
+// setting's editor at the value before; the review compares it with what is stored now, and the save goes
+// through the same versioned route, marked as a revert.
+const auditRow = (id: number, name: string, revertible: boolean) => ({
+  id, at: ago(2 * H), actor_user_id: U1, action: `flag.${name}`, target_type: "flag", target_id: name, details: {}, ip: "10.0.0.1", outcome: "ok", status: 200, revertible,
+});
+const HIST = (before: unknown, changedSince = false) => ({
+  audit_id: 41, name: "dcfc_auto_network", at: "2026-12-01T09:00:00Z", before, before_missing: before === null, before_effective: before ?? {},
+  after: { users: [U2] }, changed_since: changedSince, item: ITEMS()[2],
+});
+
+test("Revert… on an audit row opens the editor at the value before, and saves it as a revert", async ({ page }) => {
+  const puts = await open(page, { to: "/admin/audit", audit: [auditRow(41, "dcfc_auto_network", true), auditRow(40, "rivian_receipts", false)], history: { "41": HIST({ users: [U1] }) } });
+  await expect(page.locator('[data-audit-row="40"]').getByRole("link", { name: /Revert/ })).toHaveCount(0);
+  await page.locator('[data-audit-row="41"]').getByRole("link", { name: "Revert this change to dcfc_auto_network" }).click();
+  await expect(page).toHaveURL(/\/admin\/config\?revert=41$/);
+  const r = row(page, "dcfc_auto_network");
+  await expect(r.locator("[data-setting-revert]")).toContainText("Reverting the change of");
+  await expect(r.locator("[data-setting-revert]")).toContainText("Review it against the value stored now.");
+  await expect(r.getByRole("checkbox", { name: /Owner/ })).toBeChecked();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("tr[data-changed]")).toHaveText(["Users removed: Annchanges", "Users added: Ownerchanges"]);
+  const res = await new AxeBuilder({ page }).include("[data-setting=dcfc_auto_network]").withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(res.violations.map((v) => v.id)).toEqual([]);
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0]).toEqual({ name: "dcfc_auto_network", body: { value: { users: [U1] }, if_updated_at: V, revert_of: 41 } });
+  // Done: the editor closes and the URL drops the revert, so a reload doesn't reopen it.
+  await expect(r.locator("[data-setting-editor]")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/admin\/config$/);
+});
+
+test("a revert to the value already stored has nothing to save", async ({ page }) => {
+  await open(page, { to: "/admin/config?revert=41", history: { "41": HIST({ users: [U2] }) } });
+  const r = row(page, "dcfc_auto_network");
+  await expect(r.locator("[data-setting-revert]")).toContainText("The setting already has that value.");
+  await expect(r.locator("[data-setting-revert]")).not.toContainText("changed again");
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
+  await r.getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/admin\/config$/);
+  await expect(r.getByRole("button", { name: "Change DC fast charge network detection" })).toBeFocused();
+});
+
+test("reverting the change that first set a setting goes back to the default", async ({ page }) => {
+  const puts = await open(page, { to: "/admin/config?revert=41", history: { "41": HIST(null) } });
+  const r = row(page, "dcfc_auto_network");
+  await expect(r.locator("[data-setting-revert]")).toContainText("(never set, the default)");
+  await expect(r.getByRole("radio", { name: "Nobody" })).toBeChecked();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0].body).toEqual({ value: {}, if_updated_at: V, revert_of: 41 });
+});
+
+test("a change that can't be reverted says so and opens no editor", async ({ page }) => {
+  await open(page, { to: "/admin/config?revert=99" });
+  await expect(page.getByText("Can't revert that change")).toBeVisible();
+  await expect(page.locator("[data-setting-editor]")).toHaveCount(0);
+});
+
+test("reverting a change that was changed again says so, and editing back to the stored value can't be saved", async ({ page }) => {
+  await open(page, { to: "/admin/config?revert=41", history: { "41": HIST({ users: [U1] }, true) } });
+  const r = row(page, "dcfc_auto_network");
+  await expect(r.locator("[data-setting-revert]")).toContainText("reverting it also undoes those later changes");
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeEnabled();
+  // Edited back to what is stored now (Ann only): nothing would change.
+  await r.getByRole("checkbox", { name: /Owner/ }).uncheck();
+  await r.getByRole("searchbox", { name: /Search users/ }).fill("ann");
+  await r.getByRole("checkbox", { name: /Ann/ }).check();
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
 });

@@ -147,6 +147,7 @@ func adminAudit(store *adminaudit.Store) func(auditSpec) func(http.Handler) http
 					writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "the audit log is unavailable, so the change was not made"})
 					return
 				}
+				r = r.WithContext(context.WithValue(r.Context(), auditIDKey{}, id))
 				ww := middleware.NewWrapResponseWriter(w, r.ProtoMajor)
 				defer func() {
 					status := ww.Status()
@@ -165,6 +166,15 @@ func adminAudit(store *adminaudit.Store) func(auditSpec) func(http.Handler) http
 			})
 		}
 	}
+}
+
+type auditIDKey struct{}
+
+// auditIDFrom is the admin_audit row of the request, set by the audit
+// middleware (0 outside an audited route).
+func auditIDFrom(ctx context.Context) int64 {
+	id, _ := ctx.Value(auditIDKey{}).(int64)
+	return id
 }
 
 // finishAudit records the outcome without depending on the request context
@@ -208,6 +218,11 @@ func handleAdminAuditList(store *adminaudit.Store) http.HandlerFunc {
 		}
 		if rows == nil {
 			rows = []adminaudit.Row{}
+		}
+		// Which rows can be reverted (a settings change with its full before value kept). Best effort: on an
+		// error the rows show without Revert.
+		if err := store.MarkRevertible(r.Context(), rows); err != nil {
+			slog.WarnContext(r.Context(), "admin audit: could not read flag history", "err", err.Error())
 		}
 		var nextOut any
 		if next > 0 {

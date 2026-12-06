@@ -45,6 +45,9 @@ type Row struct {
 	Outcome     *string        `json:"outcome"` // nil: in flight or unknown
 	Status      *int           `json:"status,omitempty"`
 	FinishedAt  *time.Time     `json:"finished_at,omitempty"`
+	// Revertible: a settings change whose full before value is kept (flag_history), so the admin site
+	// can propose putting it back. Set by MarkRevertible.
+	Revertible bool `json:"revertible,omitempty"`
 }
 
 // Store is the Postgres side.
@@ -228,12 +231,52 @@ func (s *Store) List(ctx context.Context, f Filter) ([]Row, int64, error) {
 	return out, next, nil
 }
 
-// Purge deletes rows older than the retention window.
+// Purge deletes rows older than the retention window, and the flag values
+// kept for them (flag_history).
 func (s *Store) Purge(ctx context.Context) (int64, error) {
-	res, err := s.db.ExecContext(ctx, `DELETE FROM admin_audit WHERE at < now() - $1::interval`,
-		fmt.Sprintf("%d seconds", int(Retention.Seconds())))
-	if err != nil {
-		return 0, err
+	// History goes by its audit row's id, not its own time (written a moment later), so no history row
+	// outlives its audit row; one whose audit row is already gone (an older purge) goes too.
+	var n int64
+	err := s.db.QueryRowContext(ctx, `
+		WITH gone AS (DELETE FROM admin_audit WHERE at < now() - $1::interval RETURNING id),
+		     hist AS (DELETE FROM flag_history h
+		               WHERE h.audit_id IN (SELECT id FROM gone)
+		                  OR NOT EXISTS (SELECT 1 FROM admin_audit a WHERE a.id = h.audit_id))
+		SELECT count(*) FROM gone`,
+		fmt.Sprintf("%d seconds", int(Retention.Seconds()))).Scan(&n)
+	return n, err
+}
+
+// MarkRevertible sets Revertible on the successful rows that have a
+// flag_history entry.
+func (s *Store) MarkRevertible(ctx context.Context, rows []Row) error {
+	ids := make([]int64, 0, len(rows))
+	for _, r := range rows {
+		if r.TargetType == "flag" && r.Outcome != nil && *r.Outcome == "ok" {
+			ids = append(ids, r.ID)
+		}
 	}
-	return res.RowsAffected()
+	if len(ids) == 0 {
+		return nil
+	}
+	res, err := s.db.QueryContext(ctx, `SELECT audit_id FROM flag_history WHERE audit_id = ANY($1)`, ids)
+	if err != nil {
+		return err
+	}
+	defer res.Close()
+	have := map[int64]bool{}
+	for res.Next() {
+		var id int64
+		if err := res.Scan(&id); err != nil {
+			return err
+		}
+		have[id] = true
+	}
+	if err := res.Err(); err != nil {
+		return err
+	}
+	for i := range rows {
+		rows[i].Revertible = have[rows[i].ID]
+	}
+	return nil
 }

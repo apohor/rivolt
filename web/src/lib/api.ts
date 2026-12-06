@@ -1811,8 +1811,10 @@ export const backend = {
     api.put<{ ai_call_cap: { daily_limit: number; actor?: string } }>("/api/admin/flags/ai-call-cap", { daily_limit: dailyLimit }),
   adminConfig: () => api.get<AdminConfigList>("/api/admin/config"),
   // if_updated_at: the item's updated_at exactly as read ("" when there was no row); a 409 carries `current`.
-  adminConfigFlagPut: (name: string, body: { value: unknown; if_updated_at: string; confirm?: string }) =>
+  adminConfigFlagPut: (name: string, body: { value: unknown; if_updated_at: string; confirm?: string; revert_of?: number }) =>
     api.put<{ saved: boolean; item?: AdminConfigItem }>(`/api/admin/config/flags/${encodeURIComponent(name)}`, body),
+  // The change an audit row made to a setting: the value before (what Revert proposes) and the setting now.
+  adminConfigHistory: (auditID: number) => api.get<AdminConfigHistory>(`/api/admin/config/history/${auditID}`),
   // Admin audit log (newest first). `next_before` pages: pass it back as `before`.
   adminAudit: (p: { action?: string; limit?: number; before?: number; actor?: string; target_user?: string } = {}) => {
     const q = new URLSearchParams();
@@ -2737,6 +2739,18 @@ export type AdminConfigItem = {
   warnings?: string[]; // what the strict check finds wrong with a value the code still reads
 };
 export type AdminConfigList = { items: AdminConfigItem[]; refresh_seconds: number };
+export type AdminConfigHistory = {
+  audit_id: number;
+  name: string;
+  at: string;
+  before: unknown; // the value before as stored (null: no row)
+  before_missing: boolean; // no row was stored: the value before is the default
+  before_effective: unknown; // the value before, as the code reads it
+  before_malformed?: boolean;
+  after: unknown; // the value that change stored
+  changed_since: boolean; // the setting changed again after it: reverting also undoes the later changes
+  item: AdminConfigItem;
+};
 
 // One admin action from GET /api/admin/audit (internal/adminaudit.Row).
 export type AdminAuditRow = {
@@ -2753,6 +2767,7 @@ export type AdminAuditRow = {
   outcome: string | null; // "ok" | "failed"; null: in flight or unknown
   status?: number;
   finished_at?: string;
+  revertible?: boolean; // a settings change whose value before is kept: Revert proposes it
 };
 export type AdminAuditPage = { items: AdminAuditRow[]; next_before: number | null };
 

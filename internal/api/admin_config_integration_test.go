@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,6 +48,9 @@ func TestAdminConfigEndToEnd(t *testing.T) {
 	audit := adminAudit(adminaudit.New(pool))
 	r := chi.NewRouter()
 	r.Get("/config", handleAdminConfigGet(fs))
+	r.Get("/config/history/{audit_id}", handleAdminConfigHistory(fs))
+	auditStore := adminaudit.New(pool)
+	r.Get("/audit", handleAdminAuditList(auditStore))
 	for _, e := range adminconfig.Entries {
 		if e.Editable {
 			r.With(audit(configAuditSpec(fs, e))).Put("/config/flags/"+e.Name, handleAdminConfigFlagPut(fs, dbRefChecker(pool), e))
@@ -184,6 +188,149 @@ func TestAdminConfigEndToEnd(t *testing.T) {
 			}
 		}
 	}
+
+	// Revert: each successful change kept its full before and after, keyed by its audit row; refused
+	// attempts kept nothing. The audit list marks exactly the reverted-able rows.
+	var ids []int64
+	if err := func() error {
+		rs, err := pool.QueryContext(ctx, `SELECT id FROM admin_audit WHERE action = 'flag.rivian_receipts' ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		defer rs.Close()
+		for rs.Next() {
+			var id int64
+			if err := rs.Scan(&id); err != nil {
+				return err
+			}
+			ids = append(ids, id)
+		}
+		return rs.Err()
+	}(); err != nil {
+		t.Fatal(err)
+	}
+	var hist int
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM flag_history WHERE name = 'rivian_receipts'`).Scan(&hist); err != nil || hist != 2 {
+		t.Fatalf("flag_history rows %d (%v), want 2", hist, err)
+	}
+	type histBody struct {
+		Name          string          `json:"name"`
+		BeforeMissing bool            `json:"before_missing"`
+		Before        json.RawMessage `json:"before_effective"`
+		Item          struct {
+			UpdatedAt string `json:"updated_at"`
+		} `json:"item"`
+	}
+	get := func(id int64) (int, histBody) {
+		w := do("GET", "/config/history/"+strconv.FormatInt(id, 10), "")
+		var b histBody
+		_ = json.Unmarshal(w.Body.Bytes(), &b)
+		return w.Code, b
+	}
+	// The first change made the row: the value before is the default, read from nothing.
+	if code, b := get(ids[0]); code != 200 || !b.BeforeMissing || b.Name != "rivian_receipts" || strings.Contains(string(b.Before), someone.String()) {
+		t.Fatalf("history of the first change: %d %+v", code, b)
+	}
+	// The third went from one user to everyone: its before names that user, in full.
+	code, b := get(ids[2])
+	if code != 200 || b.BeforeMissing || !strings.Contains(string(b.Before), someone.String()) {
+		t.Fatalf("history of the third change: %d %+v", code, b)
+	}
+	// A refused attempt has nothing to revert.
+	if code, _ := get(ids[1]); code != http.StatusNotFound {
+		t.Fatalf("history of a 409: %d", code)
+	}
+	// Putting it back goes through the same versioned route and is recorded as a revert.
+	if w := do("PUT", "/config/flags/rivian_receipts", `{"value":`+string(b.Before)+`,"if_updated_at":"`+b.Item.UpdatedAt+`","revert_of":`+strconv.FormatInt(ids[2], 10)+`}`); w.Code != 200 {
+		t.Fatalf("revert: %d %s", w.Code, w.Body)
+	}
+	if fs.RivianReceipts().All || !fs.RivianReceipts().Enabled(someone.String()) {
+		t.Fatalf("revert not applied: %+v", fs.RivianReceipts())
+	}
+	var revertOf float64
+	if err := pool.QueryRowContext(ctx, `SELECT (details->>'revert_of')::float8 FROM admin_audit WHERE action = 'flag.rivian_receipts' ORDER BY id DESC LIMIT 1`).Scan(&revertOf); err != nil || int64(revertOf) != ids[2] {
+		t.Fatalf("revert_of %v (%v), want %d", revertOf, err, ids[2])
+	}
+	w = do("GET", "/audit?action=flag.rivian_receipts", "")
+	var al struct {
+		Items []struct {
+			ID         int64 `json:"id"`
+			Revertible bool  `json:"revertible"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &al); err != nil || len(al.Items) != 5 {
+		t.Fatalf("audit list: %v %s", err, w.Body)
+	}
+	for _, row := range al.Items {
+		want := row.ID != ids[1] && row.ID != ids[3]
+		if row.Revertible != want {
+			t.Fatalf("row %d revertible %v, want %v", row.ID, row.Revertible, want)
+		}
+	}
+	// A revert must name a change to the same setting.
+	if w := do("PUT", "/config/flags/dcfc_auto_network", `{"value":{},"revert_of":`+strconv.FormatInt(ids[2], 10)+`}`); w.Code != 400 {
+		t.Fatalf("revert_of naming another setting: %d %s", w.Code, w.Body)
+	}
+
+	// Purge drops the kept values with their audit rows, by the audit row: a history row is written a moment
+	// after its audit row, so here the audit row is just past the cutoff and its history just inside it.
+	cutoff := `now() - interval '730 days'`
+	if _, err := pool.ExecContext(ctx, `UPDATE admin_audit SET at = `+cutoff+` - interval '500 milliseconds' WHERE id = $1;`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE flag_history SET at = `+cutoff+` + interval '500 milliseconds' WHERE audit_id = $1`, ids[0]); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := auditStore.Purge(ctx); err != nil || n != 1 {
+		t.Fatalf("purge %d (%v), want 1 audit row", n, err)
+	}
+	if code, _ := get(ids[0]); code != http.StatusNotFound {
+		t.Fatalf("history of a purged audit row still served: %d", code)
+	}
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM flag_history WHERE audit_id = $1`, ids[0]).Scan(&hist); err != nil || hist != 0 {
+		t.Fatalf("history of a purged audit row kept: %d (%v)", hist, err)
+	}
+	if code, _ := get(ids[2]); code != 200 {
+		t.Fatalf("history of a kept audit row: %d", code)
+	}
+}
+
+// The history row and the flag change are one write: if the history can't be written, the flag is not
+// changed either (moving the insert after the commit fails this).
+func TestAdminConfigHistoryIsAtomicWithTheChange(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	fs, err := flags.OpenStore(ctx, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	at, err := fs.SetIfUnchanged(ctx, flags.RivianReceiptsName, json.RawMessage(`{"all":true}`), "a", time.Time{}, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// History for audit row 4242 already exists, so writing it again fails.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO flag_history (audit_id, name, after) VALUES (4242, 'x', '{}')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.SetIfUnchanged(ctx, flags.RivianReceiptsName, json.RawMessage(`{}`), "b", at, 4242); err == nil {
+		t.Fatal("the write succeeded although its history could not be written")
+	}
+	rows, err := fs.Rows(ctx, []string{flags.RivianReceiptsName})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rows[flags.RivianReceiptsName]
+	if !got.UpdatedAt.Equal(at) || got.UpdatedBy != "a" || !strings.Contains(string(got.Value), "true") {
+		t.Fatalf("the flag changed without its history: %+v", got)
+	}
+	if !fs.RivianReceipts().All {
+		t.Fatal("the cache moved without the write")
+	}
 }
 
 // A stored value the admin route would refuse still reads the way the code
@@ -216,7 +363,7 @@ func TestAdminConfigShowsWhatTheCodeReads(t *testing.T) {
 		}
 	}
 	// Any write refreshes the cache; the undecodable sleep-safe row must not stop it.
-	if _, err := fs.SetIfUnchanged(ctx, flags.DCFCAutoNetworkName, json.RawMessage(`{"all":true}`), admin.String(), time.Time{}); err != nil {
+	if _, err := fs.SetIfUnchanged(ctx, flags.DCFCAutoNetworkName, json.RawMessage(`{"all":true}`), admin.String(), time.Time{}, 0); err != nil {
 		t.Fatal(err)
 	}
 	if !fs.KillSwitch().Paused || !fs.RivianReceipts().Enabled(admin.String()) || !fs.DCFCAutoNetwork().All {
