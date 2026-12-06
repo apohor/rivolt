@@ -1809,6 +1809,10 @@ export const backend = {
     api.put<{ live_destination: AudienceFlag }>("/api/admin/flags/live-destination", { all, users }),
   adminFlagsAICallCapPut: (dailyLimit: number) =>
     api.put<{ ai_call_cap: { daily_limit: number; actor?: string } }>("/api/admin/flags/ai-call-cap", { daily_limit: dailyLimit }),
+  adminConfig: () => api.get<AdminConfigList>("/api/admin/config"),
+  // if_updated_at: the item's updated_at exactly as read ("" when there was no row); a 409 carries `current`.
+  adminConfigFlagPut: (name: string, body: { value: unknown; if_updated_at: string; confirm?: string }) =>
+    api.put<{ saved: boolean; item?: AdminConfigItem }>(`/api/admin/config/flags/${encodeURIComponent(name)}`, body),
   // Admin audit log (newest first). `next_before` pages: pass it back as `before`.
   adminAudit: (p: { action?: string; limit?: number; before?: number; actor?: string; target_user?: string } = {}) => {
     const q = new URLSearchParams();
@@ -2711,6 +2715,28 @@ export type AdminFlagsState = {
   live_destination?: AudienceFlag;
 };
 export type AudienceFlag = { all?: boolean; users?: string[]; actor?: string };
+
+// One setting from GET /api/admin/config (internal/adminconfig's registry with its stored row).
+export type AdminConfigItem = {
+  name: string;
+  label: string;
+  group: string;
+  description: string;
+  affects: string; // users, vehicles, everyone
+  risk: "normal" | "high"; // high: the setting's name must be typed to save
+  shape: "audience" | "vehicle_set" | "wake_safety" | "inactive_purge" | "other";
+  editable: boolean; // false: listed only, edited on the page at edited_at
+  edited_at?: string;
+  value: unknown; // as stored (null: no row)
+  // The row's version, exactly as the server sent it. Send it back as this string: a Date would drop the
+  // microseconds and every save would be refused as stale.
+  updated_at: string | null;
+  updated_by?: string;
+  effective?: unknown; // the value as the running code reads it: on/off comes from this only
+  malformed?: boolean; // the value doesn't decode, so the code reads the setting as off
+  warnings?: string[]; // what the strict check finds wrong with a value the code still reads
+};
+export type AdminConfigList = { items: AdminConfigItem[]; refresh_seconds: number };
 
 // One admin action from GET /api/admin/audit (internal/adminaudit.Row).
 export type AdminAuditRow = {
