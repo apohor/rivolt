@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { backend, type AdminFlagsState, type AdminUserRow, type AudienceFlag } from "../lib/api";
+import { backend, type AdminFlagsState, type AudienceFlag } from "../lib/api";
 import { audienceBody, audienceConfirm, audienceLabel, audienceOf, capLabel, parseCap, type Audience } from "../lib/adminFlags";
 import { ChangedBy } from "./AdminFlagsNext";
-import { useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
+import { UserPicker } from "./admin/UserPicker";
 
 // Rows for the Operations flags list: who a feature is on for (Money tab, statement email) and the
 // AI call cap. Each change is a short editor, then one confirm, then the save.
@@ -15,7 +15,6 @@ function useMergeFlag() {
   };
 }
 
-const userLabel = (u: AdminUserRow) => u.display_name || u.email || u.username;
 
 export function AudienceFlagRow({
   flag, title, feature, description, auditAction, value, note,
@@ -33,7 +32,6 @@ export function AudienceFlagRow({
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState<Audience>(current);
   const [picked, setPicked] = useState<string[]>(value?.users ?? []);
-  const [q, setQ] = useState("");
   const [confirming, setConfirming] = useState(false);
   const save = useMutation({
     mutationFn: async ({ all, users }: { all: boolean; users: string[] }): Promise<AdminFlagsState> =>
@@ -46,18 +44,7 @@ export function AudienceFlagRow({
       setConfirming(false);
     },
   });
-  // The picker: the users already picked (looked up by id), then the server's matches for the search.
-  const pickedRows = useUsersByIds(editing ? picked : []);
-  const found = useUserSearch(q, "all", editing && choice === "selected");
-  const shown = useMemo(() => {
-    const n = q.trim().toLowerCase();
-    const mine = picked
-      .map((id) => pickedRows.byId.get(id))
-      .filter((u): u is AdminUserRow => !!u && (!n || [u.username, u.email, u.display_name].some((v) => v?.toLowerCase().includes(n))));
-    const rest = (found.data?.users ?? []).filter((u) => !picked.includes(u.id));
-    return [...mine, ...rest];
-  }, [picked, pickedRows.byId, found.data, q]);
-  const open = () => { setChoice(current); setPicked(value?.users ?? []); setQ(""); setConfirming(false); setEditing(true); };
+  const open = () => { setChoice(current); setPicked(value?.users ?? []); setConfirming(false); setEditing(true); };
   const body = audienceBody(choice, picked);
   const unchanged = choice === current && (choice !== "selected" || [...picked].sort().join() === [...(value?.users ?? [])].sort().join());
 
@@ -94,26 +81,7 @@ export function AudienceFlagRow({
             </div>
           </fieldset>
           {choice === "selected" && (
-            <div className="space-y-2">
-              <input type="search" aria-label={`Search users for ${title}`} placeholder="Search name or email" value={q} onChange={(e) => setQ(e.target.value)} className="input !w-full sm:!w-64" />
-              <ul className="max-h-48 divide-y divide-neutral-800 overflow-y-auto rounded-md border border-neutral-800 text-sm">
-                {shown.map((u) => (
-                  <li key={u.id}>
-                    <label className="flex items-center gap-2 px-3 py-1.5">
-                      <input
-                        type="checkbox"
-                        checked={picked.includes(u.id)}
-                        onChange={(e) => { setPicked((p) => (e.target.checked ? [...p, u.id] : p.filter((x) => x !== u.id))); setConfirming(false); }}
-                      />
-                      <span className="text-neutral-100">{userLabel(u)}</span>
-                      <span className="text-xs text-neutral-400">{u.email && u.email !== userLabel(u) ? u.email : ""}</span>
-                    </label>
-                  </li>
-                ))}
-                {shown.length === 0 && <li className="px-3 py-2 text-xs text-neutral-400">No users match.</li>}
-              </ul>
-              <p className="text-xs text-neutral-400">{picked.length} selected</p>
-            </div>
+            <UserPicker label={title} picked={picked} onChange={(next) => { setPicked(next); setConfirming(false); }} />
           )}
 
           {confirming ? (

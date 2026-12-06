@@ -1,0 +1,327 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError, backend, type AdminConfigItem } from "../../lib/api";
+import {
+  WAKE_SETS, audienceValue, isOn, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
+  type AudienceValue, type PurgeValue, type VehicleSetValue, type WakeValue,
+} from "../../lib/adminConfig";
+import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
+import { formatDateTime } from "../../lib/format";
+import { Card, ErrorBox, Spinner } from "../ui";
+import { TypedConfirmDialog } from "../TypedConfirmDialog";
+import { UserPicker } from "./UserPicker";
+
+// The admin "All settings" page: every runtime setting in the registry (internal/adminconfig), grouped,
+// with what it does, who it affects and its state as the running code reads it. The editable ones open
+// an editor here; a change is reviewed as before and after, a high-risk one needs its name typed, and
+// the save carries the version that was read, so a change made meanwhile is never overwritten. The
+// others link to the page that already edits them, which shows their state.
+const KEY = ["admin", "config"];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function ConfigSettings() {
+  const q = useQuery({ queryKey: KEY, queryFn: () => backend.adminConfig() });
+  const items = useMemo(() => q.data?.items ?? [], [q.data]);
+  // updated_by is a user id when the change came through the admin site; anything else (psql) shows as written.
+  const names = useUsersByIds(items.map((i) => i.updated_by).filter((x): x is string => !!x && UUID.test(x)));
+  const groups = useMemo(() => {
+    const m = new Map<string, AdminConfigItem[]>();
+    for (const it of items) m.set(it.group, [...(m.get(it.group) ?? []), it]);
+    return [...m.entries()];
+  }, [items]);
+  if (q.isLoading) return <Spinner />;
+  if (q.isError) return <ErrorBox title="Could not load the settings" detail={String((q.error as Error).message)} />;
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-neutral-400">
+        Settings that change behaviour without a deploy. A change applies on every server within {q.data?.refresh_seconds ?? 10} seconds and is recorded in the{" "}
+        <Link to="/admin/audit" className="text-emerald-300 underline underline-offset-2">audit log</Link>. Deploy-time configuration stays in Git.
+      </p>
+      {groups.map(([group, list]) => (
+        <Card key={group} title={group}>
+          <ul className="divide-y divide-neutral-800">
+            {list.map((it) => (
+              <SettingRow key={it.name} item={it} byName={(id) => {
+                const u = names.byId.get(id);
+                return u ? displayName(u) : id;
+              }} />
+            ))}
+          </ul>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: string) => string }) {
+  const [editing, setEditing] = useState(false);
+  const label = stateLabel(item);
+  return (
+    <li data-setting={item.name} className="py-3">
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <div className="min-w-[220px] flex-1">
+          <div className="flex flex-wrap items-center gap-2 text-neutral-100">
+            {item.label}
+            {label !== null && (
+              <span
+                data-setting-state
+                className={`rounded-full border px-2 py-0.5 text-xs ${isOn(item) ? "border-emerald-700 text-emerald-200" : "border-neutral-600 text-neutral-300"}`}
+              >
+                {label}
+              </span>
+            )}
+            {item.risk === "high" && <span className="rounded-full border border-rose-700 px-2 py-0.5 text-xs text-rose-200">High risk</span>}
+          </div>
+          <div className="mt-0.5 text-xs text-neutral-400">{item.description}</div>
+          <div className="mt-0.5 text-xs text-neutral-500">
+            Affects {item.affects}
+            {item.updated_at && (
+              <> · Changed {formatDateTime(item.updated_at)}{item.updated_by ? ` by ${byName(item.updated_by)}` : ""}</>
+            )}
+            {item.editable && !item.updated_at && <> · Never set (default)</>}
+          </div>
+          {item.malformed && (
+            <p data-setting-malformed className="mt-1 text-xs text-rose-300">The stored value can't be read, so the code treats this setting as off. Saving a new value replaces it.</p>
+          )}
+          {(item.warnings ?? []).map((w) => (
+            <p key={w} data-setting-warning className="mt-1 text-xs text-amber-300">Stored value: {w}. The code reads it as shown; saving it here cleans it up.</p>
+          ))}
+        </div>
+        {item.editable ? (
+          !editing && (
+            <button type="button" onClick={() => setEditing(true)} aria-label={`Change ${item.label}`} className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-500">
+              Change…
+            </button>
+          )
+        ) : (
+          item.edited_at && (
+            <Link to={item.edited_at} className="text-xs text-emerald-300 underline underline-offset-2">
+              Edited on its own page
+            </Link>
+          )
+        )}
+      </div>
+      {editing && <SettingEditor item={item} onDone={() => setEditing(false)} />}
+    </li>
+  );
+}
+
+type Choice = "nobody" | "selected" | "everyone";
+const choiceOf = (v: { all?: boolean; users?: string[] } | undefined): Choice => (v?.all ? "everyone" : (v?.users?.length ?? 0) > 0 ? "selected" : "nobody");
+const lines = (ids: string[] | undefined) => (ids ?? []).join("\n");
+
+function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => void }) {
+  const qc = useQueryClient();
+  // The editor starts from the value as the code reads it, so what is shown is what is changed.
+  const start = (item.malformed ? {} : item.effective ?? {}) as Record<string, unknown>;
+  const [aud, setAud] = useState<Choice>(choiceOf(start as AudienceValue));
+  const [users, setUsers] = useState<string[]>((start as AudienceValue).users ?? []);
+  const [dryRun, setDryRun] = useState(!!(start as PurgeValue).dry_run);
+  const [vs, setVs] = useState<{ all: boolean; vehicles: string; except: string }>({
+    all: !!(start as VehicleSetValue).all, vehicles: lines((start as VehicleSetValue).vehicles), except: lines((start as VehicleSetValue).except),
+  });
+  const w0 = start as WakeValue;
+  const [wake, setWake] = useState(() =>
+    Object.fromEntries(WAKE_SETS.map((s) => [s.key, { all: !!w0[s.key]?.all, vehicles: lines(w0[s.key]?.vehicles), except: lines(w0[s.key]?.except) }])) as Record<
+      (typeof WAKE_SETS)[number]["key"],
+      { all: boolean; vehicles: string; except: string }
+    >,
+  );
+  const [checkEvery, setCheckEvery] = useState(w0.hold_check_every ?? "");
+  const [holdMax, setHoldMax] = useState(w0.hold_max ?? "");
+  // The draft that was put up for review: any edit after that takes the review down again.
+  const [reviewed, setReviewed] = useState<string | null>(null);
+  const [stale, setStale] = useState<AdminConfigItem | null>(null);
+
+  const draft: unknown = (() => {
+    switch (item.shape) {
+      case "audience":
+        return audienceValue(aud, users);
+      case "inactive_purge":
+        return purgeValue(dryRun, aud, users);
+      case "vehicle_set":
+        return vehicleSetValue({ all: vs.all, vehicles: parseIDs(vs.vehicles), except: parseIDs(vs.except) });
+      case "wake_safety":
+        return wakeValue({
+          ...Object.fromEntries(WAKE_SETS.map((s) => [s.key, { all: wake[s.key].all, vehicles: parseIDs(wake[s.key].vehicles), except: parseIDs(wake[s.key].except) }])),
+          hold_check_every: checkEvery,
+          hold_max: holdMax,
+        });
+    }
+    return {};
+  })();
+  const before = item.malformed ? {} : item.effective;
+  const unchanged = !item.malformed && sameValue(draft, cleanForCompare(item));
+  const needsUsers = (item.shape === "audience" || item.shape === "inactive_purge") && aud === "selected" && users.length === 0;
+
+  const save = useMutation({
+    mutationFn: (confirm?: string) =>
+      // if_updated_at goes back exactly as the server sent it: a string, never a Date.
+      backend.adminConfigFlagPut(item.name, { value: draft, if_updated_at: item.updated_at ?? "", ...(confirm ? { confirm } : {}) }),
+    onSuccess: (res) => {
+      qc.setQueryData(KEY, (prev: { items: AdminConfigItem[] } | undefined) =>
+        prev && res.item ? { ...prev, items: prev.items.map((x) => (x.name === item.name ? res.item! : x)) } : prev,
+      );
+      void qc.invalidateQueries({ queryKey: KEY });
+      void qc.invalidateQueries({ queryKey: ["admin", "audit"] });
+      onDone();
+    },
+    onError: (err) => {
+      if (err instanceof ApiError && err.status === 409) {
+        const cur = (err.body as { current?: AdminConfigItem } | null)?.current ?? null;
+        setStale(cur);
+        setReviewed(null);
+        void qc.invalidateQueries({ queryKey: KEY });
+      }
+    },
+  });
+
+  const reviewing = reviewed !== null && reviewed === JSON.stringify(draft);
+  const setReviewing = (on: boolean) => setReviewed(on ? JSON.stringify(draft) : null);
+  const review = reviewLines(item.shape, before, draft);
+  const reviewTable = (
+    <table data-setting-review className="mt-2 w-full text-left text-xs">
+      <thead>
+        <tr className="text-neutral-400"><th className="py-1 pr-3 font-medium">Now</th><th className="py-1 font-medium">After</th></tr>
+      </thead>
+      <tbody>
+        {review.map((r) => (
+          <tr key={r.after} data-changed={r.changed || undefined} className={r.changed ? "text-neutral-100" : "text-neutral-500"}>
+            <td className="py-0.5 pr-3">{r.before}</td>
+            <td className="py-0.5">{r.changed ? <strong>{r.after}</strong> : r.after}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+
+  const vehicleFields = (
+    prefix: string,
+    v: { all: boolean; vehicles: string; except: string },
+    set: (next: { all: boolean; vehicles: string; except: string }) => void,
+  ) => (
+    <fieldset className="space-y-2">
+      <legend className="text-xs font-medium text-neutral-400">{prefix}</legend>
+      <label className="flex items-center gap-1.5 text-sm text-neutral-200">
+        <input type="checkbox" checked={v.all} onChange={(e) => set({ ...v, all: e.target.checked })} /> Every vehicle
+      </label>
+      {!v.all && (
+        <label className="block text-xs text-neutral-400">
+          Vehicle ids, one per line
+          <textarea aria-label={`${prefix}: vehicle ids`} value={v.vehicles} onChange={(e) => set({ ...v, vehicles: e.target.value })} rows={2} className="input mt-1 !w-full font-mono sm:!w-80" />
+        </label>
+      )}
+      <label className="block text-xs text-neutral-400">
+        Except, one per line
+        <textarea aria-label={`${prefix}: except`} value={v.except} onChange={(e) => set({ ...v, except: e.target.value })} rows={1} className="input mt-1 !w-full font-mono sm:!w-80" />
+      </label>
+    </fieldset>
+  );
+
+  return (
+    <div data-setting-editor className="mt-3 space-y-3 rounded-md border border-neutral-800 p-3">
+      {stale && (
+        <p role="alert" data-setting-stale className="text-xs text-amber-300">
+          Someone changed this setting after you opened it. It now reads: {stale.malformed ? "off (unreadable value)" : stateLabel(stale) ?? "changed"}. Close and reopen it to edit the current value.
+        </p>
+      )}
+      {item.shape === "inactive_purge" && (
+        <label className="flex items-center gap-1.5 text-sm text-neutral-200">
+          <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> Dry run: count candidates in the log, send and delete nothing
+        </label>
+      )}
+      {(item.shape === "audience" || item.shape === "inactive_purge") && (
+        <>
+          <fieldset>
+            <legend className="text-xs font-medium text-neutral-400">{item.shape === "inactive_purge" ? "Accounts it may act on" : "On for"}</legend>
+            <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-neutral-200">
+              {([["nobody", "Nobody"], ["selected", "Selected users"], ["everyone", item.shape === "inactive_purge" ? "Every eligible account" : "Everyone"]] as const).map(([id, l]) => (
+                <label key={id} className="flex items-center gap-1.5">
+                  <input type="radio" name={`${item.name}-audience`} checked={aud === id} onChange={() => setAud(id)} />
+                  {l}
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          {aud === "selected" && <UserPicker label={item.label} picked={users} onChange={setUsers} />}
+        </>
+      )}
+      {item.shape === "vehicle_set" && vehicleFields("Vehicles", vs, setVs)}
+      {item.shape === "wake_safety" && (
+        <>
+          {WAKE_SETS.map((s) => (
+            <div key={s.key}>{vehicleFields(s.label, wake[s.key], (next) => setWake((p) => ({ ...p, [s.key]: next })))}</div>
+          ))}
+          <div className="flex flex-wrap gap-4">
+            <label className="block text-xs text-neutral-400">
+              Wake check while held (1m to 15m)
+              <input value={checkEvery} onChange={(e) => setCheckEvery(e.target.value)} placeholder="5m" className="input mt-1 !w-28" />
+            </label>
+            <label className="block text-xs text-neutral-400">
+              Longest hold (5m to 2h)
+              <input value={holdMax} onChange={(e) => setHoldMax(e.target.value)} placeholder="30m" className="input mt-1 !w-28" />
+            </label>
+          </div>
+        </>
+      )}
+
+      {reviewing ? (
+        item.risk === "high" ? (
+          <TypedConfirmDialog
+            title={`Change ${item.label}?`}
+            detail="This setting can delete data or stop service. Check the change, then type the setting's name."
+            phrase={item.name}
+            confirmLabel={save.isPending ? "Saving…" : "Save change"}
+            onConfirm={() => save.mutate(item.name)}
+            onCancel={() => setReviewing(false)}
+          >
+            {reviewTable}
+          </TypedConfirmDialog>
+        ) : (
+          <div role="alertdialog" aria-label={`Change ${item.label}?`} className="rounded-md border border-emerald-800 bg-emerald-950/30 p-3 text-sm">
+            <p className="font-medium text-neutral-100">Change {item.label}?</p>
+            {reviewTable}
+            <div className="mt-2 flex gap-2">
+              <button type="button" disabled={save.isPending} onClick={() => save.mutate(undefined)} className="rounded-md bg-emerald-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50">
+                {save.isPending ? "Saving…" : "Save change"}
+              </button>
+              <button type="button" onClick={() => setReviewing(false)} className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200">Back</button>
+            </div>
+          </div>
+        )
+      ) : (
+        <div className="flex gap-2">
+          <button
+            type="button"
+            disabled={unchanged || needsUsers || !!stale}
+            onClick={() => setReviewing(true)}
+            className="rounded-md border border-emerald-700 bg-emerald-900/40 px-3 py-1.5 text-sm text-emerald-100 hover:bg-emerald-900/60 disabled:opacity-50"
+          >
+            Review change…
+          </button>
+          <button type="button" onClick={onDone} className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200">Close</button>
+        </div>
+      )}
+      {save.isError && !(save.error instanceof ApiError && save.error.status === 409) && (
+        <p role="alert" className="text-xs text-rose-300">Not saved: {String((save.error as Error).message)}</p>
+      )}
+    </div>
+  );
+}
+
+// The effective value in the editor's terms, to tell an untouched editor from a change.
+function cleanForCompare(item: AdminConfigItem): unknown {
+  const e = (item.effective ?? {}) as Record<string, unknown>;
+  switch (item.shape) {
+    case "audience":
+      return audienceValue(choiceOf(e as AudienceValue), (e as AudienceValue).users ?? []);
+    case "inactive_purge":
+      return purgeValue(!!(e as PurgeValue).dry_run, choiceOf(e as PurgeValue), (e as PurgeValue).users ?? []);
+    case "vehicle_set":
+      return vehicleSetValue(e as VehicleSetValue);
+    case "wake_safety":
+      return wakeValue(e as WakeValue);
+  }
+  return e;
+}

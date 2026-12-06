@@ -1,0 +1,62 @@
+import { describe as group, expect, it } from "vitest";
+import { audienceValue, describe, isOn, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue } from "./adminConfig";
+import type { AdminConfigItem } from "./api";
+
+const item = (p: Partial<AdminConfigItem>) => ({ editable: true, shape: "audience", effective: {}, malformed: false, ...p }) as AdminConfigItem;
+
+group("admin settings rules", () => {
+  it("reads on or off from the effective value only", () => {
+    // Stored with a stray key: the code reads it as on for everyone, and so does the page.
+    const it1 = item({ value: { all: true, note: "x" }, effective: { all: true }, warnings: ['json: unknown field "note"'] });
+    expect(stateLabel(it1)).toBe("Everyone");
+    expect(isOn(it1)).toBe(true);
+    // The stored value would say on, but the code reads it as off: the page says off.
+    const it2 = item({ value: { all: "yes" }, effective: {}, malformed: true });
+    expect(stateLabel(it2)).toBe("Off (unreadable value)");
+    expect(isOn(it2)).toBe(false);
+    expect(stateLabel(item({ effective: { users: ["a", "b"] } }))).toBe("2 users");
+    expect(stateLabel(item({ effective: {} }))).toBe("Nobody");
+    expect(isOn(item({ effective: {} }))).toBe(false);
+  });
+
+  it("has no state for a listed-only setting (its own page shows it)", () => {
+    expect(stateLabel(item({ editable: false, shape: "other", effective: undefined }))).toBeNull();
+    expect(isOn(item({ editable: false, shape: "other" }))).toBe(false);
+  });
+
+  it("labels each shape", () => {
+    expect(stateLabel(item({ shape: "vehicle_set", effective: { all: true, except: ["01-1"] } }))).toBe("Every vehicle, except 1 vehicle");
+    expect(stateLabel(item({ shape: "inactive_purge", effective: { all: true, dry_run: true } }))).toBe("Dry run (counts only)");
+    expect(stateLabel(item({ shape: "inactive_purge", effective: { all: true } }))).toBe("On for every eligible account");
+    expect(stateLabel(item({ shape: "inactive_purge", effective: {} }))).toBe("Off");
+    expect(stateLabel(item({ shape: "wake_safety", effective: { hold_asleep: { vehicles: ["01-1"] }, hold_max: "2h0m0s" } }))).toBe(
+      "Hold the subscription while asleep: 1 vehicle",
+    );
+    expect(stateLabel(item({ shape: "wake_safety", effective: { hold_max: "2h0m0s" } }))).toBe("Off");
+  });
+
+  it("builds the values the server stores", () => {
+    expect(audienceValue("everyone", ["a"])).toEqual({ all: true });
+    expect(audienceValue("selected", ["b", "a"])).toEqual({ users: ["a", "b"] });
+    expect(audienceValue("selected", [])).toEqual({});
+    expect(purgeValue(true, "everyone", [])).toEqual({ dry_run: true, all: true });
+    expect(vehicleSetValue({ all: true, vehicles: ["01-2"], except: ["01-9"] })).toEqual({ all: true, except: ["01-9"] });
+    expect(wakeValue({ rest_quiet: {}, hold_asleep: { vehicles: ["01-1"] }, hold_max: " 1h " })).toEqual({ hold_asleep: { vehicles: ["01-1"] }, hold_max: "1h" });
+    expect(parseIDs("01-1\n01-2, 01-1  01-3")).toEqual(["01-1", "01-2", "01-3"]);
+  });
+
+  it("marks the lines a change touches", () => {
+    const r = reviewLines("inactive_purge", { dry_run: true, all: true }, { all: true });
+    expect(r).toEqual([
+      { before: "Mode: dry run", after: "Mode: acts", changed: true },
+      { before: "Accounts: every eligible account", after: "Accounts: every eligible account", changed: false },
+    ]);
+    expect(describe("audience", { users: ["a"] })).toEqual(["On for: 1 user"]);
+  });
+
+  it("compares values regardless of key order and absent keys", () => {
+    expect(sameValue({ all: true, users: undefined }, { all: true })).toBe(true);
+    expect(sameValue({ b: 1, a: [1] }, { a: [1], b: 1 })).toBe(true);
+    expect(sameValue({ all: true }, {})).toBe(false);
+  });
+});

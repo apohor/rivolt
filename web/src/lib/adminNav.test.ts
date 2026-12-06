@@ -15,10 +15,11 @@ describe("admin navigation", () => {
     expect(sectionForPath("/admin/")).toBe("home");
     expect(sectionForPath("/admin/users/u2")).toBe("users");
     expect(sectionForPath("/admin/config/flags/")).toBe("flags");
+    expect(sectionForPath("/admin/config/")).toBe("settings");
   });
 
   it("knows no section for other paths", () => {
-    for (const p of ["/admin/nope", "/admin/config", "/admin/usersx", "/dr", "/"]) expect(sectionForPath(p), p).toBeNull();
+    for (const p of ["/admin/nope", "/admin/config/nope", "/admin/usersx", "/dr", "/"]) expect(sectionForPath(p), p).toBeNull();
   });
 
   it("opens old hash links at the new paths", () => {
