@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/adminconfig"
@@ -19,9 +20,10 @@ import (
 // fakeConfigStore keeps flag rows in memory with the same version rule as
 // flags.Store.SetIfUnchanged.
 type fakeConfigStore struct {
-	rows   map[string]flags.Row
-	writes int
-	now    time.Time
+	rows    map[string]flags.Row
+	writes  int
+	history map[int64]flags.HistoryRow
+	now     time.Time
 }
 
 func newFakeConfigStore() *fakeConfigStore {
@@ -40,15 +42,33 @@ func (f *fakeConfigStore) Rows(_ context.Context, names []string) (map[string]fl
 	return out, nil
 }
 
-func (f *fakeConfigStore) SetIfUnchanged(_ context.Context, name string, v json.RawMessage, actor string, ifAt time.Time) (time.Time, error) {
+func (f *fakeConfigStore) SetIfUnchanged(_ context.Context, name string, v json.RawMessage, actor string, ifAt time.Time, auditID int64) (time.Time, error) {
 	cur, ok := f.rows[name]
 	if (!ok && !ifAt.IsZero()) || (ok && !cur.UpdatedAt.Equal(ifAt)) {
 		return time.Time{}, flags.ErrStale
+	}
+	if auditID > 0 {
+		if f.history == nil {
+			f.history = map[int64]flags.HistoryRow{}
+		}
+		h := flags.HistoryRow{AuditID: auditID, Name: name, After: v, Actor: actor, At: f.now}
+		if ok {
+			h.Before = cur.Value
+		}
+		f.history[auditID] = h
 	}
 	f.now = f.now.Add(time.Second)
 	f.rows[name] = flags.Row{Name: name, Value: v, UpdatedAt: f.now, UpdatedBy: actor}
 	f.writes++
 	return f.now, nil
+}
+
+func (f *fakeConfigStore) History(_ context.Context, id int64) (flags.HistoryRow, error) {
+	h, ok := f.history[id]
+	if !ok {
+		return h, flags.ErrNoHistory
+	}
+	return h, nil
 }
 
 func putConfig(t *testing.T, store configFlagStore, refs refChecker, name, body string) *httptest.ResponseRecorder {
@@ -234,5 +254,92 @@ func TestConfigAuditSpec_BeforeAndAfterAreCounts(t *testing.T) {
 		if strings.Contains(k, "users") && !strings.HasSuffix(k, "_count") {
 			t.Fatalf("audit keeps a list: %s", k)
 		}
+	}
+}
+
+func getConfigHistory(t *testing.T, store configFlagStore, id string) *httptest.ResponseRecorder {
+	t.Helper()
+	r := chi.NewRouter()
+	r.Get("/config/history/{audit_id}", handleAdminConfigHistory(store))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/config/history/"+id, nil))
+	return w
+}
+
+// The settings route records the full before and after under the request's audit row, and the history
+// route gives back the value before as the code reads it, with the setting as it is now.
+func TestAdminConfigHistory_RevertProposesTheValueBefore(t *testing.T) {
+	st := newFakeConfigStore()
+	put := func(auditID int64, body string) {
+		t.Helper()
+		e, _ := adminconfig.Find(flags.RivianReceiptsName)
+		req := httptest.NewRequest(http.MethodPut, "/x", strings.NewReader(body))
+		ctx := auth.WithUser(req.Context(), uuid.MustParse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"))
+		req = req.WithContext(context.WithValue(ctx, auditIDKey{}, auditID))
+		w := httptest.NewRecorder()
+		handleAdminConfigFlagPut(st, nil, e)(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("put: %d %s", w.Code, w.Body)
+		}
+	}
+	put(7, `{"value":{"users":["`+cfgUser+`"]},"if_updated_at":""}`)
+	put(8, `{"value":{"all":true},"if_updated_at":"`+st.rows[flags.RivianReceiptsName].UpdatedAt.Format(time.RFC3339Nano)+`"}`)
+
+	var b struct {
+		Name          string `json:"name"`
+		BeforeMissing bool   `json:"before_missing"`
+		Before        struct {
+			All   bool     `json:"all"`
+			Users []string `json:"users"`
+		} `json:"before_effective"`
+		Item configItem `json:"item"`
+	}
+	w := getConfigHistory(t, st, "8")
+	if w.Code != 200 {
+		t.Fatalf("history: %d %s", w.Code, w.Body)
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	if b.Name != flags.RivianReceiptsName || b.BeforeMissing || b.Before.All || len(b.Before.Users) != 1 || b.Before.Users[0] != cfgUser {
+		t.Fatalf("before of change 8: %+v", b)
+	}
+	if b.Item.UpdatedAt == nil || string(b.Item.Value) != `{"all":true}` {
+		t.Fatalf("current item: %+v", b.Item)
+	}
+	// The first change made the row: it goes back to the default (off).
+	b = struct {
+		Name          string `json:"name"`
+		BeforeMissing bool   `json:"before_missing"`
+		Before        struct {
+			All   bool     `json:"all"`
+			Users []string `json:"users"`
+		} `json:"before_effective"`
+		Item configItem `json:"item"`
+	}{}
+	_ = json.Unmarshal(getConfigHistory(t, st, "7").Body.Bytes(), &b)
+	if !b.BeforeMissing || b.Before.All || len(b.Before.Users) != 0 {
+		t.Fatalf("before of change 7: %+v", b)
+	}
+	for id, want := range map[string]int{"9": 404, "0": 400, "x": 400} {
+		if w := getConfigHistory(t, st, id); w.Code != want {
+			t.Fatalf("history %s: %d, want %d", id, w.Code, want)
+		}
+	}
+	// Without an audit row (no audited route), nothing is kept.
+	put(0, `{"value":{},"if_updated_at":"`+st.rows[flags.RivianReceiptsName].UpdatedAt.Format(time.RFC3339Nano)+`"}`)
+	if len(st.history) != 2 {
+		t.Fatalf("history %d entries, want 2", len(st.history))
+	}
+}
+
+func TestConfigAuditSpec_RecordsRevertOf(t *testing.T) {
+	e, _ := adminconfig.Find(flags.RivianReceiptsName)
+	d := configAuditSpec(nil, e).custom(map[string]any{"value": map[string]any{"all": true}, "revert_of": float64(41)})
+	if d["revert_of"] != int64(41) || d["all"] != true {
+		t.Fatalf("details %v", d)
+	}
+	if d := configAuditSpec(nil, e).custom(map[string]any{"value": map[string]any{}, "revert_of": "41"}); d["revert_of"] != nil {
+		t.Fatalf("a non-number revert_of was kept: %v", d)
 	}
 }

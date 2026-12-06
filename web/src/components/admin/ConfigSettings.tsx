@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, backend, type AdminConfigItem } from "../../lib/api";
+import { ApiError, backend, type AdminConfigHistory, type AdminConfigItem } from "../../lib/api";
 import {
   WAKE_SETS, audienceValue, isOn, parseIDs, purgeMode, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
   type AudienceValue, type PurgeValue, type VehicleSetValue, type WakeValue,
@@ -22,6 +22,11 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function ConfigSettings() {
   const q = useQuery({ queryKey: KEY, queryFn: () => backend.adminConfig() });
+  // ?revert=<audit row>: Revert from the audit log opens that setting's editor at the value before that change.
+  const [params, setParams] = useSearchParams();
+  const revertID = Number(params.get("revert")) || 0;
+  const rq = useQuery({ queryKey: ["admin", "config-history", revertID], queryFn: () => backend.adminConfigHistory(revertID), enabled: revertID > 0, retry: 0 });
+  const endRevert = () => setParams((p) => { p.delete("revert"); return p; }, { replace: true });
   const items = useMemo(() => q.data?.items ?? [], [q.data]);
   // updated_by is a user id when the change came through the admin site; anything else (psql) shows as written.
   const names = useUsersByIds(items.map((i) => i.updated_by).filter((x): x is string => !!x && UUID.test(x)));
@@ -38,11 +43,12 @@ export function ConfigSettings() {
         Settings that change behaviour without a deploy. A change applies on every server within {q.data?.refresh_seconds ?? 10} seconds and is recorded in the{" "}
         <Link to="/admin/audit" className="text-emerald-300 underline underline-offset-2">audit log</Link>. Deploy-time configuration stays in Git.
       </p>
+      {rq.isError && <ErrorBox title="Can't revert that change" detail={String((rq.error as Error).message)} />}
       {groups.map(([group, list]) => (
         <Card key={group} title={group}>
           <ul className="divide-y divide-neutral-800">
             {list.map((it) => (
-              <SettingRow key={it.name} item={it} byName={(id) => {
+              <SettingRow key={it.name} item={it} revert={rq.data?.name === it.name ? rq.data : undefined} onRevertDone={endRevert} byName={(id) => {
                 const u = names.byId.get(id);
                 return u ? displayName(u) : id;
               }} />
@@ -54,17 +60,19 @@ export function ConfigSettings() {
   );
 }
 
-function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: string) => string }) {
+type RowProps = { item: AdminConfigItem; byName: (id: string) => string; revert?: AdminConfigHistory; onRevertDone?: () => void };
+function SettingRow({ item, byName, revert, onRevertDone }: RowProps) {
   const [editing, setEditing] = useState(false);
+  const shown = editing || !!revert;
   // When the editor closes (Close, or a save), focus goes back to the row's "Change…" button.
   const changeRef = useRef<HTMLButtonElement>(null);
   const refocus = useRef(false);
   useEffect(() => {
-    if (!editing && refocus.current) {
+    if (!shown && refocus.current) {
       refocus.current = false;
       changeRef.current?.focus();
     }
-  }, [editing]);
+  }, [shown]);
   const label = stateLabel(item);
   return (
     <li data-setting={item.name} className="py-3">
@@ -98,7 +106,7 @@ function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: stri
           ))}
         </div>
         {item.editable ? (
-          !editing && (
+          !shown && (
             <button ref={changeRef} type="button" onClick={() => setEditing(true)} aria-label={`Change ${item.label}`} className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-500">
               Change…
             </button>
@@ -111,7 +119,18 @@ function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: stri
           )
         )}
       </div>
-      {editing && <SettingEditor item={item} onDone={() => { refocus.current = true; setEditing(false); }} />}
+      {shown && (
+        <SettingEditor
+          key={revert?.audit_id ?? "edit"}
+          item={item}
+          revert={revert}
+          onDone={() => {
+            refocus.current = true;
+            setEditing(false);
+            if (revert) onRevertDone?.();
+          }}
+        />
+      )}
     </li>
   );
 }
@@ -120,14 +139,15 @@ type Choice = "nobody" | "selected" | "everyone";
 const choiceOf = (v: { all?: boolean; users?: string[] } | undefined): Choice => (v?.all ? "everyone" : (v?.users?.length ?? 0) > 0 ? "selected" : "nobody");
 const lines = (ids: string[] | undefined) => (ids ?? []).join("\n");
 
-function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: () => void }) {
+function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; revert?: AdminConfigHistory; onDone: () => void }) {
   const qc = useQueryClient();
   // The setting as it was when the editor opened. The list can reload meanwhile (another row saved, a
   // refetch); the edit, its review and the version it saves with all stay the ones that were loaded, so
   // a change someone made since is a 409, never silently overwritten.
   const [item] = useState(live);
   // The editor starts from the value as the code reads it, so what is shown is what is changed.
-  const start = (item.malformed ? {} : item.effective ?? {}) as Record<string, unknown>;
+  // A revert starts from the value before the reverted change; the review still compares with what is stored now.
+  const start = (revert ? revert.before_effective ?? {} : item.malformed ? {} : item.effective ?? {}) as Record<string, unknown>;
   const [aud, setAud] = useState<Choice>(choiceOf(start as AudienceValue));
   const [users, setUsers] = useState<string[]>((start as AudienceValue).users ?? []);
   // The purge deletes accounts: turned on from off, it starts as a dry run; acting is a separate choice.
@@ -145,7 +165,7 @@ function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: 
   // Durations start empty (the default) unless the stored value sets them; then they start at what the
   // code applies (clamped). An untouched default is never written into the stored value.
   // Go reads JSON keys case-insensitively, so "Hold_Max" counts as set.
-  const storedKeys = Object.keys((item.value ?? {}) as object).map((k) => k.toLowerCase());
+  const storedKeys = Object.keys(((revert ? revert.before : item.value) ?? {}) as object).map((k) => k.toLowerCase());
   const [checkEvery, setCheckEvery] = useState(storedKeys.includes("hold_check_every") ? w0.hold_check_every ?? "" : "");
   const [holdMax, setHoldMax] = useState(storedKeys.includes("hold_max") ? w0.hold_max ?? "" : "");
   // The draft that was put up for review: any edit after that takes the review down again.
@@ -172,13 +192,20 @@ function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: 
   const before = item.malformed ? {} : item.effective;
   const [initial] = useState(() => JSON.stringify(draft));
   // Nothing to save when the draft is what was loaded, unless the stored value needs cleaning up.
-  const unchanged = !item.malformed && !(item.warnings?.length) && sameValue(draft, JSON.parse(initial));
+  const unchanged = revert
+    ? sameValue(draft, JSON.parse(initial)) ? !item.malformed && sameValue(revert.before_effective, item.effective) : false
+    : !item.malformed && !(item.warnings?.length) && sameValue(draft, JSON.parse(initial));
   const needsUsers = (item.shape === "audience" || item.shape === "inactive_purge") && aud === "selected" && users.length === 0;
 
   const save = useMutation({
     mutationFn: (confirm?: string) =>
       // if_updated_at goes back exactly as the server sent it: a string, never a Date.
-      backend.adminConfigFlagPut(item.name, { value: draft, if_updated_at: item.updated_at ?? "", ...(confirm ? { confirm } : {}) }),
+      backend.adminConfigFlagPut(item.name, {
+        value: draft,
+        if_updated_at: item.updated_at ?? "",
+        ...(confirm ? { confirm } : {}),
+        ...(revert ? { revert_of: revert.audit_id } : {}),
+      }),
     onSuccess: (res) => {
       qc.setQueryData(KEY, (prev: { items: AdminConfigItem[] } | undefined) =>
         prev && res.item ? { ...prev, items: prev.items.map((x) => (x.name === item.name ? res.item! : x)) } : prev,
@@ -272,6 +299,12 @@ function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: 
       data-setting-editor
       className="mt-3 space-y-3 rounded-md border border-neutral-800 p-3 outline-none focus-visible:ring-1 focus-visible:ring-emerald-600"
     >
+      {revert && (
+        <p data-setting-revert className="text-xs text-neutral-300">
+          Reverting the change of {formatDateTime(revert.at)}: this starts from the value before it
+          {revert.before_missing ? " (never set, the default)" : ""}. {unchanged ? "The setting already has that value." : "Review it against the value stored now."}
+        </p>
+      )}
       {stale && (
         <p role="alert" data-setting-stale className="text-xs text-amber-300">
           Someone changed this setting after you opened it. It now reads: {stale.malformed ? "off (unreadable value)" : stateLabel(stale) ?? "changed"}. Close and reopen it to edit the current value.

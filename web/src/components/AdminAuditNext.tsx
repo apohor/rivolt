@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { backend, type AdminAuditRow } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
@@ -126,7 +127,14 @@ function AuditRow({ r, name, compact }: { r: AdminAuditRow; name: (id?: string |
         </td>
       )}
       <td className="px-3 py-2">
-        <div className="text-neutral-100">{actionLabel(r.action)}</div>
+        <div className="text-neutral-100">
+          {actionLabel(r.action)}
+          {r.revertible && (
+            <Link to={`/admin/config?revert=${r.id}`} aria-label={`Revert this change to ${r.target_id}`} className="ml-2 text-xs text-emerald-300 underline underline-offset-2">
+              Revert…
+            </Link>
+          )}
+        </div>
         {pairs.length > 0 && (
           <details className="text-xs text-neutral-400">
             <summary className="cursor-pointer text-neutral-300">Details</summary>

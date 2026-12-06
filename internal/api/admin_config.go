@@ -8,8 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/go-chi/chi/v5"
 
 	"github.com/apohor/rivolt/internal/adminconfig"
 	"github.com/apohor/rivolt/internal/auth"
@@ -29,7 +32,8 @@ import (
 // configFlagStore is the part of *flags.Store these handlers use.
 type configFlagStore interface {
 	Rows(ctx context.Context, names []string) (map[string]flags.Row, error)
-	SetIfUnchanged(ctx context.Context, name string, value json.RawMessage, actor string, ifUpdatedAt time.Time) (time.Time, error)
+	SetIfUnchanged(ctx context.Context, name string, value json.RawMessage, actor string, ifUpdatedAt time.Time, auditID int64) (time.Time, error)
+	History(ctx context.Context, auditID int64) (flags.HistoryRow, error)
 }
 
 // refChecker reports the ids in refs that name no user or vehicle.
@@ -89,6 +93,8 @@ type configPutRequest struct {
 	Value       json.RawMessage `json:"value"`
 	IfUpdatedAt string          `json:"if_updated_at"` // the row's updated_at as read; "" when there was no row
 	Confirm     string          `json:"confirm"`
+	// RevertOf: the audit row whose change this puts back (recorded in the audit details only).
+	RevertOf int64 `json:"revert_of,omitempty"`
 }
 
 func handleAdminConfigFlagPut(store configFlagStore, refs refChecker, e adminconfig.Entry) http.HandlerFunc {
@@ -141,7 +147,7 @@ func handleAdminConfigFlagPut(store configFlagStore, refs refChecker, e admincon
 		if uid, ok := auth.UserFromContext(r.Context()); ok {
 			actor = uid.String()
 		}
-		if _, err := store.SetIfUnchanged(r.Context(), e.Name, value, actor, ifAt); err != nil {
+		if _, err := store.SetIfUnchanged(r.Context(), e.Name, value, actor, ifAt, auditIDFrom(r.Context())); err != nil {
 			if errors.Is(err, flags.ErrStale) {
 				cur, _ := store.Rows(r.Context(), []string{e.Name})
 				writeJSON(w, http.StatusConflict, map[string]any{"error": "someone changed this setting after you loaded it; review the current value", "current": newConfigItem(e, cur[e.Name])})
@@ -159,6 +165,53 @@ func handleAdminConfigFlagPut(store configFlagStore, refs refChecker, e admincon
 	}
 }
 
+// handleAdminConfigHistory — GET /api/admin/config/history/{audit_id}: the
+// change an audit row made to a registry setting, with the value before as
+// the code reads it (what Revert proposes) and the setting as it is now.
+func handleAdminConfigHistory(store configFlagStore) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if store == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "flags store unavailable"})
+			return
+		}
+		id, err := strconv.ParseInt(chi.URLParam(r, "audit_id"), 10, 64)
+		if err != nil || id <= 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid audit id"})
+			return
+		}
+		h, err := store.History(r.Context(), id)
+		if errors.Is(err, flags.ErrNoHistory) {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "that change can't be reverted here (no stored value)"})
+			return
+		}
+		if err != nil {
+			serverError(w, r, "admin config history", err)
+			return
+		}
+		e, ok := adminconfig.Find(h.Name)
+		if !ok || !e.Editable {
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "that setting is not edited on the settings page"})
+			return
+		}
+		rows, err := store.Rows(r.Context(), []string{e.Name})
+		if err != nil {
+			serverError(w, r, "admin config history", err)
+			return
+		}
+		// A change made when no row was stored goes back to the flag's default: its value read from nothing.
+		raw := h.Before
+		if raw == nil {
+			raw = json.RawMessage("{}")
+		}
+		before, malformed := e.Effective(raw)
+		writeJSON(w, http.StatusOK, map[string]any{
+			"audit_id": h.AuditID, "name": h.Name, "at": h.At, "actor": h.Actor,
+			"before": h.Before, "before_missing": h.Before == nil, "before_effective": before, "before_malformed": malformed,
+			"item": newConfigItem(e, rows[e.Name]),
+		})
+	}
+}
+
 // configAuditSpec audits one registry entry's route: the summary of the
 // value stored before and of the value asked for (switches and counts only).
 func configAuditSpec(store configFlagStore, e adminconfig.Entry) auditSpec {
@@ -169,7 +222,11 @@ func configAuditSpec(store configFlagStore, e adminconfig.Entry) auditSpec {
 			if err != nil || body["value"] == nil {
 				return nil
 			}
-			return e.Summary(raw)
+			out := e.Summary(raw)
+			if n, ok := body["revert_of"].(float64); ok && n > 0 && out != nil {
+				out["revert_of"] = int64(n)
+			}
+			return out
 		},
 		beforeCtx: func(ctx context.Context) map[string]any {
 			if store == nil {
