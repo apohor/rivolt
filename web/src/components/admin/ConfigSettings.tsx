@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, backend, type AdminConfigItem } from "../../lib/api";
 import {
-  WAKE_SETS, audienceValue, isOn, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
+  WAKE_SETS, audienceValue, isOn, parseIDs, purgeMode, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
   type AudienceValue, type PurgeValue, type VehicleSetValue, type WakeValue,
 } from "../../lib/adminConfig";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
@@ -111,13 +111,18 @@ type Choice = "nobody" | "selected" | "everyone";
 const choiceOf = (v: { all?: boolean; users?: string[] } | undefined): Choice => (v?.all ? "everyone" : (v?.users?.length ?? 0) > 0 ? "selected" : "nobody");
 const lines = (ids: string[] | undefined) => (ids ?? []).join("\n");
 
-function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => void }) {
+function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: () => void }) {
   const qc = useQueryClient();
+  // The setting as it was when the editor opened. The list can reload meanwhile (another row saved, a
+  // refetch); the edit, its review and the version it saves with all stay the ones that were loaded, so
+  // a change someone made since is a 409, never silently overwritten.
+  const [item] = useState(live);
   // The editor starts from the value as the code reads it, so what is shown is what is changed.
   const start = (item.malformed ? {} : item.effective ?? {}) as Record<string, unknown>;
   const [aud, setAud] = useState<Choice>(choiceOf(start as AudienceValue));
   const [users, setUsers] = useState<string[]>((start as AudienceValue).users ?? []);
-  const [dryRun, setDryRun] = useState(!!(start as PurgeValue).dry_run);
+  // The purge deletes accounts: turned on from off, it starts as a dry run; acting is a separate choice.
+  const [dryRun, setDryRun] = useState(!!(start as PurgeValue).dry_run || purgeMode(start as PurgeValue) === "off");
   const [vs, setVs] = useState<{ all: boolean; vehicles: string; except: string }>({
     all: !!(start as VehicleSetValue).all, vehicles: lines((start as VehicleSetValue).vehicles), except: lines((start as VehicleSetValue).except),
   });
@@ -128,8 +133,11 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
       { all: boolean; vehicles: string; except: string }
     >,
   );
-  const [checkEvery, setCheckEvery] = useState(w0.hold_check_every ?? "");
-  const [holdMax, setHoldMax] = useState(w0.hold_max ?? "");
+  // Durations start empty (the default) unless the stored value sets them; then they start at what the
+  // code applies (clamped). An untouched default is never written into the stored value.
+  const stored = (item.value ?? {}) as WakeValue;
+  const [checkEvery, setCheckEvery] = useState(stored.hold_check_every ? w0.hold_check_every ?? "" : "");
+  const [holdMax, setHoldMax] = useState(stored.hold_max ? w0.hold_max ?? "" : "");
   // The draft that was put up for review: any edit after that takes the review down again.
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [stale, setStale] = useState<AdminConfigItem | null>(null);
@@ -152,7 +160,9 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
     return {};
   })();
   const before = item.malformed ? {} : item.effective;
-  const unchanged = !item.malformed && sameValue(draft, cleanForCompare(item));
+  const [initial] = useState(() => JSON.stringify(draft));
+  // Nothing to save when the draft is what was loaded, unless the stored value needs cleaning up.
+  const unchanged = !item.malformed && !(item.warnings?.length) && sameValue(draft, JSON.parse(initial));
   const needsUsers = (item.shape === "audience" || item.shape === "inactive_purge") && aud === "selected" && users.length === 0;
 
   const save = useMutation({
@@ -177,9 +187,15 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
     },
   });
 
+  const userIDs = [...((before as AudienceValue | undefined)?.users ?? []), ...((draft as AudienceValue).users ?? [])];
+  const names = useUsersByIds(item.shape === "audience" || item.shape === "inactive_purge" ? userIDs : []);
+  const nameOf = (id: string) => {
+    const u = names.byId.get(id);
+    return u ? displayName(u) : id;
+  };
   const reviewing = reviewed !== null && reviewed === JSON.stringify(draft);
   const setReviewing = (on: boolean) => setReviewed(on ? JSON.stringify(draft) : null);
-  const review = reviewLines(item.shape, before, draft);
+  const review = reviewLines(item.shape, before, draft, nameOf);
   const reviewTable = (
     <table data-setting-review className="mt-2 w-full text-left text-xs">
       <thead>
@@ -187,9 +203,12 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
       </thead>
       <tbody>
         {review.map((r) => (
-          <tr key={r.after} data-changed={r.changed || undefined} className={r.changed ? "text-neutral-100" : "text-neutral-500"}>
+          <tr key={`${r.before}|${r.after}`} data-changed={r.changed || undefined} className={r.changed ? "text-neutral-100" : "text-neutral-500"}>
             <td className="py-0.5 pr-3">{r.before}</td>
-            <td className="py-0.5">{r.changed ? <strong>{r.after}</strong> : r.after}</td>
+            <td className="py-0.5">
+              {r.changed ? <strong>{r.after}</strong> : r.after}
+              {r.changed && <span className="ml-1.5 rounded border border-amber-700 px-1 text-[10px] uppercase tracking-wide text-amber-200">changes</span>}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -219,8 +238,25 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
     </fieldset>
   );
 
+  // Focus follows the step: into the editor when it opens, onto the review when it is shown.
+  const editorRef = useRef<HTMLDivElement>(null);
+  const reviewRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    editorRef.current?.focus();
+  }, []);
+  useEffect(() => {
+    if (reviewing) reviewRef.current?.focus();
+  }, [reviewing]);
+
   return (
-    <div data-setting-editor className="mt-3 space-y-3 rounded-md border border-neutral-800 p-3">
+    <div
+      ref={editorRef}
+      tabIndex={-1}
+      role="group"
+      aria-label={`Change ${item.label}`}
+      data-setting-editor
+      className="mt-3 space-y-3 rounded-md border border-neutral-800 p-3 outline-none focus-visible:ring-1 focus-visible:ring-emerald-600"
+    >
       {stale && (
         <p role="alert" data-setting-stale className="text-xs text-amber-300">
           Someone changed this setting after you opened it. It now reads: {stale.malformed ? "off (unreadable value)" : stateLabel(stale) ?? "changed"}. Close and reopen it to edit the current value.
@@ -267,12 +303,14 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
       )}
 
       {reviewing ? (
-        item.risk === "high" ? (
+        <div ref={reviewRef} tabIndex={-1} data-setting-review-step className="outline-none">
+        {item.risk === "high" ? (
           <TypedConfirmDialog
             title={`Change ${item.label}?`}
             detail="This setting can delete data or stop service. Check the change, then type the setting's name."
             phrase={item.name}
             confirmLabel={save.isPending ? "Saving…" : "Save change"}
+            busy={save.isPending}
             onConfirm={() => save.mutate(item.name)}
             onCancel={() => setReviewing(false)}
           >
@@ -289,7 +327,8 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
               <button type="button" onClick={() => setReviewing(false)} className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200">Back</button>
             </div>
           </div>
-        )
+        )}
+        </div>
       ) : (
         <div className="flex gap-2">
           <button
@@ -308,20 +347,4 @@ function SettingEditor({ item, onDone }: { item: AdminConfigItem; onDone: () => 
       )}
     </div>
   );
-}
-
-// The effective value in the editor's terms, to tell an untouched editor from a change.
-function cleanForCompare(item: AdminConfigItem): unknown {
-  const e = (item.effective ?? {}) as Record<string, unknown>;
-  switch (item.shape) {
-    case "audience":
-      return audienceValue(choiceOf(e as AudienceValue), (e as AudienceValue).users ?? []);
-    case "inactive_purge":
-      return purgeValue(!!(e as PurgeValue).dry_run, choiceOf(e as PurgeValue), (e as PurgeValue).users ?? []);
-    case "vehicle_set":
-      return vehicleSetValue(e as VehicleSetValue);
-    case "wake_safety":
-      return wakeValue(e as WakeValue);
-  }
-  return e;
 }

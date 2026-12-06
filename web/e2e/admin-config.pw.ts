@@ -28,18 +28,24 @@ const ITEMS = () => [
 
 type Put = { name: string; body: { value: unknown; if_updated_at: string; confirm?: string } };
 
-async function open(page: Page, opts: { conflict?: boolean } = {}) {
+async function open(page: Page, opts: { conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean } = {}) {
   const puts: Put[] = [];
   const items = ITEMS() as Record<string, unknown>[];
+  if (opts.purgeOff) Object.assign(items.find((x) => x.name === "inactive_account_purge")!, { value: {}, effective: {} });
   await stubApi(page);
   await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
   await page.route("**/api/admin/config", (r) => r.fulfill({ json: { items, refresh_seconds: 10 } }));
-  await page.route("**/api/admin/config/flags/*", (r) => {
+  await page.route("**/api/admin/config/flags/*", async (r) => {
     const name = new URL(r.request().url()).pathname.split("/").pop()!;
     const body = r.request().postDataJSON();
     puts.push({ name, body });
     const it = items.find((x) => x.name === name)!;
+    if (opts.slow) await new Promise((res) => setTimeout(res, 600));
+    // Like the server: a save with a version that is no longer the row's is refused.
+    if (!opts.conflict && body.if_updated_at !== (it.updated_at ?? "")) {
+      return r.fulfill({ status: 409, json: { error: "someone changed this setting after you loaded it; review the current value", current: it } });
+    }
     if (name === "wake_safety" && (body.value as { hold_max?: string }).hold_max === "3h") {
       return r.fulfill({ status: 400, json: { error: "invalid value: hold_max: must be between 5m0s and 2h0m0s" } });
     }
@@ -47,7 +53,11 @@ async function open(page: Page, opts: { conflict?: boolean } = {}) {
       const current = { ...it, value: {}, effective: {}, updated_at: "2026-12-01T11:00:00.654321Z" };
       return r.fulfill({ status: 409, json: { error: "someone changed this setting after you loaded it; review the current value", current } });
     }
-    Object.assign(it, { value: body.value, effective: body.value, warnings: undefined, malformed: false, updated_at: "2026-12-01T12:00:00.000001Z" });
+    Object.assign(it, { value: body.value, effective: body.value, warnings: undefined, malformed: false, updated_at: `2026-12-01T12:00:0${puts.length}.000001Z` });
+    if (opts.meanwhile) {
+      // Another admin swaps DC fast charge detection from Ann to Owner while this one works.
+      Object.assign(items.find((x) => x.name === "dcfc_auto_network")!, { value: { users: [U1] }, effective: { users: [U1] }, updated_at: "2026-12-01T12:30:00.777777Z" });
+    }
     return r.fulfill({ json: { saved: true, item: it } });
   });
   await page.goto("/admin/config");
@@ -85,7 +95,7 @@ test("a change is reviewed as before and after, then saved with the version exac
   await r.getByRole("radio", { name: "Everyone" }).check();
   await r.getByRole("button", { name: "Review change…" }).click();
   const review = r.locator("[data-setting-review]");
-  await expect(review.locator("tr[data-changed]")).toHaveText(["On for: 1 userOn for: Everyone"]);
+  await expect(review.locator("tr[data-changed]")).toHaveText(["On for: 1 userOn for: Everyonechanges", "Users removed: Annchanges"]);
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.locator("[data-setting-state]")).toHaveText("Everyone");
   expect(puts).toEqual([{ name: "dcfc_auto_network", body: { value: { all: true }, if_updated_at: V } }]);
@@ -109,7 +119,7 @@ test("a high-risk setting needs its name typed", async ({ page }) => {
   await r.getByRole("button", { name: "Change Inactive account purge" }).click();
   await r.getByRole("checkbox", { name: /Dry run/ }).uncheck();
   await r.getByRole("button", { name: "Review change…" }).click();
-  await expect(r.locator("tr[data-changed]")).toHaveText(["Mode: dry runMode: acts"]);
+  await expect(r.locator("tr[data-changed]")).toHaveText(["Mode: dry runMode: actschanges"]);
   const save = r.getByRole("button", { name: "Save change" });
   await expect(save).toBeDisabled();
   await r.locator("[data-typed-confirm] input").fill("inactive_account_purge");
@@ -124,7 +134,7 @@ test("an unreadable value can be replaced; vehicle ids are typed one per line", 
   await r.getByRole("button", { name: "Change Sleep-safe vehicles" }).click();
   await r.getByRole("textbox", { name: "Vehicles: vehicle ids" }).fill("01-000000002\n01-000000001\n01-000000002");
   await r.getByRole("button", { name: "Review change…" }).click();
-  await expect(r.locator("tr[data-changed]")).toHaveText(["Vehicles: No vehiclesVehicles: 2 vehicles"]);
+  await expect(r.locator("tr[data-changed]")).toHaveText(["Vehicles: No vehiclesVehicles: 2 vehicleschanges", "Vehicles added: 01-000000001, 01-000000002changes"]);
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.locator("[data-setting-state]")).toHaveText("2 vehicles");
   expect(puts[0].body.value).toEqual({ vehicles: ["01-000000001", "01-000000002"] });
@@ -155,8 +165,8 @@ test("wake safety shows the clamped hold and the server's refusal of an out-of-r
   await r.getByRole("textbox", { name: /Longest hold/ }).fill("3h");
   await r.getByRole("button", { name: "Review change…" }).click();
   await expect(r.locator("tr[data-changed]")).toHaveText([
-    "Hold the subscription while asleep: No vehiclesHold the subscription while asleep: Every vehicle",
-    "Longest hold: 2h0m0sLongest hold: 3h",
+    "Hold the subscription while asleep: No vehiclesHold the subscription while asleep: Every vehiclechanges",
+    "Longest hold: 2h0m0sLongest hold: 3hchanges",
   ]);
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.getByRole("alert")).toContainText("hold_max: must be between");
@@ -164,8 +174,87 @@ test("wake safety shows the clamped hold and the server's refusal of an out-of-r
   await r.getByRole("button", { name: "Review change…" }).click();
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.locator("[data-setting-state]")).toHaveText("Hold the subscription while asleep: Every vehicle");
+  // The check interval was never set: it stays the default, not written into the stored value.
   expect(puts.map((p) => p.body.value)).toEqual([
-    { hold_asleep: { all: true }, hold_check_every: "5m0s", hold_max: "3h" },
-    { hold_asleep: { all: true }, hold_check_every: "5m0s", hold_max: "1h" },
+    { hold_asleep: { all: true }, hold_max: "3h" },
+    { hold_asleep: { all: true }, hold_max: "1h" },
   ]);
+});
+
+test("a save carries the version the editor opened with, even after the list reloads", async ({ page }) => {
+  const puts = await open(page, { meanwhile: true });
+  const d = row(page, "dcfc_auto_network");
+  await d.getByRole("button", { name: "Change DC fast charge network detection" }).click();
+  await d.getByRole("radio", { name: "Everyone" }).check();
+  // Saving another row reloads the list, which now carries another admin's change to this one.
+  const rr = row(page, "rivian_receipts");
+  await rr.getByRole("button", { name: "Change Rivian charging receipts" }).click();
+  await rr.getByRole("radio", { name: "Nobody" }).check();
+  await rr.getByRole("button", { name: "Review change…" }).click();
+  await rr.getByRole("button", { name: "Save change" }).click();
+  await expect(rr.locator("[data-setting-state]")).toHaveText("Nobody");
+  await expect(d.locator("[data-setting-state]")).toHaveText("1 user");
+  await expect(d).toContainText("12:30"); // the reloaded row
+  // The open editor still saves with the version it loaded: refused, never a silent overwrite.
+  await d.getByRole("button", { name: "Review change…" }).click();
+  await d.getByRole("button", { name: "Save change" }).click();
+  await expect(d.locator("[data-setting-stale]")).toBeVisible();
+  expect(puts[1]).toEqual({ name: "dcfc_auto_network", body: { value: { all: true }, if_updated_at: V } });
+});
+
+test("swapping one user for another shows who is removed and who is added", async ({ page }) => {
+  const puts = await open(page);
+  const r = row(page, "dcfc_auto_network");
+  await r.getByRole("button", { name: "Change DC fast charge network detection" }).click();
+  await r.getByRole("checkbox", { name: /Ann/ }).uncheck();
+  await r.getByRole("searchbox", { name: /Search users/ }).fill("own");
+  await r.getByRole("checkbox", { name: /Owner/ }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("tr[data-changed]")).toHaveText(["Users removed: Annchanges", "Users added: Ownerchanges"]);
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0].body.value).toEqual({ users: [U1] });
+});
+
+test("turning the purge on from off starts as a dry run, and the review names the mode and the accounts", async ({ page }) => {
+  const puts = await open(page, { purgeOff: true });
+  const r = row(page, "inactive_account_purge");
+  await expect(r.locator("[data-setting-state]")).toHaveText("Off");
+  await r.getByRole("button", { name: "Change Inactive account purge" }).click();
+  await expect(r.getByRole("checkbox", { name: /Dry run/ })).toBeChecked();
+  await r.getByRole("radio", { name: "Selected users" }).check();
+  await r.getByRole("searchbox", { name: /Search users/ }).fill("ann");
+  await r.getByRole("checkbox", { name: /Ann/ }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("[data-setting-review] tr").filter({ hasText: "Mode:" })).toHaveText("Mode: offMode: dry runchanges");
+  await expect(r.locator("[data-setting-review]")).toContainText("Acts on: Ann");
+  await r.locator("[data-typed-confirm] input").fill("inactive_account_purge");
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect(r.locator("[data-setting-state]")).toHaveText("Dry run (counts only)");
+  expect(puts[0].body.value).toEqual({ dry_run: true, users: [U2] });
+});
+
+test("focus moves into the editor and onto the review; changed rows say so in text", async ({ page }) => {
+  await open(page);
+  const r = row(page, "dcfc_auto_network");
+  await r.getByRole("button", { name: "Change DC fast charge network detection" }).click();
+  await expect(r.locator("[data-setting-editor]")).toBeFocused();
+  await r.getByRole("radio", { name: "Everyone" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await expect(r.locator("[data-setting-review-step]")).toBeFocused();
+  await expect(r.locator("tr[data-changed]").first()).toContainText("changes");
+  await expect(r.locator("tr:not([data-changed])").filter({ hasText: "changes" })).toHaveCount(0);
+});
+
+test("the high-risk save can't be sent twice while one is in flight", async ({ page }) => {
+  const puts = await open(page, { slow: true });
+  const r = row(page, "inactive_account_purge");
+  await r.getByRole("button", { name: "Change Inactive account purge" }).click();
+  await r.getByRole("checkbox", { name: /Dry run/ }).uncheck();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await r.locator("[data-typed-confirm] input").fill("inactive_account_purge");
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect(r.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  await expect(r.locator("[data-setting-state]")).toHaveText("On for every eligible account");
+  expect(puts).toHaveLength(1);
 });

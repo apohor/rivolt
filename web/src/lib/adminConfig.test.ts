@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from "vitest";
-import { audienceValue, describe, isOn, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue } from "./adminConfig";
+import { audienceValue, describe, isOn, purgeMode, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue } from "./adminConfig";
 import type { AdminConfigItem } from "./api";
 
 const item = (p: Partial<AdminConfigItem>) => ({ editable: true, shape: "audience", effective: {}, malformed: false, ...p }) as AdminConfigItem;
@@ -52,6 +52,38 @@ group("admin settings rules", () => {
       { before: "Accounts: every eligible account", after: "Accounts: every eligible account", changed: false },
     ]);
     expect(describe("audience", { users: ["a"] })).toEqual(["On for: 1 user"]);
+  });
+
+  it("names who is added and removed, so a swap with the same count shows", () => {
+    const name = (id: string) => ({ a: "Ann", b: "Bob" })[id] ?? id;
+    expect(reviewLines("audience", { users: ["a"] }, { users: ["b"] }, name)).toEqual([
+      { before: "On for: 1 user", after: "On for: 1 user", changed: false },
+      { before: "Users removed: Ann", after: "", changed: true },
+      { before: "", after: "Users added: Bob", changed: true },
+    ]);
+    expect(reviewLines("vehicle_set", { vehicles: ["01-1"] }, { vehicles: ["01-2"] }).filter((r) => r.changed)).toEqual([
+      { before: "Vehicles removed: 01-1", after: "", changed: true },
+      { before: "", after: "Vehicles added: 01-2", changed: true },
+    ]);
+    expect(reviewLines("wake_safety", { hold_asleep: { vehicles: ["01-1"] } }, { hold_asleep: { vehicles: ["01-2"] } }).filter((r) => r.changed).map((r) => r.before + r.after)).toEqual([
+      "Hold the subscription while asleep, vehicles removed: 01-1",
+      "Hold the subscription while asleep, vehicles added: 01-2",
+    ]);
+  });
+
+  it("says which accounts the purge acts on, and its mode", () => {
+    const name = (id: string) => ({ a: "Ann", b: "Bob" })[id] ?? id;
+    const r = reviewLines("inactive_purge", {}, { dry_run: true, users: ["a", "b"] }, name);
+    expect(r.map((x) => [x.before, x.after, x.changed])).toEqual([
+      ["Mode: off", "Mode: dry run", true],
+      ["Accounts: none", "Accounts: 2 accounts", true],
+      ["", "Accounts added: Ann, Bob", true],
+      ["", "Acts on: Ann, Bob", false],
+    ]);
+    expect(purgeMode({})).toBe("off");
+    expect(purgeMode({ dry_run: true })).toBe("off");
+    expect(purgeMode({ dry_run: true, all: true })).toBe("dry run");
+    expect(purgeMode({ users: ["a"] })).toBe("acts");
   });
 
   it("compares values regardless of key order and absent keys", () => {

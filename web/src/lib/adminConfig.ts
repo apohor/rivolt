@@ -32,10 +32,21 @@ function vehicleSetText(v: VehicleSetValue | undefined): string {
   return n(v?.vehicles) > 0 ? `${plural(n(v?.vehicles), "vehicle")}${ex}` : "No vehicles";
 }
 
+function purgeActs(v: PurgeValue | undefined): boolean {
+  return !!v?.all || n(v?.users) > 0;
+}
+
 function purgeText(v: PurgeValue | undefined): string {
+  if (!purgeActs(v)) return "Off";
   if (v?.dry_run) return "Dry run (counts only)";
   if (v?.all) return "On for every eligible account";
-  return n(v?.users) > 0 ? `On for ${plural(n(v?.users), "account")}` : "Off";
+  return `On for ${plural(n(v?.users), "account")}`;
+}
+
+// Mode of the purge: off (no accounts), dry run (counts only), or acts (warns and deletes).
+export function purgeMode(v: PurgeValue | undefined): "off" | "dry run" | "acts" {
+  if (!purgeActs(v)) return "off";
+  return v?.dry_run ? "dry run" : "acts";
 }
 
 export const WAKE_SETS = [
@@ -84,7 +95,7 @@ export function describe(shape: AdminConfigItem["shape"], value: unknown): strin
       return [`Vehicles: ${vehicleSetText(value as VehicleSetValue)}`];
     case "inactive_purge": {
       const v = value as PurgeValue | undefined;
-      return [`Mode: ${v?.dry_run ? "dry run" : "acts"}`, `Accounts: ${v?.all ? "every eligible account" : n(v?.users) > 0 ? plural(n(v?.users), "account") : "none"}`];
+      return [`Mode: ${purgeMode(v)}`, `Accounts: ${v?.all ? "every eligible account" : n(v?.users) > 0 ? plural(n(v?.users), "account") : "none"}`];
     }
     case "wake_safety": {
       const v = value as WakeValue | undefined;
@@ -98,11 +109,61 @@ export function describe(shape: AdminConfigItem["shape"], value: unknown): strin
   return [];
 }
 
-// Before and after, line by line, marking the lines that change.
-export function reviewLines(shape: AdminConfigItem["shape"], before: unknown, after: unknown): { before: string; after: string; changed: boolean }[] {
+export type ReviewLine = { before: string; after: string; changed: boolean };
+
+// The ids added to and removed from a list.
+export function listChange(before: string[] | undefined, after: string[] | undefined): { added: string[]; removed: string[] } {
+  const b = new Set(before ?? []);
+  const a = new Set(after ?? []);
+  return { added: [...a].filter((x) => !b.has(x)).sort(), removed: [...b].filter((x) => !a.has(x)).sort() };
+}
+
+// The lists a value names, by what the review calls them (users by name, vehicles by id).
+function lists(shape: AdminConfigItem["shape"], value: unknown): { label: string; ids: string[]; users: boolean }[] {
+  const v = (value ?? {}) as Record<string, unknown>;
+  const ids = (x: unknown) => (Array.isArray(x) ? (x as string[]) : []);
+  switch (shape) {
+    case "audience":
+      return [{ label: "Users", ids: v.all ? [] : ids(v.users), users: true }];
+    case "inactive_purge":
+      return [{ label: "Accounts", ids: v.all ? [] : ids(v.users), users: true }];
+    case "vehicle_set":
+      return [
+        { label: "Vehicles", ids: v.all ? [] : ids(v.vehicles), users: false },
+        { label: "Except", ids: ids(v.except), users: false },
+      ];
+    case "wake_safety":
+      return WAKE_SETS.flatMap((s) => {
+        const set = (v[s.key] ?? {}) as VehicleSetValue;
+        return [
+          { label: `${s.label}, vehicles`, ids: set.all ? [] : set.vehicles ?? [], users: false },
+          { label: `${s.label}, except`, ids: set.except ?? [], users: false },
+        ];
+      });
+  }
+  return [];
+}
+
+// Before and after, line by line, marking the lines that change; then, for each list that changes,
+// who or what is added and removed (a swap keeps the count, so counts alone would hide it). Users show
+// by name when name() knows them.
+export function reviewLines(shape: AdminConfigItem["shape"], before: unknown, after: unknown, name: (id: string) => string = (id) => id): ReviewLine[] {
   const b = describe(shape, before);
   const a = describe(shape, after);
-  return a.map((line, i) => ({ before: b[i] ?? "", after: line, changed: b[i] !== line }));
+  const out: ReviewLine[] = a.map((line, i) => ({ before: b[i] ?? "", after: line, changed: b[i] !== line }));
+  const bl = lists(shape, before);
+  const al = lists(shape, after);
+  al.forEach((l, i) => {
+    const { added, removed } = listChange(bl[i]?.ids, l.ids);
+    const show = (xs: string[]) => xs.map((x) => (l.users ? name(x) : x)).join(", ");
+    if (removed.length > 0) out.push({ before: `${l.label} removed: ${show(removed)}`, after: "", changed: true });
+    if (added.length > 0) out.push({ before: "", after: `${l.label} added: ${show(added)}`, changed: true });
+  });
+  if (shape === "inactive_purge") {
+    const v = (after ?? {}) as PurgeValue;
+    if (!v.all && n(v.users) > 0) out.push({ before: "", after: `Acts on: ${v.users!.map(name).join(", ")}`, changed: false });
+  }
+  return out;
 }
 
 // Vehicle ids typed one per line (or separated by commas or spaces), trimmed and de-duplicated.
