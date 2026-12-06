@@ -52,3 +52,29 @@ func TestAdminUserSessionRevoke(t *testing.T) {
 		t.Fatalf("revoker called %d times, want 2 (bad ids never reach it)", f.calls)
 	}
 }
+
+// The user page's routes are mounted under /api/admin (behind its admin gate), and revoke only when a
+// session revoker is given.
+func TestAdminUserActivityRoutesMounted(t *testing.T) {
+	mounted := func(d Deps) map[string]bool {
+		got := map[string]bool{}
+		_ = chi.Walk(newAdminTestRouter(t, d).(chi.Routes), func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+			got[method+" "+route] = true
+			return nil
+		})
+		return got
+	}
+	got := mounted(Deps{})
+	for _, want := range []string{"GET /api/admin/users/{id}/timeline", "GET /api/admin/users/{id}/sessions", "GET /api/admin/users/{id}/errors"} {
+		if !got[want] {
+			t.Errorf("%s not mounted", want)
+		}
+	}
+	const revoke = "POST /api/admin/users/{id}/sessions/{sid}/revoke"
+	if got[revoke] {
+		t.Errorf("%s mounted without a session revoker", revoke)
+	}
+	if !mounted(Deps{AdminSessionRevoker: &fakeSessionRevoker{}})[revoke] {
+		t.Errorf("%s not mounted with a session revoker", revoke)
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -185,4 +186,103 @@ func AdminUserSessions(ctx context.Context, d *sql.DB, user uuid.UUID) ([]AdminS
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+// AdminUserErrors is what is failing for one account right now, for the
+// admin user page's Errors section. Error texts are cut to errTextMax.
+type AdminUserErrors struct {
+	Reauth struct {
+		Needed bool       `json:"needed"`
+		Reason string     `json:"reason,omitempty"`
+		At     *time.Time `json:"at,omitempty"`
+	} `json:"reauth"`
+	FailedImports []AdminFailedImport `json:"failed_imports"`
+	Receipts      *AdminReceiptSync   `json:"receipts,omitempty"` // nil: never synced
+}
+
+// AdminFailedImport is one import that ended in an error (no file name).
+type AdminFailedImport struct {
+	ID     uuid.UUID `json:"id"`
+	At     time.Time `json:"at"`
+	Source string    `json:"source"`
+	Error  string    `json:"error"`
+	Undone bool      `json:"undone"`
+}
+
+// AdminReceiptSync is the Rivian receipts sync state for the account.
+type AdminReceiptSync struct {
+	LastAttemptAt time.Time  `json:"last_attempt_at"`
+	LastSuccessAt *time.Time `json:"last_success_at,omitempty"`
+	LastError     string     `json:"last_error,omitempty"`
+}
+
+const errTextMax = 300
+
+func cut(s string) string {
+	r := []rune(s)
+	if len(r) <= errTextMax {
+		return s
+	}
+	return string(r[:errTextMax-1]) + "…"
+}
+
+// AdminUserErrorsFor reads the account's current failures: the Rivian reauth
+// gate, the last 20 failed imports (imports_user_started) and the receipts
+// sync. nil, nil when the user doesn't exist.
+func AdminUserErrorsFor(ctx context.Context, d *sql.DB, user uuid.UUID) (*AdminUserErrors, error) {
+	out := &AdminUserErrors{FailedImports: []AdminFailedImport{}}
+	var reason sql.NullString
+	var at sql.NullTime
+	err := d.QueryRowContext(ctx, `SELECT needs_reauth, needs_reauth_reason, needs_reauth_at FROM users WHERE id = $1`, user).
+		Scan(&out.Reauth.Needed, &reason, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("admin user errors: %w", err)
+	}
+	if out.Reauth.Needed {
+		out.Reauth.Reason = cut(reason.String)
+		if at.Valid {
+			t := at.Time
+			out.Reauth.At = &t
+		}
+	}
+	rows, err := d.QueryContext(ctx, `
+		SELECT id, started_at, source, error, undone_at IS NOT NULL FROM imports
+		 WHERE user_id = $1 AND error IS NOT NULL
+		 ORDER BY started_at DESC LIMIT 20`, user)
+	if err != nil {
+		return nil, fmt.Errorf("admin user errors: imports: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var f AdminFailedImport
+		if err := rows.Scan(&f.ID, &f.At, &f.Source, &f.Error, &f.Undone); err != nil {
+			return nil, fmt.Errorf("admin user errors: imports: %w", err)
+		}
+		f.Error = cut(f.Error)
+		out.FailedImports = append(out.FailedImports, f)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	var rs AdminReceiptSync
+	var ok sql.NullTime
+	var lastErr sql.NullString
+	err = d.QueryRowContext(ctx, `SELECT last_attempt_at, last_success_at, last_error FROM rivian_receipt_sync WHERE user_id = $1`, user).
+		Scan(&rs.LastAttemptAt, &ok, &lastErr)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+	case err != nil:
+		return nil, fmt.Errorf("admin user errors: receipts: %w", err)
+	default:
+		if ok.Valid {
+			t := ok.Time
+			rs.LastSuccessAt = &t
+		}
+		rs.LastError = cut(lastErr.String)
+		out.Receipts = &rs
+	}
+	return out, nil
 }
