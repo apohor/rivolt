@@ -14,6 +14,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/adminaudit"
+	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
 )
 
@@ -126,6 +128,7 @@ func TestAdminUserTimelineAndSessions(t *testing.T) {
 		exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id, model, created_at) VALUES ($1, $2, 'R2', $3)`, tied, vin, at(0))
 	}
 	seen := map[string]int{}
+	keys := map[string]bool{}
 	var order []string
 	path = "/users/" + tied.String() + "/timeline?limit=2"
 	for i := 0; i < 5; i++ {
@@ -143,6 +146,7 @@ func TestAdminUserTimelineAndSessions(t *testing.T) {
 		for _, it := range p.Items {
 			seen[it.Kind]++
 			order = append(order, it.Kind)
+			keys[it.Kind+"/"+it.Key] = true
 		}
 		if p.NextBefore == nil {
 			break
@@ -152,14 +156,19 @@ func TestAdminUserTimelineAndSessions(t *testing.T) {
 		}
 		path = "/users/" + tied.String() + "/timeline?limit=2&before=" + *p.NextBefore
 	}
-	if len(order) != 4 || seen["vehicle_added"] != 3 || seen["signup"] != 1 {
+	if len(order) != 4 || len(keys) != 4 || seen["vehicle_added"] != 3 || seen["signup"] != 1 {
 		t.Fatalf("tied entries %v, want 3 vehicle_added and 1 signup once each", order)
 	}
 
 	if code, _ := get("/users/nope/timeline"); code != 400 {
 		t.Fatalf("bad id %d", code)
 	}
-	if code, _ := get("/users/" + user.String() + "/timeline?before=yesterday~x~y"); code != 400 {
+	for _, bad := range []string{"yesterday~drive~00000000000000000001", "2026-12-06T12:00:00Z~moon~00000000000000000001", "2026-12-06T12:00:00Z~drive~%00", "2026-12-06T12:00:00Z~drive~%C3%28"} {
+		if code, _ := get("/users/" + user.String() + "/timeline?before=" + bad); code != 400 {
+			t.Fatalf("cursor %q: %d, want 400", bad, code)
+		}
+	}
+	if code, _ := get("/users/" + user.String() + "/timeline?before=2026-12-06T12:00:00Z~drive~x"); code != 400 {
 		t.Fatalf("bad before %d", code)
 	}
 
@@ -176,5 +185,61 @@ func TestAdminUserTimelineAndSessions(t *testing.T) {
 	}
 	if b := string(body); strings.Contains(b, "10.1.2.3") || strings.Contains(b, "token") {
 		t.Fatalf("sessions leak: %s", body)
+	}
+}
+
+// Revoke through the audited route: no-store, and the audit row names the session revoked (a uuid only).
+func TestAdminUserSessionRevokeIsAudited(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	admin, err := db.EnsureUser(ctx, pool, "revoke-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeSessionRevoker{user: uuid.New(), sid: uuid.New()}
+	r := chi.NewRouter()
+	r.With(adminAudit(adminaudit.New(pool))(auditSpec{action: "user.session_revoke", targetType: "user", idParam: "id", userTarget: true, urlParams: []string{"sid"}})).
+		Post("/users/{id}/sessions/{sid}/revoke", handleAdminUserSessionRevoke(f))
+	post := func(sid string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodPost, "/users/"+f.user.String()+"/sessions/"+sid+"/revoke", nil).WithContext(auth.WithUser(ctx, admin))
+		r.ServeHTTP(w, req)
+		return w
+	}
+	w := post(strings.ToUpper(f.sid.String()))
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("revoke: %d, Cache-Control %q", w.Code, w.Header().Get("Cache-Control"))
+	}
+	if w := post("not-a-uuid"); w.Code != 400 {
+		t.Fatalf("bad sid: %d", w.Code)
+	}
+	rows, err := pool.QueryContext(ctx, `SELECT details->>'sid', target_user_id FROM admin_audit WHERE action = 'user.session_revoke' AND actor_user_id = $1 ORDER BY id`, admin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var sids []string
+	for rows.Next() {
+		var sid *string
+		var target uuid.UUID
+		if err := rows.Scan(&sid, &target); err != nil {
+			t.Fatal(err)
+		}
+		if target != f.user {
+			t.Fatalf("target %s, want %s", target, f.user)
+		}
+		if sid == nil {
+			sids = append(sids, "")
+		} else {
+			sids = append(sids, *sid)
+		}
+	}
+	if len(sids) != 2 || sids[0] != f.sid.String() || sids[1] != "" {
+		t.Fatalf("audited sids %q, want [%s, none]", sids, f.sid)
 	}
 }

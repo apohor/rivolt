@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"strings"
 	"time"
 
@@ -13,9 +14,10 @@ import (
 
 // The admin user page's Timeline: one newest-first feed of what happened to
 // an account, read from the tables that already record it. Each source is
-// read newest first on its own (user_id, time) index with the page's limit,
-// then the sources are merged, so a page costs a few short index scans
-// however long the account's history. Product analytics (events) are left
+// read newest first on its own (user_id, time) index, with the cursor's time
+// as the range bound and the page's limit, then the sources are merged; a
+// page reads about limit rows per source, plus any that tie the cursor's
+// time. Product analytics (events) are left
 // out on purpose: they follow the browser's Do Not Track promise, not the
 // admin's needs. Nothing here holds a location, a VIN or an amount of money.
 
@@ -23,6 +25,7 @@ import (
 // enum-like strings for its kind.
 type TimelineItem struct {
 	At     time.Time      `json:"at"`
+	Key    string         `json:"key"`  // the row's id (a uuid, or an admin_audit id as 20 digits)
 	Kind   string         `json:"kind"` // signup, sign_in, vehicle_added, drive, charge, import, reauth_needed, admin
 	Detail map[string]any `json:"detail,omitempty"`
 }
@@ -56,8 +59,24 @@ func ParseTimelineCursor(s string) (TimelineCursor, error) {
 	if err != nil {
 		return TimelineCursor{}, fmt.Errorf("timeline cursor: %w", err)
 	}
+	if !timelineKinds[parts[1]] {
+		return TimelineCursor{}, fmt.Errorf("timeline cursor: unknown kind")
+	}
+	if !cursorKey.MatchString(parts[2]) {
+		return TimelineCursor{}, fmt.Errorf("timeline cursor: key must be a uuid or 20 digits")
+	}
 	return TimelineCursor{At: t, Kind: parts[1], Key: parts[2]}, nil
 }
+
+// timelineKinds are the feed's kinds; a cursor names one of them.
+var timelineKinds = map[string]bool{
+	"signup": true, "reauth_needed": true, "sign_in": true, "vehicle_added": true,
+	"drive": true, "charge": true, "import": true, "admin": true,
+}
+
+// cursorKey is a row key as the feed writes it: a uuid's text, or an
+// admin_audit id padded to 20 digits.
+var cursorKey = regexp.MustCompile(`^(?:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9]{20})$`)
 
 // AdminUserTimeline returns up to limit entries after cur, newest first, and
 // the cursor of the last one.
@@ -71,7 +90,8 @@ func AdminUserTimeline(ctx context.Context, d *sql.DB, user uuid.UUID, cur Timel
 	// after(t, kind, key): the row comes after the cursor in (time, kind, key) descending order. Each
 	// source has one kind, so inside a source the order is (time, key), which its ORDER BY follows.
 	after := func(t, kind, key string) string {
-		return fmt.Sprintf("(%s < $2 OR (%s = $2 AND ('%s', %s) < ($4::text, $5::text)))", t, t, kind, key)
+		// The leading t <= $2 is the index range condition; the OR only settles ties at $2.
+		return fmt.Sprintf("(%s <= $2 AND (%s < $2 OR ('%s', %s) < ($4::text, $5::text)))", t, t, kind, key)
 	}
 	q := `
 SELECT at, kind, key, detail FROM (
@@ -118,9 +138,8 @@ LIMIT $3`
 	last := cur
 	for rows.Next() {
 		var it TimelineItem
-		var key string
 		var raw []byte
-		if err := rows.Scan(&it.At, &it.Kind, &key, &raw); err != nil {
+		if err := rows.Scan(&it.At, &it.Kind, &it.Key, &raw); err != nil {
 			return nil, cur, fmt.Errorf("admin user timeline: %w", err)
 		}
 		_ = json.Unmarshal(raw, &it.Detail)
@@ -128,7 +147,7 @@ LIMIT $3`
 			it.Detail = nil
 		}
 		out = append(out, it)
-		last = TimelineCursor{At: it.At, Kind: it.Kind, Key: key}
+		last = TimelineCursor{At: it.At, Kind: it.Kind, Key: it.Key}
 	}
 	return out, last, rows.Err()
 }

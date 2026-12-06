@@ -30,6 +30,12 @@ func TestAdminUserSessionRevoke(t *testing.T) {
 		r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/users/"+user+"/sessions/"+sid+"/revoke", nil))
 		return w.Code
 	}
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodPost, "/users/"+f.user.String()+"/sessions/"+f.sid.String()+"/revoke", nil))
+	if w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("Cache-Control %q", w.Header().Get("Cache-Control"))
+	}
+	f.calls = 0
 	if c := post(f.user.String(), f.sid.String()); c != 200 {
 		t.Fatalf("own session: %d", c)
 	}
