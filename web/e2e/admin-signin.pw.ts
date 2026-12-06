@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // The admin site, signed out: a visitor who got through the edge but has no Rivolt session is sent to
@@ -31,7 +31,7 @@ async function setup(page: Page, role: "admin" | "user" = "admin") {
     return r.fulfill({ status: 302, headers: { location: new URL(r.request().url()).searchParams.get("return") ?? "/" } });
   });
   await page.route("**/api/admin/health-summary", (r) => r.fulfill({ json: HEALTH }));
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: [] } }));
+  await stubAdminUsers(page, []);
   return { started };
 }
 

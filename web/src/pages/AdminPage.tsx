@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type AdminUserRow } from "../lib/api";
 import { formatDateTime } from "../lib/format";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
 import { useUserActions } from "../components/admin/useUserActions";
+import { useUserCounts } from "../lib/adminUsersQuery";
 import UserPage from "./admin/UserPage";
 import { UsersList } from "../components/admin/UsersList";
 import AddUser from "../components/admin/AddUser";
@@ -169,22 +170,33 @@ function AdminTabs({ currentUserID }: { currentUserID: string }) {
 
 
 // The Users tab: the list, with each user's status and quick actions. A click (or the name link)
-// opens /admin/users/:id, the user's own page.
+// opens /admin/users/:id, the user's own page. The server searches, filters and pages, for the ?q and
+// ?f the list keeps in the URL; "Show more" loads the next page.
 function UsersPanel({ onOpen }: { onOpen: (id: string, from: string) => void }) {
-  const q = useQuery({
-    queryKey: ["admin", "users"],
-    queryFn: () => backend.adminListUsers(),
+  const [params] = useSearchParams();
+  const q = (params.get("q") ?? "").trim();
+  const f = params.get("f") ?? "all";
+  const pages = useInfiniteQuery({
+    queryKey: ["admin", "users", "list", f, q],
+    queryFn: ({ pageParam }) => backend.adminListUsers({ q, f, limit: USERS_PAGE, cursor: pageParam }),
+    initialPageParam: "",
+    getNextPageParam: (last) => last.next_cursor || undefined,
+    placeholderData: keepPreviousData,
   });
+  const counts = useUserCounts();
   const acts = useUserActions();
-  const rows: AdminUserRow[] = useMemo(() => q.data?.users ?? [], [q.data]);
-  if (q.isLoading) return <Spinner />;
-  if (q.isError) return <ErrorBox title="Failed to load users" detail={String(q.error)} />;
+  const rows: AdminUserRow[] = useMemo(() => pages.data?.pages.flatMap((p) => p.users) ?? [], [pages.data]);
+  if (pages.isLoading) return <Spinner />;
+  if (pages.isError) return <ErrorBox title="Failed to load users" detail={String(pages.error)} />;
   // The server refuses to demote, disable or delete the last admin; the list mirrors it by disabling the buttons.
-  const adminCount = rows.filter((u) => u.role === "admin" && !u.disabled).length;
+  const adminCount = counts.data?.active_admins ?? 0;
   return (
     <div className="space-y-3">
       <UsersList
         rows={rows}
+        counts={pages.data?.pages[0]?.counts ?? counts.data}
+        loading={pages.isPlaceholderData}
+        more={pages.hasNextPage ? { loading: pages.isFetchingNextPage, load: () => void pages.fetchNextPage() } : null}
         onSelect={onOpen}
         busyID={acts.busyID}
         adminCount={adminCount}
@@ -199,6 +211,8 @@ function UsersPanel({ onOpen }: { onOpen: (id: string, from: string) => void }) 
     </div>
   );
 }
+
+const USERS_PAGE = 50;
 
 // SignupRequestsPanel renders the pre-account waitlist. Approve mints
 // a single-use invite code, links it on the row, and triggers an

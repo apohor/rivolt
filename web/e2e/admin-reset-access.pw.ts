@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 
 // The admin user page's "Reset this account's access…": a typed confirmation, the temporary password shown once (and gone after
 // Done), and a failed step shown with no password and a way to run it again.
@@ -12,7 +12,7 @@ const DETAIL = { onboarding_completed: true, updated_at: "2026-10-24T00:00:00Z",
 async function open(page: Page, secure: { status: number; body: unknown }[]) {
   const calls: string[] = [];
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: [USER] } }));
+  await stubAdminUsers(page, [USER]);
   await page.route("**/api/admin/users/u2", (r) => r.fulfill({ json: { ...USER, ...DETAIL } }));
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
   await page.route("**/api/admin/users/u2/secure", (r) => {

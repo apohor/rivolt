@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // Admin Home (new look): "Is everything OK?", from GET /api/admin/health-summary.
@@ -102,7 +102,7 @@ test("the navigation links, the default tab, and the deep link", async ({ page }
   await open(page, healthy(), async (p) => {
     await p.route("**/api/admin/kill-switch", (r) => r.fulfill({ json: { kill_switch: { paused: false }, trip_planner: { enabled: true } } }));
     await p.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
-    await p.route("**/api/admin/users", (r) => r.fulfill({ json: { users: [] } }));
+    await stubAdminUsers(p, []);
   });
   await expect(page.locator("[data-admin-home]")).toBeVisible(); // Home is the default tab in the new look
   await page.getByRole("button", { name: "Kill switch and flags" }).click();

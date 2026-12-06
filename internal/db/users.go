@@ -51,49 +51,43 @@ type AdminUserRow struct {
 	PurgeAt *time.Time `json:"purge_at"`
 }
 
-// ListUsersForAdmin returns every user row, role-stamped and
-// ordered by created_at so the admin page is stable across
-// reloads. No paging — a self-hosted install will not have
-// enough users to need it. If that ever stops being true,
-// add LIMIT/OFFSET parameters.
-func ListUsersForAdmin(ctx context.Context, d *sql.DB) ([]AdminUserRow, error) {
-	if d == nil {
-		return nil, nil
-	}
-	rows, err := d.QueryContext(ctx, `
-		SELECT u.id, u.username, COALESCE(u.email, ''), COALESCE(u.display_name, ''),
-		       u.role, u.disabled, u.created_at,
-		       (SELECT COUNT(*) FROM vehicles WHERE user_id = u.id),
-		       (SELECT COUNT(*) FROM drives   WHERE user_id = u.id),
-		       (SELECT COUNT(*) FROM imports  WHERE user_id = u.id),
-		       EXISTS(SELECT 1 FROM user_secrets
-		               WHERE user_id = u.id AND name = 'rivian.session'),
-		       u.needs_reauth, u.needs_reauth_at,
-		       (SELECT MAX(last_seen_at) FROM sessions WHERE user_id = u.id),
-		       -- newest state per vehicle via the (vehicle_id, at) primary key:
-		       -- one index probe per vehicle, never a scan of vehicle_state
-		       (SELECT MAX(vs.at) FROM vehicles v
-		          CROSS JOIN LATERAL (SELECT at FROM vehicle_state
-		                               WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1) vs
-		         WHERE v.user_id = u.id),
-		       EXISTS(SELECT 1 FROM vehicles v
-		                JOIN subscription_leases l ON l.vehicle_id = v.rivian_vehicle_id
-		               WHERE v.user_id = u.id AND l.expires_at > now()),
-		       EXISTS(SELECT 1 FROM user_settings s
-		               WHERE s.user_id = u.id AND s.value->>'privacy.rivian_receipts' = '1'),
-		       u.inactive_warned_at,
-		       CASE WHEN `+inactiveScope+` AND COALESCE(u.email, '') <> ''
-		            THEN GREATEST(u.created_at + $1::interval,
-		                          COALESCE(u.inactive_warned_at, GREATEST(u.created_at + $2::interval, now())) + $3::interval)
-		            -- no verified address to warn: deleted at day 120, no warning
-		            WHEN `+unwarnableScope+` THEN `+unwarnableClock("$4")+` + $1::interval
-		       END
-		FROM users u
-		ORDER BY u.created_at ASC
-	`, pgInterval(InactiveDeleteAfter), pgInterval(InactiveWarnAfter), pgInterval(InactiveWarnGrace), UnwarnablePolicyStart)
-	if err != nil {
-		return nil, fmt.Errorf("list users for admin: %w", err)
-	}
+// adminUserCols is the select list of one admin list row (AdminUserRow),
+// over users u. Its parameters are adminUserArgs, $1 to $4. Every column
+// is an indexed probe per user, so a page of rows costs a page of probes.
+var adminUserCols = `
+		u.id, u.username, COALESCE(u.email, ''), COALESCE(u.display_name, ''),
+		u.role, u.disabled, u.created_at,
+		(SELECT COUNT(*) FROM vehicles WHERE user_id = u.id),
+		(SELECT COUNT(*) FROM drives   WHERE user_id = u.id),
+		(SELECT COUNT(*) FROM imports  WHERE user_id = u.id),
+		EXISTS(SELECT 1 FROM user_secrets
+		        WHERE user_id = u.id AND name = 'rivian.session'),
+		u.needs_reauth, u.needs_reauth_at,
+		(SELECT MAX(last_seen_at) FROM sessions WHERE user_id = u.id),
+		-- newest state per vehicle via the (vehicle_id, at) primary key:
+		-- one index probe per vehicle, never a scan of vehicle_state
+		(SELECT MAX(vs.at) FROM vehicles v
+		   CROSS JOIN LATERAL (SELECT at FROM vehicle_state
+		                        WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1) vs
+		  WHERE v.user_id = u.id),
+		EXISTS(SELECT 1 FROM vehicles v
+		         JOIN subscription_leases l ON l.vehicle_id = v.rivian_vehicle_id
+		        WHERE v.user_id = u.id AND l.expires_at > now()),
+		EXISTS(SELECT 1 FROM user_settings s
+		        WHERE s.user_id = u.id AND s.value->>'privacy.rivian_receipts' = '1'),
+		u.inactive_warned_at,
+		CASE WHEN ` + inactiveScope + ` AND COALESCE(u.email, '') <> ''
+		     THEN GREATEST(u.created_at + $1::interval,
+		                   COALESCE(u.inactive_warned_at, GREATEST(u.created_at + $2::interval, now())) + $3::interval)
+		     -- no verified address to warn: deleted at day 120, no warning
+		     WHEN ` + unwarnableScope + ` THEN ` + unwarnableClock("$4") + ` + $1::interval
+		END`
+
+func adminUserArgs() []any {
+	return []any{pgInterval(InactiveDeleteAfter), pgInterval(InactiveWarnAfter), pgInterval(InactiveWarnGrace), UnwarnablePolicyStart}
+}
+
+func scanAdminUsers(rows *sql.Rows) ([]AdminUserRow, error) {
 	defer rows.Close()
 	var out []AdminUserRow
 	for rows.Next() {
@@ -106,29 +100,36 @@ func ListUsersForAdmin(ctx context.Context, d *sql.DB) ([]AdminUserRow, error) {
 		); err != nil {
 			return nil, fmt.Errorf("list users for admin scan: %w", err)
 		}
-		if reauthAt.Valid {
-			t := reauthAt.Time
-			r.NeedsReauthAt = &t
-		}
-		if lastSeen.Valid {
-			t := lastSeen.Time
-			r.LastSeenAt = &t
-		}
-		if lastData.Valid {
-			t := lastData.Time
-			r.LastDataAt = &t
-		}
-		if warned.Valid {
-			t := warned.Time
-			r.PurgeWarnedAt = &t
-		}
-		if purgeAt.Valid {
-			t := purgeAt.Time
-			r.PurgeAt = &t
-		}
+		r.NeedsReauthAt = timePtr(reauthAt)
+		r.LastSeenAt = timePtr(lastSeen)
+		r.LastDataAt = timePtr(lastData)
+		r.PurgeWarnedAt = timePtr(warned)
+		r.PurgeAt = timePtr(purgeAt)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func timePtr(t sql.NullTime) *time.Time {
+	if !t.Valid {
+		return nil
+	}
+	v := t.Time
+	return &v
+}
+
+// ListUsersForAdmin returns every user row, oldest first. The admin site
+// pages through ListUsersPageForAdmin instead; this whole-table read is for
+// tests and small tools.
+func ListUsersForAdmin(ctx context.Context, d *sql.DB) ([]AdminUserRow, error) {
+	if d == nil {
+		return nil, nil
+	}
+	rows, err := d.QueryContext(ctx, `SELECT `+adminUserCols+` FROM users u ORDER BY u.created_at ASC`, adminUserArgs()...)
+	if err != nil {
+		return nil, fmt.Errorf("list users for admin: %w", err)
+	}
+	return scanAdminUsers(rows)
 }
 
 // AdminUserDetail is the deep-dive bundle the admin drawer renders

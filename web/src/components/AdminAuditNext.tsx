@@ -3,28 +3,31 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { backend, type AdminAuditRow } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { AUDIT_ACTIONS, actionLabel, detailPairs, outcome } from "../lib/adminAudit";
+import { displayName, useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 // Admin > Audit (new look): every admin write, newest first, read-only. Filter by action, by who
 // did it, or by the user it was about; "Load older" follows the server's cursor.
 const PAGE = 50;
 
-function useNames() {
-  const users = useQuery({ queryKey: ["admin", "users"], queryFn: () => backend.adminListUsers(), retry: 0, staleTime: 60_000 });
-  const list = users.data?.users ?? [];
+// Names for the users the rows on screen mention, looked up by id (never the whole user list).
+function useNames(rows: AdminAuditRow[], extra: string[] = []) {
+  const { byId } = useUsersByIds([...rows.flatMap((r) => [r.actor_user_id, r.target_user_id]), ...extra]);
   const name = (id?: string | null) => {
     if (!id) return null;
-    const u = list.find((x) => x.id === id);
-    return u ? u.display_name || u.email || u.username : id.slice(0, 8);
+    const u = byId.get(id);
+    return u ? displayName(u) : id.slice(0, 8);
   };
-  return { list, name };
+  return name;
 }
 
 export function AuditNext() {
   const [action, setAction] = useState("");
   const [actor, setActor] = useState("");
   const [target, setTarget] = useState("");
-  const { list, name } = useNames();
+  const [find, setFind] = useState("");
+  const admins = useUserSearch("", "admins");
+  const found = useUserSearch(find);
   const q = useInfiniteQuery({
     queryKey: ["admin", "audit", "page", action, actor, target],
     queryFn: ({ pageParam }) => backend.adminAudit({ action, actor, target_user: target, limit: PAGE, before: pageParam }),
@@ -33,6 +36,10 @@ export function AuditNext() {
     retry: 0,
   });
   const rows = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  const name = useNames(rows, [actor, target]);
+  // The "About user" choices: users matching the search box, plus the one chosen.
+  const targetOptions = (found.data?.users ?? []).map((u) => ({ id: u.id, label: displayName(u) }));
+  if (target && !targetOptions.some((o) => o.id === target)) targetOptions.unshift({ id: target, label: name(target) ?? target });
   const filtered = action !== "" || actor !== "" || target !== "";
 
   return (
@@ -41,8 +48,12 @@ export function AuditNext() {
         <div className="space-y-3">
           <div className="flex flex-wrap items-end gap-3">
             <Select label="Action" value={action} onChange={setAction} options={[{ id: "", label: "All actions" }, ...AUDIT_ACTIONS.map((a) => ({ id: a.id, label: a.label }))]} />
-            <Select label="Done by" value={actor} onChange={setActor} options={[{ id: "", label: "Anyone" }, ...list.filter((u) => u.role === "admin").map((u) => ({ id: u.id, label: u.display_name || u.email || u.username }))]} />
-            <Select label="About user" value={target} onChange={setTarget} options={[{ id: "", label: "Any user" }, ...list.map((u) => ({ id: u.id, label: u.display_name || u.email || u.username }))]} />
+            <Select label="Done by" value={actor} onChange={setActor} options={[{ id: "", label: "Anyone" }, ...(admins.data?.users ?? []).map((u) => ({ id: u.id, label: displayName(u) }))]} />
+            <label className="flex flex-col gap-1 text-xs font-medium text-neutral-400">
+              Find user
+              <input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Name or email" className="input !w-44" />
+            </label>
+            <Select label="About user" value={target} onChange={setTarget} options={[{ id: "", label: "Any user" }, ...targetOptions]} />
             {filtered && (
               <button type="button" onClick={() => { setAction(""); setActor(""); setTarget(""); }} className="rounded-md border border-neutral-700 px-2.5 py-1.5 text-xs text-neutral-200 hover:border-neutral-500">
                 Clear filters
@@ -134,8 +145,8 @@ function AuditRow({ r, name, compact }: { r: AdminAuditRow; name: (id?: string |
 
 // The per-user history on the user detail: the last few actions taken about this user.
 export function UserAuditHistory({ userID, bare = false }: { userID: string; bare?: boolean }) {
-  const { name } = useNames();
   const q = useQuery({ queryKey: ["admin", "audit", "user", userID], queryFn: () => backend.adminAudit({ target_user: userID, limit: 10 }), retry: 0 });
+  const name = useNames(q.data?.items ?? []);
   if (q.isLoading) return <Spinner />;
   if (q.isError) return null;
   const rows = q.data?.items ?? [];

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // Admin > Signups (cap usage + queue) and Operations (kill switch with a typed confirm, flags with
@@ -25,7 +25,7 @@ async function open(page: Page, tab: "signups" | "operations", init: Partial<Sta
     { id: "r3", email: "done@example.com", message: "", status: "approved", requested_at: ago(90 * H), signup_token: "t", token_used_at: ago(80 * H) },
   ];
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: [ADMIN] } }));
+  await stubAdminUsers(page, [ADMIN]);
   await page.route("**/api/admin/audit**", (r) => {
     const action = new URL(r.request().url()).searchParams.get("action");
     const at = { "flag.kill_switch": ago(5 * H), "flag.trip_planner": ago(50 * H), "flag.signup_cap": ago(26 * H) }[action ?? ""];

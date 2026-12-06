@@ -5,6 +5,7 @@ import { backend, type AdminUserDetail, type AdminUserRow } from "../../lib/api"
 import { agoFrom } from "../../lib/adminFormat";
 import { connection, lastData, noDataAlert, purge } from "../../lib/adminUsers";
 import { grafanaUserExploreURL } from "../../lib/adminGrafana";
+import { useUserCounts, useUsersByIds } from "../../lib/adminUsersQuery";
 import { useImpersonationDisabled, useRivianActions } from "../../lib/config";
 import { startImpersonation } from "../../lib/impersonation";
 import { Card, ErrorBox, Spinner } from "../../components/ui";
@@ -21,9 +22,11 @@ export default function UserPage({ currentUserID }: { currentUserID: string }) {
   // Opened from the list, "All users" returns to the same view of it (its search and filter).
   const from = (useLocation().state as { from?: string } | null)?.from;
   const back = from?.startsWith("/admin/users") ? from : "/admin/users";
-  const list = useQuery({ queryKey: ["admin", "users"], queryFn: () => backend.adminListUsers() });
+  // This user's list row (status), and the count of active admins (the last one can't be demoted).
+  const list = useUsersByIds([id]);
+  const counts = useUserCounts();
   const detail = useQuery({ queryKey: ["admin", "user", id], queryFn: () => backend.adminUserDetail(id), enabled: !!id, retry: 0 });
-  const row = list.data?.users.find((u) => u.id === id);
+  const row = list.byId.get(id);
 
   return (
     <div data-user-page={id} className="space-y-4">
@@ -32,17 +35,17 @@ export default function UserPage({ currentUserID }: { currentUserID: string }) {
       </Link>
       {list.isLoading && <Spinner />}
       {list.isError && <ErrorBox title="Failed to load the user" detail={String((list.error as Error).message)} />}
-      {list.data && !row && (
+      {!list.isLoading && !list.isError && !row && (
         <Card title="User not found">
           <p className="text-sm text-neutral-400">There is no user with this id. They may have been deleted.</p>
         </Card>
       )}
-      {row && <UserBody back={back} row={row} d={detail.data} detailError={detail.isError ? String((detail.error as Error).message) : null} users={list.data!.users} currentUserID={currentUserID} />}
+      {row && <UserBody back={back} row={row} d={detail.data} detailError={detail.isError ? String((detail.error as Error).message) : null} adminCount={counts.data?.active_admins ?? 0} currentUserID={currentUserID} />}
     </div>
   );
 }
 
-function UserBody({ back, row, d, detailError, users, currentUserID }: { back: string; row: AdminUserRow; d: AdminUserDetail | undefined; detailError: string | null; users: AdminUserRow[]; currentUserID: string }) {
+function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { back: string; row: AdminUserRow; d: AdminUserDetail | undefined; detailError: string | null; adminCount: number; currentUserID: string }) {
   const now = Date.now();
   const name = row.display_name || row.username;
   const conn = connection(row);
@@ -159,7 +162,7 @@ function UserBody({ back, row, d, detailError, users, currentUserID }: { back: s
 
       <Card title="Admin history"><UserAuditHistory userID={row.id} bare /></Card>
 
-      <ActionsCard back={back} row={row} users={users} currentUserID={currentUserID} needsReauth={conn.state === "reauth"} />
+      <ActionsCard back={back} row={row} adminCount={adminCount} currentUserID={currentUserID} needsReauth={conn.state === "reauth"} />
     </>
   );
 }
@@ -193,14 +196,13 @@ function TelemetrySpan({ id, d }: { id: string; d: AdminUserDetail | undefined }
 
 type Pending = null | "promote" | "demote" | "toggle" | "delete";
 
-function ActionsCard({ back, row, users, currentUserID, needsReauth }: { back: string; row: AdminUserRow; users: AdminUserRow[]; currentUserID: string; needsReauth: boolean }) {
+function ActionsCard({ back, row, adminCount, currentUserID, needsReauth }: { back: string; row: AdminUserRow; adminCount: number; currentUserID: string; needsReauth: boolean }) {
   const navigate = useNavigate();
   const acts = useUserActions();
   const rivianActions = useRivianActions();
   const impersonationDisabled = useImpersonationDisabled();
   const [pending, setPending] = useState<Pending>(null);
   const busy = acts.busyID === row.id;
-  const adminCount = users.filter((u) => u.role === "admin" && !u.disabled).length;
   const isSelf = row.id === currentUserID;
   const lastAdmin = row.role === "admin" && adminCount <= 1;
   const name = row.display_name || row.username;

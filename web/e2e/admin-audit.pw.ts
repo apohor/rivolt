@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // Admin > Audit (new look, read-only, paged, filterable) and the per-user history on the user detail.
@@ -30,7 +30,7 @@ const ALL = [
 async function open(page: Page, o: { pageSize?: number } = {}) {
   const seen: string[] = [];
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: [ADMIN, USER] } }));
+  await stubAdminUsers(page, [ADMIN, USER]);
   await page.route("**/api/admin/users/*", (r) =>
     r.request().method() === "GET"
       ? r.fulfill({ json: { ...USER, onboarding_completed: true, updated_at: ago(H), active_sessions: 0, drive_miles_total: 0, charge_count: 0, charge_kwh_total: 0, sample_count: 0, vehicles: [] } })
