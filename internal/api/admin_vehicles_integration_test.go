@@ -1,0 +1,137 @@
+//go:build integration
+
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/flags"
+)
+
+// The fleet Vehicles list: newest first, paged without gaps, each filter picks the right vehicles, the
+// columns say who streams it, how fresh its data is, whether a live charge is open and whether it is
+// sleep-safe, and no VIN or location is in the body.
+func TestAdminVehiclesList(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	owner, err := db.EnsureUser(ctx, pool, "vehicles-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	ids := map[string]string{}
+	for i, rid := range []string{"fl-a", "fl-b", "fl-c", "fl-d"} {
+		var id string
+		if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id, model, model_year, vin, created_at) VALUES ($1, $2, 'R1S', 2025, $3, $4) RETURNING id`,
+			owner, rid, "7FCTGAAL0SN00000"+string(rune('0'+i)), now.Add(-time.Duration(4-i)*time.Hour)).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		ids[rid] = id
+	}
+	// a: streamed, fresh data. b: streamed, data 2 days old (quiet). c: an open live charge. d: sleep-safe.
+	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ('fl-a', 'pod-1', now() + interval '1 minute'), ('fl-b', 'pod-2', now() + interval '1 minute')`)
+	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source, lat, lon) VALUES ($1, $2, $3, 'live', 40.123456, -105.654321)`, ids["fl-a"], owner, now.Add(-time.Minute))
+	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source) VALUES ($1, $2, $3, 'live')`, ids["fl-b"], owner, now.Add(-48*time.Hour))
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, 'fl-c1', $3, $3, 'live', 'charging_active')`, owner, ids["fl-c"], now.Add(-time.Hour))
+	fs, err := flags.OpenStore(ctx, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fs.SetIfUnchanged(ctx, flags.SleepSafeName, json.RawMessage(`{"vehicles":["fl-d"]}`), "t", time.Time{}, 0); err != nil {
+		t.Fatal(err)
+	}
+
+	h := handleAdminVehicles(pool, fs)
+	list := func(query string) (int, db.AdminVehiclesPage, string) {
+		w := httptest.NewRecorder()
+		h(w, httptest.NewRequest(http.MethodGet, "/vehicles?"+query, nil))
+		var p db.AdminVehiclesPage
+		_ = json.Unmarshal(w.Body.Bytes(), &p)
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatal("no no-store")
+		}
+		return w.Code, p, w.Body.String()
+	}
+	mine := func(p db.AdminVehiclesPage) []string {
+		var out []string
+		for _, v := range p.Vehicles {
+			if v.UserID == owner {
+				out = append(out, v.RivianID)
+			}
+		}
+		return out
+	}
+	// Paging, two at a time, newest first.
+	var all []db.AdminVehicleRow
+	q := "limit=2"
+	for i := 0; i < 10; i++ {
+		code, p, body := list(q)
+		if code != 200 {
+			t.Fatalf("list %d %s", code, body)
+		}
+		for _, leak := range []string{"7FCTGAAL", "40.12", "105.65"} {
+			if strings.Contains(body, leak) {
+				t.Fatalf("list holds %q", leak)
+			}
+		}
+		for _, v := range p.Vehicles {
+			if v.UserID == owner {
+				all = append(all, v)
+			}
+		}
+		if p.Next == "" {
+			break
+		}
+		q = "limit=2&after=" + p.Next
+	}
+	got := []string{}
+	byID := map[string]db.AdminVehicleRow{}
+	for _, v := range all {
+		got = append(got, v.RivianID)
+		byID[v.RivianID] = v
+	}
+	if strings.Join(got, ",") != "fl-d,fl-c,fl-b,fl-a" {
+		t.Fatalf("order %v", got)
+	}
+	if a := byID["fl-a"]; !a.Streaming || a.Pod != "pod-1" || a.Quiet || a.LastDataAt == nil || a.OpenCharge || a.SleepSafe {
+		t.Fatalf("a %+v", a)
+	}
+	if b := byID["fl-b"]; !b.Streaming || !b.Quiet {
+		t.Fatalf("b %+v", b)
+	}
+	if c := byID["fl-c"]; c.Streaming || !c.OpenCharge || c.LastDataAt != nil {
+		t.Fatalf("c %+v", c)
+	}
+	if d := byID["fl-d"]; !d.SleepSafe || d.Streaming {
+		t.Fatalf("d %+v", d)
+	}
+	for filter, want := range map[string]string{"streaming": "fl-b,fl-a", "quiet": "fl-b", "charging": "fl-c", "all": "fl-d,fl-c,fl-b,fl-a"} {
+		_, p, _ := list("filter=" + filter)
+		if g := strings.Join(mine(p), ","); g != want {
+			t.Fatalf("filter %s: %s, want %s", filter, g, want)
+		}
+	}
+	for _, bad := range []string{"filter=moon", "after=not-a-cursor"} {
+		if code, _, _ := list(bad); code != 400 {
+			t.Fatalf("%s: %d", bad, code)
+		}
+	}
+}
