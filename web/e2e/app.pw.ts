@@ -81,7 +81,7 @@ const views: View[] = [
   { name: "truck-drain-thin", path: "/truck", heading: "Truck", opts: { drain: "insufficient" }, text: ["Not enough parked time yet to measure drain."] },
   { name: "truck", path: "/truck", heading: "Truck", text: ["Battery capacity", "Front left"] },
   { name: "landing", path: "/", heading: /Plan the trip\. Charging included\./, opts: { signedIn: false, landing: true } },
-  { name: "admin-idp", path: "/admin#users", heading: /Sign-in removal failures/, text: ["Delete that account instead"] },
+  { name: "admin-idp", path: "/admin/users", heading: /Sign-in removal failures/, text: ["Delete that account instead"] },
 ];
 
 function collectErrors(page: Page) {

@@ -341,6 +341,16 @@ func (s *Service) disk(ctx context.Context) Disk {
 	return Disk{Section: Section{Status: OK}, UsedPct: &v}
 }
 
+// backupMetrics report the newest available backup's timestamp. The
+// in-tree CNPG backup (barmanObjectStore) reports it through the CNPG
+// collector; since rivolt-pg moved to the barman-cloud plugin (Nov 29) that
+// series no longer moves and the plugin's own one does. The newer of the two
+// counts, so either setup (and a cluster mid-move) reads right.
+var backupMetrics = []string{
+	"cnpg_collector_last_available_backup_timestamp",
+	"barman_cloud_cloudnative_pg_io_last_available_backup_timestamp",
+}
+
 func (s *Service) backup(ctx context.Context) Backup {
 	if s.cfg.PrometheusURL == "" {
 		return Backup{Section: unavailable("prometheus not configured")}
@@ -348,18 +358,28 @@ func (s *Service) backup(ctx context.Context) Backup {
 	// The newest backup's own timestamp; the age is worked out here. A
 	// cluster that never took one reports 0, which must not read as a backup
 	// from 1970.
-	q := fmt.Sprintf(`max(cnpg_collector_last_available_backup_timestamp{namespace=%q})`, s.cfg.Namespace)
-	r, err := s.query(ctx, q)
-	if err != nil {
+	newest, seen, failed := 0.0, false, 0
+	for _, m := range backupMetrics {
+		r, err := s.query(ctx, fmt.Sprintf(`max(%s{namespace=%q})`, m, s.cfg.Namespace))
+		if err != nil {
+			failed++
+			continue
+		}
+		if len(r) == 1 {
+			seen = true
+			newest = max(newest, r[0].Value)
+		}
+	}
+	if failed == len(backupMetrics) {
 		return Backup{Section: unavailable("prometheus unreachable")}
 	}
-	if len(r) != 1 {
+	if !seen {
 		return Backup{Section: unavailable("no backup metrics")}
 	}
-	if r[0].Value <= 0 {
+	if newest <= 0 {
 		return Backup{Section: unavailable("no backup recorded")}
 	}
-	age := float64(s.now().Unix()) - r[0].Value
+	age := float64(s.now().Unix()) - newest
 	if age < 0 {
 		age = 0 // clock skew; a backup cannot be from the future
 	}

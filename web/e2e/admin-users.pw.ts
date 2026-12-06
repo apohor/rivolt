@@ -34,7 +34,7 @@ async function open(page: Page, users: unknown[] = USERS) {
     }
     return r.fallback();
   });
-  await page.goto("/admin#users");
+  await page.goto("/admin/users");
   await expect(page.locator("[data-admin-users]")).toBeVisible();
 }
 const rowOf = (page: Page, id: string) => page.locator(`[data-user-row=${id}]`);
