@@ -1,4 +1,4 @@
-import json, os, subprocess, sys, tempfile, unittest
+import json, os, shutil, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 import ios_ci_local_run as r
 
@@ -172,6 +172,7 @@ class PendingStatuses(unittest.TestCase):
 
     def setUp(self):
         t = self.t = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, t, True)
         os.makedirs(os.path.join(t, "bin")); os.makedirs(os.path.join(t, "home", "rivolt-worktrees")); os.makedirs(os.path.join(t, "scr"))
         sh = open(os.path.join(ROOT, "scripts", "ios-ci-local.sh")).read()
         open(os.path.join(t, "scr", "ios-ci-local.sh"), "w").write(sh)
@@ -206,11 +207,11 @@ class PendingStatuses(unittest.TestCase):
         sha = g("rev-parse", "HEAD"); g("update-ref", "refs/pull/7/head", sha); g("remote", "add", "origin", repo)
         open(os.path.join(t, "head"), "w").write(sha + "\n")
 
-    def run_script(self, extra=(), results="", hang=""):
+    def run_script(self, extra=(), results="", hang="", slow_gh=0, second_term=False):
         t = self.t
         env = dict(os.environ, PATH=os.path.join(t, "bin") + ":" + os.environ["PATH"], HOME=os.path.join(t, "home"), T=t,
                    CI_LOCAL_LOCK=os.path.join(t, "lock"), RESULTS=results, HANG=hang)
-        subprocess.run(["bash", os.path.join(t, "scr", "ios-ci-local.sh"), "7", *extra], env=env, capture_output=True, text=True, timeout=60)
+        self.proc = subprocess.run(["bash", os.path.join(t, "scr", "ios-ci-local.sh"), "7", *extra], env=env, capture_output=True, text=True, timeout=60)
         try:
             return [l.split() for l in open(os.path.join(t, "log")).read().splitlines()]
         except OSError:
@@ -241,6 +242,32 @@ class PendingStatuses(unittest.TestCase):
         self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
         self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
         self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
+
+    def test_only_trims_spaces_and_unknown_names_stop_before_posting(self):
+        log = self.run_script(extra=["--only", "build-test, ui-tests (rest)"])
+        self.assertEqual(self.states(log, "build-test"), ["pending", "success"])
+        self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "success"])
+        self.assertEqual(self.states(log, "ui-tests (plan)"), [])
+        os.remove(os.path.join(self.t, "log"))
+        log = self.run_script(extra=["--only", "build-test,ui-tests (nope)"])
+        self.assertEqual((log, self.proc.returncode), ([], 2))
+        self.assertIn("unknown check in --only: 'ui-tests (nope)'", self.proc.stderr)
+
+    def test_a_second_signal_during_cleanup_does_not_cut_it_short(self):
+        # The runner TERMs the script (its parent), then a slow gh gives a second TERM time to land while cleanup is posting.
+        t = self.t
+        gh = os.path.join(t, "bin", "gh")
+        src = open(gh).read().replace("  api*statuses*)", "  api*statuses*) [ -f \"$T/term1\" ] && [ ! -f \"$T/term2\" ] && { touch \"$T/term2\"; kill -TERM $PPID 2>/dev/null; sleep 1; };", 1)
+        # first status after the interrupt: mark term1 so the next call sends the second TERM
+        open(gh, "w").write(src)
+        open(os.path.join(t, "scr", "ios_ci_local_run.py"), "a").write("")
+        runner = os.path.join(t, "scr", "ios_ci_local_run.py")
+        r = open(runner).read().replace("os.kill(os.getppid(), 15);", "open(os.path.join(os.environ['T'], 'term1'), 'w').close(); os.kill(os.getppid(), 15);")
+        open(runner, "w").write(r)
+        log = self.run_script(hang="ui-tests (plan)")
+        self.assertEqual(self.states(log, "ui-tests (plan)"), ["pending", "error"])
+        self.assertEqual(self.states(log, "ui-tests (rest)"), ["pending", "error"])
+        self.assertFalse(os.path.exists(os.path.join(t, "lock")), "the lock is released")
 
     def test_no_status_flag_posts_nothing(self):
         self.assertEqual(self.run_script(extra=["--no-status"]), [])

@@ -64,6 +64,7 @@ work="$HOME/rivolt-worktrees/ios-ci-local-$pr-$sha7"
 declare -a pending=()
 temp_root=""
 cleanup() {
+  trap '' INT TERM   # a second signal must not cut the status posts, the worktree removal or the lock release short
   for c in "${pending[@]+"${pending[@]}"}"; do post "$c" error "interrupted before this check finished (head $sha7)"; done
   pending=()
   [ -z "$temp_root" ] || rm -rf "$temp_root"
@@ -115,14 +116,23 @@ post() { # <check> <state> <description>
 }
 
 declare -a summary; overall=0
-declare -a todo=()
-while IFS= read -r check; do
-  [ -n "$check" ] || continue
-  if [ -n "$only" ]; then case ",$only," in *",$check,"*) ;; *) continue ;; esac; fi
-  todo+=("$check")
-done < <(python3 -I "$runner" list "$wf_json")
+declare -a todo=() all=()
+while IFS= read -r check; do [ -n "$check" ] && all+=("$check"); done < <(python3 -I "$runner" list "$wf_json")
+if [ -n "$only" ]; then
+  # --only names must be exact check names (spaces around the commas are trimmed); an unknown one stops the run before anything is posted,
+  # or a check the caller meant would be silently left out of the pending set and the summary.
+  declare -a want=(); IFS=',' read -r -a want <<< "$only"
+  for check in "${want[@]+"${want[@]}"}"; do
+    check="${check#"${check%%[![:space:]]*}"}"; check="${check%"${check##*[![:space:]]}"}"
+    hit=0; for c in "${all[@]+"${all[@]}"}"; do [ "$c" = "$check" ] && hit=1; done
+    [ $hit = 1 ] || { echo "unknown check in --only: '$check'; the checks are: $(printf '%s; ' "${all[@]+"${all[@]}"}")" >&2; exit 2; }
+    todo+=("$check")
+  done
+else
+  todo=("${all[@]+"${all[@]}"}")
+fi
 # Every check of this run is announced as pending before the first one starts (see the header).
-for check in "${todo[@]+"${todo[@]}"}"; do post "$check" pending "queued locally on head $sha7"; pending+=("$check"); done
+for check in "${todo[@]+"${todo[@]}"}"; do pending+=("$check"); post "$check" pending "queued locally on head $sha7"; done
 resolve() { # <check>: drop it from the pending list once its final status is posted
   local c; local -a rest=()
   for c in "${pending[@]+"${pending[@]}"}"; do [ "$c" = "$1" ] || rest+=("$c"); done
@@ -151,5 +161,5 @@ PY
 done
 
 echo; echo "=== summary for PR #$pr $sha7"
-printf '%s\n' "${summary[@]}"
+printf '%s\n' "${summary[@]+"${summary[@]}"}"
 exit $overall
