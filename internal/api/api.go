@@ -359,6 +359,11 @@ type Deps struct {
 	SessionRevoker interface {
 		RevokeAll(ctx context.Context, userID uuid.UUID) (int64, error)
 	}
+	// AdminSessionRevoker revokes one live session of a user (sessions.Store.RevokeOwned), for the admin user page's
+	// Sessions list. nil: the list shows without Revoke.
+	AdminSessionRevoker interface {
+		RevokeOwned(ctx context.Context, userID, id uuid.UUID) (bool, error)
+	}
 	// RememberedRevoker forgets the identity provider's remembered logins for a user (an IdentityRevoker), for the same.
 	RememberedRevoker RememberedRevoker
 	// SystemSettings is the settings factory on the system pool, for the sweeps that run without a request (the statement and weekly
@@ -1633,6 +1638,13 @@ func New(d Deps) http.Handler {
 				r.With(audit(auditSpec{action: "idp_failure.retry", targetType: "idp_delete_failure", idParam: "id"})).
 					Post("/idp-delete-failures/{id}/retry", handleAdminIdPFailureRetry(d.SystemDB, d.Users, d.Logger))
 				r.Get("/users/{id}", handleAdminUserDetail(d.SystemDB))
+				// The user page's Timeline and Sessions (internal/db/admin_user_timeline.go).
+				r.Get("/users/{id}/timeline", handleAdminUserTimeline(d.SystemDB))
+				r.Get("/users/{id}/sessions", handleAdminUserSessions(d.SystemDB, d.AdminSessionRevoker != nil))
+				if d.AdminSessionRevoker != nil {
+					r.With(audit(auditSpec{action: "user.session_revoke", targetType: "user", idParam: "id", userTarget: true, urlParams: []string{"sid"}})).
+						Post("/users/{id}/sessions/{sid}/revoke", handleAdminUserSessionRevoke(d.AdminSessionRevoker))
+				}
 				r.With(audit(auditSpec{action: "user.create", targetType: "user", usernameID: "username", keys: []string{"role", "disabled"}})).
 					Post("/users", handleAdminUserCreate(d.SystemDB, d.Users, d.Logger))
 				r.With(audit(auditSpec{action: "user.set_role", targetType: "user", idParam: "id", userTarget: true, keys: []string{"role"}})).

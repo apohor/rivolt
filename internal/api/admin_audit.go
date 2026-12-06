@@ -38,6 +38,9 @@ type auditSpec struct {
 	bodyUser   string // JSON body key holding a user id (impersonation stop)
 	usernameID string // JSON body key holding a username to derive the user id from (user create)
 	keys       []string
+	// urlParams: uuid URL parameters recorded as details under their own names (e.g. a session id); a value
+	// that isn't a uuid is not recorded.
+	urlParams []string
 	// fields: record the NAMES of the body's keys (never values), for bodies
 	// that may carry secrets (the AI settings hold API keys).
 	fields bool
@@ -118,6 +121,14 @@ func adminAudit(store *adminaudit.Store) func(auditSpec) func(http.Handler) http
 					}
 					for k, v := range spec.beforeCtx(r.Context()) {
 						e.Details["before_"+k] = v
+					}
+				}
+				for _, k := range spec.urlParams {
+					if u, err := uuid.Parse(chi.URLParam(r, k)); err == nil {
+						if e.Details == nil {
+							e.Details = map[string]any{}
+						}
+						e.Details[k] = u.String()
 					}
 				}
 				if spec.idParam != "" {

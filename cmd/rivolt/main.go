@@ -3598,8 +3598,12 @@ func runServer() {
 	var sessionRevoker interface {
 		RevokeAll(ctx context.Context, userID uuid.UUID) (int64, error)
 	}
+	var adminSessionRevoker interface {
+		RevokeOwned(ctx context.Context, userID, id uuid.UUID) (bool, error)
+	}
 	if sessionStore != nil {
 		sessionRevoker = sessionStore // a nil *Store in the interface would not be nil
+		adminSessionRevoker = sessionStore
 	}
 	var sessionsAPI *api.SessionsAPI
 	if sessionStore != nil {
@@ -3724,10 +3728,11 @@ func runServer() {
 		Version:               version,
 		LeaseHeld:             leaseHeldFunc(leaseGuard),
 		EdgeGuard:             edgeGuard,
-		DB:                    requestDB,         // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
-		SystemDB:              pgPool,            // login, admin and the other system paths (S2-3 moves them here one by one)
-		LoginForgetter:        rememberedRevoker, // plain sign-out also forgets Hydra's remembered login (shared computers)
-		SessionRevoker:        sessionRevoker,    // support's "secure this account" revokes every session and app token
+		DB:                    requestDB,           // request handling (the request pool when RIVOLT_REQUEST_DATABASE_URL is set)
+		SystemDB:              pgPool,              // login, admin and the other system paths (S2-3 moves them here one by one)
+		LoginForgetter:        rememberedRevoker,   // plain sign-out also forgets Hydra's remembered login (shared computers)
+		SessionRevoker:        sessionRevoker,      // support's "secure this account" revokes every session and app token
+		AdminSessionRevoker:   adminSessionRevoker, // the admin user page revokes one session
 		RememberedRevoker:     rememberedRevoker,
 		RequestPoolOn:         requestDB != pgPool,
 		Logger:                logger,

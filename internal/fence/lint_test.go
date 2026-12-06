@@ -244,7 +244,7 @@ var notOwnerSide = map[string]string{
 	"sessions.Store.RevokeAllExcept":          "user action",
 	"sessions.Store.RevokeByToken":            "user action (sign out)",
 	"sessions.Store.RevokeOthers":             "user action",
-	"sessions.Store.RevokeOwned":              "user action",
+	"sessions.Store.RevokeOwned":              "user action (own device list); admin action (admin user page session revoke)",
 	"passkeys.PGStore.Add":                    "user action (passkey)",
 	"passkeys.PGStore.Delete":                 "user action (passkey)",
 	"passkeys.PGStore.PurgeCeremonies":        "retention job",
