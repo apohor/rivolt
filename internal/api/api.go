@@ -1642,6 +1642,7 @@ func New(d Deps) http.Handler {
 				r.Get("/users/{id}/timeline", handleAdminUserTimeline(d.SystemDB))
 				r.Get("/users/{id}/sessions", handleAdminUserSessions(d.SystemDB, d.AdminSessionRevoker != nil))
 				r.Get("/users/{id}/errors", handleAdminUserErrors(d.SystemDB))
+				r.Get("/vehicles", handleAdminVehicles(d.SystemDB, d.Flags))
 				r.Get("/fleet/activity", handleAdminFleetActivity(d.SystemDB))
 				r.Get("/fleet/errors", handleAdminFleetErrors(d.SystemDB))
 				if d.AdminSessionRevoker != nil {

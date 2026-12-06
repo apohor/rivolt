@@ -55,5 +55,10 @@ func AppliesRunnerLimitsForTest(id string) bool { return appliesRunnerLimits(id)
 
 func LockRetryBudgetForTest() time.Duration { return lockRetryBudget }
 
+// AdminVehiclesQueryForTest is the admin Vehicles page query, for its EXPLAIN check.
+func AdminVehiclesQueryForTest(after string, limit int) (string, []any, error) {
+	return adminVehiclesQuery(AdminVehiclesAll, after, limit)
+}
+
 // ActivityQueryForTest is the admin Live feed query, for its EXPLAIN check.
 func ActivityQueryForTest() string { return activityQuery() }
