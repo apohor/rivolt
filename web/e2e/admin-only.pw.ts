@@ -50,7 +50,7 @@ for (const theme of ["dark", "light"] as const) {
       const apiPaths = await open(page);
       await expect(page).toHaveURL(/\/admin$/);
       await expect(page.locator("[data-admin-only-shell]")).toBeVisible();
-      const nav = page.getByRole("navigation", { name: "Admin sections" });
+      const nav = page.getByRole("navigation", { name: "Admin pages" });
       await expect(nav.getByRole("link", { name: "Home" })).toBeVisible(); // the sidebar
       // The failover status page is its own edge page on this host: a link only, never an action here.
       await expect(nav.getByRole("link", { name: /Failover status/ })).toHaveAttribute("href", "/dr");
