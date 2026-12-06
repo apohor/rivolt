@@ -57,7 +57,7 @@ async function open(page: Page, tab: "signups" | "operations", init: Partial<Sta
     calls.push("approve"); return r.fulfill({ json: { request: reqs[0], link: "https://rivolt.dev/signup?token=abc", email_sent: false } });
   });
   await page.route("**/api/admin/signup-requests/*/reject", (r) => { calls.push("reject"); return r.fulfill({ json: { request: reqs[1] } }); });
-  await page.goto(`/admin#${tab}`);
+  await page.goto(tab === "signups" ? "/admin/signups" : "/admin/config/flags");
   await expect(page.locator(tab === "signups" ? "[data-admin-signups]" : "[data-admin-flags]")).toBeVisible();
   return calls;
 }

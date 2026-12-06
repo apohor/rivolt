@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { useMemo } from "react";
+import { Link, Navigate, NavLink, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type AdminUserRow } from "../lib/api";
 import { formatDateTime } from "../lib/format";
@@ -13,6 +13,8 @@ import { FlagsNext } from "../components/AdminFlagsNext";
 import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
 import { HomeNext } from "../components/AdminHomeNext";
+import { ADMIN_NAV, externalLinks, legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
+import { grafanaBaseURL, useAdminOnly } from "../lib/config";
 import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "./SettingsPage";
 
 // AdminPage is gated server-side by requireAdminMW + client-side by
@@ -42,127 +44,118 @@ export default function AdminPage() {
   return (
     <div className="space-y-4">
       <PageHeader title="Admin" />
-      <AdminTabs currentUserID={me.data.user_id} />
+      <AdminSections currentUserID={me.data.user_id} />
     </div>
   );
 }
 
-// AdminTabs groups admin-only surfaces under a single tab nav. The
-// active tab is mirrored in the URL hash so a reload (or a copy-
-// pasted link to /admin#ai) keeps the position the operator was on.
-type AdminTab = "home" | "users" | "signups" | "ai" | "operations" | "tuning" | "audit";
-
-// Signups is first because pending waitlist requests are the
-// most time-sensitive thing on this page — every other tab is
-// reactive ops (a user reported X) or background tuning.
-const ADMIN_TABS: { id: AdminTab; label: string }[] = [
-  { id: "home", label: "Home" },
-  { id: "signups", label: "Signups" },
-  { id: "users", label: "Users" },
-  { id: "ai", label: "AI" },
-  { id: "operations", label: "Operations" },
-  { id: "tuning", label: "Tuning" },
-  { id: "audit", label: "Audit" },
-];
-
-function isAdminTab(s: string): s is AdminTab {
-  return ADMIN_TABS.some((t) => t.id === s);
-}
-
-function AdminTabs({ currentUserID }: { currentUserID: string }) {
+// AdminSections is the admin site's frame: a sidebar of grouped sections (lib/adminNav), each at its
+// own URL, and the section the URL names. The sidebar needs room (a container query, not the
+// viewport: inside the user app's own sidebar there is less): narrower, it becomes a row of links
+// above the section.
+function AdminSections({ currentUserID }: { currentUserID: string }) {
   const navigate = useNavigate();
-  const { pathname } = useLocation();
-  // /admin/users and /admin/users/:id are real routes (deep links, a working back button); every other
-  // tab lives at /admin with its name in the hash.
-  const onUsersRoute = pathname.startsWith("/admin/users");
+  const { pathname, hash } = useLocation();
   const userID = useParams().id;
-  const initial: AdminTab | null = (() => {
-    const h = window.location.hash.replace(/^#/, "");
-    return isAdminTab(h) ? h : null;
-  })();
-  // Until a tab is chosen (or deep-linked) the first one shows: Home in the new look, Signups before.
-  const [picked, setTab] = useState<AdminTab | null>(initial);
-  const tab: AdminTab = onUsersRoute ? "users" : picked ?? "home";
-  // Keep the hash in sync so a reload restores the active tab and
-  // a deep link (`/admin#ai`) opens the right pane. Listen for
-  // hashchange too — the back button moves between tabs cleanly.
-  useEffect(() => {
-    if (!onUsersRoute && picked && window.location.hash.replace(/^#/, "") !== picked) {
-      window.history.replaceState(null, "", `#${picked}`);
-    }
-  }, [picked, onUsersRoute]);
-  useEffect(() => {
-    const onHash = () => {
-      const h = window.location.hash.replace(/^#/, "");
-      if (isAdminTab(h)) setTab(h);
-    };
-    window.addEventListener("hashchange", onHash);
-    return () => window.removeEventListener("hashchange", onHash);
-  }, []);
-
-  // Home and Audit exist only in the new look (the flag arrives after first render, so a #home or
-  // #audit deep link keeps its hash and shows once it is on; with it off the first tab shows instead).
-  const view: AdminTab = tab;
+  const adminOnly = useAdminOnly();
+  // Old links kept the tab in the hash (/admin#ai): open the same view at its new path.
+  const legacy = legacyHashPath(pathname, hash);
+  if (legacy) return <Navigate to={legacy} replace />;
+  const section = sectionForPath(pathname);
+  const links = externalLinks(grafanaBaseURL(), !adminOnly.loading && adminOnly.only);
 
   return (
-    <div className="space-y-3">
-      <div className="flex flex-wrap gap-1 border-b border-neutral-800">
-        {ADMIN_TABS.map((t) => {
-          const active = t.id === tab;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => {
-                if (t.id === "users") navigate("/admin/users");
-                else if (onUsersRoute) navigate(`/admin#${t.id}`);
-                else setTab(t.id);
-              }}
-              className={`-mb-px border-b-2 px-3 py-1.5 text-sm transition-colors ${
-                active
-                  ? "border-emerald-500 text-neutral-100"
-                  : "border-transparent text-neutral-500 hover:text-neutral-300"
-              }`}
-            >
-              {t.label}
-            </button>
-          );
-        })}
+    <div className="@container">
+    <div className="flex flex-col gap-4 @5xl:flex-row @5xl:items-start">
+      <nav aria-label="Admin sections" data-admin-nav className="@5xl:sticky @5xl:top-20 @5xl:w-52 @5xl:shrink-0">
+        <div className="flex gap-4 overflow-x-auto pb-1 @5xl:flex-col @5xl:gap-3 @5xl:overflow-visible @5xl:pb-0">
+          {ADMIN_NAV.map((g) => (
+            <div key={g.label} className="shrink-0">
+              <div className="px-2 text-[11px] font-medium uppercase tracking-wide text-neutral-500">{g.label}</div>
+              <ul className="mt-1 flex gap-1 @5xl:flex-col @5xl:gap-0.5">
+                {g.items.map((i) => (
+                  <li key={i.id}>
+                    <NavLink
+                      to={i.path}
+                      end={i.id !== "users"}
+                      className={({ isActive }) =>
+                        `block whitespace-nowrap rounded-md px-2 py-1.5 text-sm transition-colors ${
+                          isActive ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200"
+                        }`
+                      }
+                    >
+                      {i.label}
+                    </NavLink>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {links.length > 0 && (
+            <div className="shrink-0">
+              <div className="px-2 text-[11px] font-medium uppercase tracking-wide text-neutral-500">External</div>
+              <ul className="mt-1 flex gap-1 @5xl:flex-col @5xl:gap-0.5">
+                {links.map((l) => (
+                  <li key={l.href}>
+                    <a
+                      href={l.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="block whitespace-nowrap rounded-md px-2 py-1.5 text-sm text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200"
+                    >
+                      {l.label} ↗
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      </nav>
+      <div className="min-w-0 flex-1 space-y-4">
+        {section === null && (
+          <Card title="Not found">
+            <p className="text-sm text-neutral-400">
+              There is no admin page here. <Link to="/admin" className="text-emerald-300 underline underline-offset-2">Go to Home</Link>
+            </p>
+          </Card>
+        )}
+        {section === "home" && <HomeNext goTo={(t) => navigate(sectionPath(t === "operations" ? "flags" : "users"))} />}
+        {section === "users" && userID && <UserPage currentUserID={currentUserID} />}
+        {section === "users" && !userID && (
+          <>
+            <Card title="Users">
+              <AddUser />
+              <UsersPanel onOpen={(id, from) => navigate(`/admin/users/${id}`, { state: { from } })} />
+            </Card>
+            <IdpFailuresPanel />
+          </>
+        )}
+        {section === "signups" && <SignupsNext />}
+        {section === "ai" && (
+          <Card title="AI providers">
+            <AIProvidersPanel />
+          </Card>
+        )}
+        {section === "flags" && (
+          <>
+            <FlagsNext />
+            <AdminSimCard />
+          </>
+        )}
+        {section === "audit" && <AuditNext />}
+        {section === "tuning" && (
+          <>
+            <Card title="Recap weather">
+              <RecapWeatherPanel />
+            </Card>
+            <Card title="GPS accuracy thresholds">
+              <GPSAccuracyPanel />
+            </Card>
+          </>
+        )}
       </div>
-      {view === "home" && <HomeNext goTo={(t) => (t === "users" ? navigate("/admin/users") : setTab(t))} />}
-      {view === "users" && userID && <UserPage currentUserID={currentUserID} />}
-      {view === "users" && !userID && (
-        <div className="space-y-4">
-          <Card title="Users">
-            <AddUser />
-            <UsersPanel onOpen={(id, from) => navigate(`/admin/users/${id}`, { state: { from } })} />
-          </Card>
-          <IdpFailuresPanel />
-        </div>
-      )}
-      {view === "signups" && <SignupsNext />}
-      {view === "ai" && (
-        <Card title="AI providers">
-          <AIProvidersPanel />
-        </Card>
-      )}
-      {view === "operations" && (
-        <div className="space-y-4">
-          <FlagsNext />
-          <AdminSimCard />
-        </div>
-      )}
-      {view === "audit" && <AuditNext />}
-      {view === "tuning" && (
-        <div className="space-y-4">
-          <Card title="Recap weather">
-            <RecapWeatherPanel />
-          </Card>
-          <Card title="GPS accuracy thresholds">
-            <GPSAccuracyPanel />
-          </Card>
-        </div>
-      )}
+    </div>
     </div>
   );
 }

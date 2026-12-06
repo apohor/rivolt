@@ -49,7 +49,7 @@ async function open(page: Page, o: { pageSize?: number } = {}) {
     const more = last && ALL.filter((e) => (!action || e.action === action) && (!target || e.target_user_id === target)).some((e) => e.id > last.id);
     return r.fulfill({ json: { items: rows, next_before: more && last ? last.id : null } });
   });
-  await page.goto("/admin#audit");
+  await page.goto("/admin/audit");
   await expect(page.locator("[data-admin-audit]")).toBeVisible();
   return seen;
 }
