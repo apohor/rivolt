@@ -56,6 +56,15 @@ export function ConfigSettings() {
 
 function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: string) => string }) {
   const [editing, setEditing] = useState(false);
+  // When the editor closes (Close, or a save), focus goes back to the row's "Change…" button.
+  const changeRef = useRef<HTMLButtonElement>(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!editing && refocus.current) {
+      refocus.current = false;
+      changeRef.current?.focus();
+    }
+  }, [editing]);
   const label = stateLabel(item);
   return (
     <li data-setting={item.name} className="py-3">
@@ -90,7 +99,7 @@ function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: stri
         </div>
         {item.editable ? (
           !editing && (
-            <button type="button" onClick={() => setEditing(true)} aria-label={`Change ${item.label}`} className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-500">
+            <button ref={changeRef} type="button" onClick={() => setEditing(true)} aria-label={`Change ${item.label}`} className="rounded-md border border-neutral-700 px-2.5 py-1 text-xs text-neutral-200 hover:border-neutral-500">
               Change…
             </button>
           )
@@ -102,7 +111,7 @@ function SettingRow({ item, byName }: { item: AdminConfigItem; byName: (id: stri
           )
         )}
       </div>
-      {editing && <SettingEditor item={item} onDone={() => setEditing(false)} />}
+      {editing && <SettingEditor item={item} onDone={() => { refocus.current = true; setEditing(false); }} />}
     </li>
   );
 }
@@ -135,9 +144,10 @@ function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: 
   );
   // Durations start empty (the default) unless the stored value sets them; then they start at what the
   // code applies (clamped). An untouched default is never written into the stored value.
-  const stored = (item.value ?? {}) as WakeValue;
-  const [checkEvery, setCheckEvery] = useState(stored.hold_check_every ? w0.hold_check_every ?? "" : "");
-  const [holdMax, setHoldMax] = useState(stored.hold_max ? w0.hold_max ?? "" : "");
+  // Go reads JSON keys case-insensitively, so "Hold_Max" counts as set.
+  const storedKeys = Object.keys((item.value ?? {}) as object).map((k) => k.toLowerCase());
+  const [checkEvery, setCheckEvery] = useState(storedKeys.includes("hold_check_every") ? w0.hold_check_every ?? "" : "");
+  const [holdMax, setHoldMax] = useState(storedKeys.includes("hold_max") ? w0.hold_max ?? "" : "");
   // The draft that was put up for review: any edit after that takes the review down again.
   const [reviewed, setReviewed] = useState<string | null>(null);
   const [stale, setStale] = useState<AdminConfigItem | null>(null);
@@ -244,8 +254,13 @@ function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: 
   useEffect(() => {
     editorRef.current?.focus();
   }, []);
+  // Leaving the review (Back, Cancel) returns focus to "Review change…".
+  const reviewBtnRef = useRef<HTMLButtonElement>(null);
+  const wasReviewing = useRef(false);
   useEffect(() => {
     if (reviewing) reviewRef.current?.focus();
+    else if (wasReviewing.current) reviewBtnRef.current?.focus();
+    wasReviewing.current = reviewing;
   }, [reviewing]);
 
   return (
@@ -332,6 +347,7 @@ function SettingEditor({ item: live, onDone }: { item: AdminConfigItem; onDone: 
       ) : (
         <div className="flex gap-2">
           <button
+            ref={reviewBtnRef}
             type="button"
             disabled={unchanged || needsUsers || !!stale}
             onClick={() => setReviewing(true)}

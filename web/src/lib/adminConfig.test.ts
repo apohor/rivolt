@@ -78,8 +78,9 @@ group("admin settings rules", () => {
       ["Mode: off", "Mode: dry run", true],
       ["Accounts: none", "Accounts: 2 accounts", true],
       ["", "Accounts added: Ann, Bob", true],
-      ["", "Acts on: Ann, Bob", false],
+      ["", "Would act on: Ann, Bob", false],
     ]);
+    expect(reviewLines("inactive_purge", {}, { users: ["a"] }, name).at(-1)).toEqual({ before: "", after: "Acts on: Ann", changed: false });
     expect(purgeMode({})).toBe("off");
     expect(purgeMode({ dry_run: true })).toBe("off");
     expect(purgeMode({ dry_run: true, all: true })).toBe("dry run");

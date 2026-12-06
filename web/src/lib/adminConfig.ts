@@ -161,7 +161,7 @@ export function reviewLines(shape: AdminConfigItem["shape"], before: unknown, af
   });
   if (shape === "inactive_purge") {
     const v = (after ?? {}) as PurgeValue;
-    if (!v.all && n(v.users) > 0) out.push({ before: "", after: `Acts on: ${v.users!.map(name).join(", ")}`, changed: false });
+    if (!v.all && n(v.users) > 0) out.push({ before: "", after: `${v.dry_run ? "Would act on" : "Acts on"}: ${v.users!.map(name).join(", ")}`, changed: false });
   }
   return out;
 }

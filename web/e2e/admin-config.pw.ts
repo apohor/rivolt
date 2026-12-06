@@ -6,6 +6,9 @@ import { e2eNow } from "./clock";
 // Admin > All settings (/admin/config): the registry with each setting's state as the running code
 // reads it. An editable setting is changed in an editor, reviewed as before and after, and saved with
 // the version that was read; a high-risk one needs its name typed; a change made meanwhile is a 409.
+// Times on the page are local: the file pins UTC so a version's clock time reads the same anywhere.
+test.use({ timezoneId: "UTC" });
+
 const H = 3_600_000;
 const ago = (ms: number) => new Date(e2eNow() - ms).toISOString();
 const mk = (id: string, name: string, role = "user") => ({ id, username: `${name.toLowerCase()}@example.com`, email: `${name.toLowerCase()}@example.com`, display_name: name, role, disabled: false, created_at: ago(900 * H), vehicle_count: 1, drive_count: 1, import_count: 0, rivian_connected: true, needs_reauth: false });
@@ -28,9 +31,16 @@ const ITEMS = () => [
 
 type Put = { name: string; body: { value: unknown; if_updated_at: string; confirm?: string } };
 
-async function open(page: Page, opts: { conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean } = {}) {
+async function open(page: Page, opts: { conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; wakeCaps?: boolean } = {}) {
   const puts: Put[] = [];
   const items = ITEMS() as Record<string, unknown>[];
+  if (opts.wakeCaps) {
+    Object.assign(items.find((x) => x.name === "wake_safety")!, {
+      value: { Hold_Max: "1h" },
+      effective: { capture_off: {}, rest_quiet: {}, hold_asleep: {}, hold_check_every: "5m0s", hold_max: "1h0m0s" },
+      warnings: undefined,
+    });
+  }
   if (opts.purgeOff) Object.assign(items.find((x) => x.name === "inactive_account_purge")!, { value: {}, effective: {} });
   await stubApi(page);
   await stubAdminUsers(page, USERS);
@@ -194,7 +204,7 @@ test("a save carries the version the editor opened with, even after the list rel
   await rr.getByRole("button", { name: "Save change" }).click();
   await expect(rr.locator("[data-setting-state]")).toHaveText("Nobody");
   await expect(d.locator("[data-setting-state]")).toHaveText("1 user");
-  await expect(d).toContainText("12:30"); // the reloaded row
+  await expect(d).toContainText("12:30"); // the reloaded row (the file runs in UTC)
   // The open editor still saves with the version it loaded: refused, never a silent overwrite.
   await d.getByRole("button", { name: "Review change…" }).click();
   await d.getByRole("button", { name: "Save change" }).click();
@@ -227,7 +237,7 @@ test("turning the purge on from off starts as a dry run, and the review names th
   await r.getByRole("checkbox", { name: /Ann/ }).check();
   await r.getByRole("button", { name: "Review change…" }).click();
   await expect(r.locator("[data-setting-review] tr").filter({ hasText: "Mode:" })).toHaveText("Mode: offMode: dry runchanges");
-  await expect(r.locator("[data-setting-review]")).toContainText("Acts on: Ann");
+  await expect(r.locator("[data-setting-review]")).toContainText("Would act on: Ann");
   await r.locator("[data-typed-confirm] input").fill("inactive_account_purge");
   await r.getByRole("button", { name: "Save change" }).click();
   await expect(r.locator("[data-setting-state]")).toHaveText("Dry run (counts only)");
@@ -257,4 +267,35 @@ test("the high-risk save can't be sent twice while one is in flight", async ({ p
   await expect(r.getByRole("button", { name: "Saving…" })).toBeDisabled();
   await expect(r.locator("[data-setting-state]")).toHaveText("On for every eligible account");
   expect(puts).toHaveLength(1);
+});
+
+test("focus returns to Review change… after Back or Cancel, and to Change… after Close", async ({ page }) => {
+  await open(page);
+  const r = row(page, "dcfc_auto_network");
+  await r.getByRole("button", { name: "Change DC fast charge network detection" }).click();
+  await r.getByRole("radio", { name: "Everyone" }).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await r.getByRole("button", { name: "Back" }).click();
+  await expect(r.getByRole("button", { name: "Review change…" })).toBeFocused();
+  await r.getByRole("button", { name: "Close" }).click();
+  await expect(r.getByRole("button", { name: "Change DC fast charge network detection" })).toBeFocused();
+  // The typed confirm's Cancel does the same.
+  const p = row(page, "inactive_account_purge");
+  await p.getByRole("button", { name: "Change Inactive account purge" }).click();
+  await p.getByRole("checkbox", { name: /Dry run/ }).uncheck();
+  await p.getByRole("button", { name: "Review change…" }).click();
+  await p.locator("[data-typed-confirm]").getByRole("button", { name: "Cancel" }).click();
+  await expect(p.getByRole("button", { name: "Review change…" })).toBeFocused();
+});
+
+test("a wake duration stored with other capitals is kept, not dropped", async ({ page }) => {
+  const puts = await open(page, { wakeCaps: true });
+  const r = row(page, "wake_safety");
+  await r.getByRole("button", { name: /^Change Wake safety/ }).click();
+  await expect(r.getByRole("textbox", { name: /Longest hold/ })).toHaveValue("1h0m0s");
+  await r.getByRole("checkbox", { name: "Every vehicle" }).nth(2).check();
+  await r.getByRole("button", { name: "Review change…" }).click();
+  await r.getByRole("button", { name: "Save change" }).click();
+  await expect.poll(() => puts.length).toBe(1);
+  expect(puts[0].body.value).toEqual({ hold_asleep: { all: true }, hold_max: "1h0m0s" });
 });
