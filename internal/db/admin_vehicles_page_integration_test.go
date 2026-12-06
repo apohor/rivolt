@@ -75,6 +75,9 @@ func TestAdminVehiclesPagePlan(t *testing.T) {
 		if parent == nil || parent["Node Type"] != "Limit" {
 			t.Fatalf("after=%q: vehicles scan is not under a Limit: %s", after, raw)
 		}
+		if rows, _ := parent["Plan Rows"].(float64); rows != 3 {
+			t.Fatalf("after=%q: the Limit plans %v rows, want 3 (the page of 2 plus one): %s", after, rows, raw)
+		}
 		cond, _ := scan["Index Cond"].(string)
 		if after != "" && !strings.Contains(cond, "created_at") {
 			t.Fatalf("after=%q: the cursor is not the index condition (%q): %s", after, cond, raw)
