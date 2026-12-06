@@ -20,8 +20,9 @@ func row(labels, v string) string {
 	return `{"metric":{` + labels + `},"value":[1792349302.6,"` + v + `"]}`
 }
 
-// backupTS is what the fake Prometheus reports as the newest backup's timestamp.
-var backupTS atomic.Value
+// backupTS is what the fake Prometheus reports as the newest backup's timestamp
+// from the CNPG collector; pluginTS from the barman-cloud plugin ("" = no series).
+var backupTS, pluginTS atomic.Value
 
 func TestSummary(t *testing.T) {
 	var (
@@ -46,6 +47,12 @@ func TestSummary(t *testing.T) {
 			_, _ = w.Write([]byte(promBody(row("", "61.5"))))
 		case strings.Contains(q, "cnpg_collector_last_available_backup_timestamp"):
 			_, _ = w.Write([]byte(promBody(row("", backupTS.Load().(string)))))
+		case strings.Contains(q, "barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"):
+			if v, _ := pluginTS.Load().(string); v != "" {
+				_, _ = w.Write([]byte(promBody(row("", v))))
+			} else {
+				_, _ = w.Write([]byte(promBody()))
+			}
 		default:
 			http.Error(w, "unexpected", 500)
 		}
@@ -107,6 +114,21 @@ func TestSummary(t *testing.T) {
 	if b := s.Summary(t.Context()).Backup; b.Status != OK || b.AgeSeconds == nil || *b.AgeSeconds != 0 {
 		t.Errorf("future backup timestamp = %+v, want ok with age 0", b)
 	}
+	// Moved to the barman-cloud plugin: the collector's series is stuck days
+	// back and the plugin's is fresh. The newer one counts.
+	backupTS.Store(strconv.FormatInt(now.Add(-8*24*time.Hour).Unix(), 10))
+	pluginTS.Store(strconv.FormatInt(now.Add(-2*time.Hour).Unix(), 10))
+	s.cached = nil
+	if b := s.Summary(t.Context()).Backup; b.Status != OK || b.AgeSeconds == nil || *b.AgeSeconds != 7200 {
+		t.Errorf("plugin backup newer = %+v, want ok with age 7200", b)
+	}
+	// Only the plugin reports (the collector series gone): still read.
+	backupTS.Store("0")
+	s.cached = nil
+	if b := s.Summary(t.Context()).Backup; b.Status != OK || b.AgeSeconds == nil || *b.AgeSeconds != 7200 {
+		t.Errorf("plugin only = %+v, want ok with age 7200", b)
+	}
+	pluginTS.Store("")
 	// Without a database and flags store those sections are unavailable, not errors.
 	if sum.Vehicles.Status != Unavailable || sum.KillSwitch.Status != Unavailable {
 		t.Errorf("vehicles %+v, kill switch %+v want unavailable", sum.Vehicles, sum.KillSwitch)
@@ -118,8 +140,8 @@ func TestSummary(t *testing.T) {
 			scoped++
 		}
 	}
-	if scoped != 2 {
-		t.Errorf("namespace-scoped queries = %d, want 2 (disk, backup)", scoped)
+	if scoped != 3 {
+		t.Errorf("namespace-scoped queries = %d, want 3 (disk, backup from the collector and the plugin)", scoped)
 	}
 }
 
@@ -170,5 +192,76 @@ func TestSlowSourceIsBoundedAndCached(t *testing.T) {
 	_ = s.Summary(t.Context()) // inside the cache window: no new upstream calls
 	if hits.Load() != n {
 		t.Errorf("second summary re-queried the source (%d -> %d), want cached", n, hits.Load())
+	}
+}
+
+// TestBackupReadsTheNewerOfTwoMetrics drives backup() against a fake
+// Prometheus whose answer per metric is set by the case: a timestamp offset,
+// a zero timestamp, no series, or a 500.
+func TestBackupReadsTheNewerOfTwoMetrics(t *testing.T) {
+	type answer struct {
+		ago  time.Duration // the backup's age; used when kind is "ts"
+		kind string        // "ts", "zero", "none" (no series) or "fail" (500)
+	}
+	ts := func(d time.Duration) answer { return answer{ago: d, kind: "ts"} }
+	zero, none, fail := answer{kind: "zero"}, answer{kind: "none"}, answer{kind: "fail"}
+	now := time.Date(2026, 10, 18, 20, 0, 0, 0, time.UTC)
+
+	cases := []struct {
+		name        string
+		old, plugin answer
+		wantStatus  string
+		wantAge     float64 // checked when wantStatus is OK
+		wantReason  string  // checked otherwise
+	}{
+		{"old metric newer", ts(time.Hour), ts(8 * 24 * time.Hour), OK, 3600, ""},
+		{"plugin newer", ts(8 * 24 * time.Hour), ts(2 * time.Hour), OK, 7200, ""},
+		{"both zero", zero, zero, Unavailable, 0, "no backup recorded"},
+		{"plugin zero, old fresh", ts(time.Hour), zero, OK, 3600, ""},
+		{"neither has a series", none, none, Unavailable, 0, "no backup metrics"},
+		{"plugin fails, old fresh", ts(time.Hour), fail, OK, 3600, ""},
+		{"old fails, plugin fresh", fail, ts(2 * time.Hour), OK, 7200, ""},
+		{"both fail", fail, fail, Unavailable, 0, "prometheus unreachable"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			reply := func(w http.ResponseWriter, a answer) {
+				switch a.kind {
+				case "ts":
+					_, _ = w.Write([]byte(promBody(row("", strconv.FormatInt(now.Add(-a.ago).Unix(), 10)))))
+				case "zero":
+					_, _ = w.Write([]byte(promBody(row("", "0"))))
+				case "none":
+					_, _ = w.Write([]byte(promBody()))
+				default:
+					http.Error(w, "boom", 500)
+				}
+			}
+			prom := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query().Get("query")
+				switch {
+				case strings.Contains(q, "cnpg_collector_last_available_backup_timestamp"):
+					reply(w, c.old)
+				case strings.Contains(q, "barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"):
+					reply(w, c.plugin)
+				default:
+					http.Error(w, "unexpected", 500)
+				}
+			}))
+			defer prom.Close()
+			s := New(Config{PrometheusURL: prom.URL, Namespace: "rivolt"})
+			s.now = func() time.Time { return now }
+			b := s.backup(t.Context())
+			if b.Status != c.wantStatus {
+				t.Fatalf("status = %v (%+v), want %v", b.Status, b, c.wantStatus)
+			}
+			if c.wantStatus == OK {
+				if b.AgeSeconds == nil || *b.AgeSeconds != c.wantAge {
+					t.Errorf("age = %v, want %v", b.AgeSeconds, c.wantAge)
+				}
+			} else if b.Reason != c.wantReason || b.AgeSeconds != nil {
+				t.Errorf("got %+v, want reason %q and no age", b, c.wantReason)
+			}
+		})
 	}
 }
