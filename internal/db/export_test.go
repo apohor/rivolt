@@ -59,3 +59,6 @@ func LockRetryBudgetForTest() time.Duration { return lockRetryBudget }
 func AdminVehiclesQueryForTest(after string, limit int) (string, []any, error) {
 	return adminVehiclesQuery(AdminVehiclesAll, after, limit)
 }
+
+// ActivityQueryForTest is the admin Live feed query, for its EXPLAIN check.
+func ActivityQueryForTest() string { return activityQuery() }
