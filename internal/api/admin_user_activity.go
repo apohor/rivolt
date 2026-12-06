@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"net/http"
 	"strconv"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -15,7 +14,7 @@ import (
 
 // The admin user page's Timeline and Sessions:
 //
-//	GET  /api/admin/users/{id}/timeline?before=&limit=   newest first; next_before pages
+//	GET  /api/admin/users/{id}/timeline?before=&limit=   newest first; next_before (time~kind~key) pages
 //	GET  /api/admin/users/{id}/sessions                   live sessions (no token, no IP)
 //	POST /api/admin/users/{id}/sessions/{sid}/revoke      audited (user.session_revoke)
 //
@@ -42,27 +41,27 @@ func handleAdminUserTimeline(d *sql.DB) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		var before time.Time
+		var cur db.TimelineCursor
 		if s := r.URL.Query().Get("before"); s != "" {
-			t, err := time.Parse(time.RFC3339Nano, s)
+			c, err := db.ParseTimelineCursor(s)
 			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "before must be a time from next_before"})
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "before must be a next_before value"})
 				return
 			}
-			before = t
+			cur = c
 		}
 		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 		if limit <= 0 || limit > db.TimelineMax {
 			limit = 50
 		}
-		items, err := db.AdminUserTimeline(r.Context(), d, user, before, limit)
+		items, last, err := db.AdminUserTimeline(r.Context(), d, user, cur, limit)
 		if err != nil {
 			serverError(w, r, "admin user timeline", err)
 			return
 		}
 		var next any
 		if len(items) == limit {
-			next = items[len(items)-1].At.Format(time.RFC3339Nano)
+			next = last.String() // UTC, so it survives a query string unescaped by hand
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"items": items, "next_before": next})
 	}
@@ -89,6 +88,7 @@ type sessionRevoker interface {
 
 func handleAdminUserSessionRevoke(s sessionRevoker) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
 		user, err := uuid.Parse(chi.URLParam(r, "id"))
 		if err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid user id"})

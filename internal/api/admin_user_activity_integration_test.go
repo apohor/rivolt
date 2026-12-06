@@ -115,10 +115,51 @@ func TestAdminUserTimelineAndSessions(t *testing.T) {
 	if b := string(body); !strings.Contains(b, `"kwh":40`) || !strings.Contains(b, `"failed":true`) || !strings.Contains(b, `"minutes":30`) {
 		t.Fatalf("timeline details: %s", body)
 	}
+	// Equal times across a page boundary: three vehicles added in one transaction at the signup's own
+	// time, read two at a time, come out once each and in a stable order.
+	tied, err := db.EnsureUser(ctx, pool, "timeline-tied")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE users SET created_at = $2 WHERE id = $1`, tied, at(0))
+	for _, vin := range []string{"tie-1", "tie-2", "tie-3"} {
+		exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id, model, created_at) VALUES ($1, $2, 'R2', $3)`, tied, vin, at(0))
+	}
+	seen := map[string]int{}
+	var order []string
+	path = "/users/" + tied.String() + "/timeline?limit=2"
+	for i := 0; i < 5; i++ {
+		code, body := get(path)
+		if code != 200 {
+			t.Fatalf("tied timeline %d %s", code, body)
+		}
+		var p struct {
+			Items      []db.TimelineItem `json:"items"`
+			NextBefore *string           `json:"next_before"`
+		}
+		if err := json.Unmarshal(body, &p); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range p.Items {
+			seen[it.Kind]++
+			order = append(order, it.Kind)
+		}
+		if p.NextBefore == nil {
+			break
+		}
+		if strings.ContainsAny(*p.NextBefore, " +") {
+			t.Fatalf("next_before %q is not UTC", *p.NextBefore)
+		}
+		path = "/users/" + tied.String() + "/timeline?limit=2&before=" + *p.NextBefore
+	}
+	if len(order) != 4 || seen["vehicle_added"] != 3 || seen["signup"] != 1 {
+		t.Fatalf("tied entries %v, want 3 vehicle_added and 1 signup once each", order)
+	}
+
 	if code, _ := get("/users/nope/timeline"); code != 400 {
 		t.Fatalf("bad id %d", code)
 	}
-	if code, _ := get("/users/" + user.String() + "/timeline?before=yesterday"); code != 400 {
+	if code, _ := get("/users/" + user.String() + "/timeline?before=yesterday~x~y"); code != 400 {
 		t.Fatalf("bad before %d", code)
 	}
 

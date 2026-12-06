@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -29,62 +30,107 @@ type TimelineItem struct {
 // TimelineMax is the largest page.
 const TimelineMax = 100
 
-// AdminUserTimeline returns up to limit entries older than before (the zero
-// time: from now), newest first.
-func AdminUserTimeline(ctx context.Context, d *sql.DB, user uuid.UUID, before time.Time, limit int) ([]TimelineItem, error) {
+// TimelineCursor is where a page starts: entries strictly after it in the
+// feed's order (time, then kind, then the row's key, all descending), so
+// entries with equal times are never skipped or repeated across pages.
+// The zero cursor starts at the newest.
+type TimelineCursor struct {
+	At   time.Time
+	Kind string
+	Key  string
+}
+
+// String is the cursor as the API passes it: the time in UTC, the kind and
+// the key, separated by "~".
+func (c TimelineCursor) String() string {
+	return c.At.UTC().Format(time.RFC3339Nano) + "~" + c.Kind + "~" + c.Key
+}
+
+// ParseTimelineCursor reads String's form.
+func ParseTimelineCursor(s string) (TimelineCursor, error) {
+	parts := strings.SplitN(s, "~", 3)
+	if len(parts) != 3 {
+		return TimelineCursor{}, fmt.Errorf("timeline cursor: want time~kind~key")
+	}
+	t, err := time.Parse(time.RFC3339Nano, parts[0])
+	if err != nil {
+		return TimelineCursor{}, fmt.Errorf("timeline cursor: %w", err)
+	}
+	return TimelineCursor{At: t, Kind: parts[1], Key: parts[2]}, nil
+}
+
+// AdminUserTimeline returns up to limit entries after cur, newest first, and
+// the cursor of the last one.
+func AdminUserTimeline(ctx context.Context, d *sql.DB, user uuid.UUID, cur TimelineCursor, limit int) ([]TimelineItem, TimelineCursor, error) {
 	if limit <= 0 || limit > TimelineMax {
 		limit = 50
 	}
-	if before.IsZero() {
-		before = time.Now().Add(time.Minute)
+	if cur.At.IsZero() {
+		cur = TimelineCursor{At: time.Now().Add(time.Minute)}
 	}
-	const q = `
-SELECT at, kind, detail FROM (
-  (SELECT created_at AS at, 'signup' AS kind, '{}'::jsonb AS detail FROM users WHERE id = $1 AND created_at < $2)
+	// after(t, kind, key): the row comes after the cursor in (time, kind, key) descending order. Each
+	// source has one kind, so inside a source the order is (time, key), which its ORDER BY follows.
+	after := func(t, kind, key string) string {
+		return fmt.Sprintf("(%s < $2 OR (%s = $2 AND ('%s', %s) < ($4::text, $5::text)))", t, t, kind, key)
+	}
+	q := `
+SELECT at, kind, key, detail FROM (
+  (SELECT created_at AS at, 'signup' AS kind, id::text AS key, '{}'::jsonb AS detail FROM users
+    WHERE id = $1 AND ` + after("created_at", "signup", "id::text") + `)
   UNION ALL
-  (SELECT needs_reauth_at, 'reauth_needed', '{}'::jsonb FROM users WHERE id = $1 AND needs_reauth AND needs_reauth_at < $2)
+  (SELECT needs_reauth_at, 'reauth_needed', id::text, '{}'::jsonb FROM users
+    WHERE id = $1 AND needs_reauth AND ` + after("needs_reauth_at", "reauth_needed", "id::text") + `)
   UNION ALL
-  (SELECT created_at, 'sign_in', jsonb_build_object('client', kind, 'revoked', revoked_at IS NOT NULL)
-     FROM sessions WHERE user_id = $1 AND created_at < $2 ORDER BY created_at DESC LIMIT $3)
+  (SELECT created_at, 'sign_in', id::text, jsonb_build_object('client', kind, 'revoked', revoked_at IS NOT NULL)
+     FROM sessions WHERE user_id = $1 AND ` + after("created_at", "sign_in", "id::text") + `
+    ORDER BY created_at DESC, id::text DESC LIMIT $3)
   UNION ALL
-  (SELECT created_at, 'vehicle_added', jsonb_build_object('model', COALESCE(model, ''))
-     FROM vehicles WHERE user_id = $1 AND created_at < $2 ORDER BY created_at DESC LIMIT $3)
+  (SELECT created_at, 'vehicle_added', id::text, jsonb_build_object('model', COALESCE(model, ''))
+     FROM vehicles WHERE user_id = $1 AND ` + after("created_at", "vehicle_added", "id::text") + `
+    ORDER BY created_at DESC, id::text DESC LIMIT $3)
   UNION ALL
-  (SELECT started_at, 'drive', jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60))
-     FROM drives WHERE user_id = $1 AND started_at < $2 ORDER BY started_at DESC LIMIT $3)
+  (SELECT started_at, 'drive', id::text, jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60))
+     FROM drives WHERE user_id = $1 AND ` + after("started_at", "drive", "id::text") + `
+    ORDER BY started_at DESC, id::text DESC LIMIT $3)
   UNION ALL
-  (SELECT started_at, 'charge', jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60),
+  (SELECT started_at, 'charge', id::text, jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60),
           'kwh', round(COALESCE(energy_added_kwh, 0)::numeric, 1), 'state', COALESCE(final_state, ''))
-     FROM charges WHERE user_id = $1 AND started_at < $2 ORDER BY started_at DESC LIMIT $3)
+     FROM charges WHERE user_id = $1 AND ` + after("started_at", "charge", "id::text") + `
+    ORDER BY started_at DESC, id::text DESC LIMIT $3)
   UNION ALL
-  (SELECT started_at, 'import', jsonb_build_object('source', source, 'failed', error IS NOT NULL, 'undone', undone_at IS NOT NULL,
+  (SELECT started_at, 'import', id::text, jsonb_build_object('source', source, 'failed', error IS NOT NULL, 'undone', undone_at IS NOT NULL,
           'finished', finished_at IS NOT NULL, 'drives', drives, 'charges', charges)
-     FROM imports WHERE user_id = $1 AND started_at < $2 ORDER BY started_at DESC LIMIT $3)
+     FROM imports WHERE user_id = $1 AND ` + after("started_at", "import", "id::text") + `
+    ORDER BY started_at DESC, id::text DESC LIMIT $3)
   UNION ALL
-  (SELECT at, 'admin', jsonb_build_object('action', action, 'outcome', COALESCE(outcome, ''))
-     FROM admin_audit WHERE target_user_id = $1 AND at < $2 ORDER BY id DESC LIMIT $3)
+  (SELECT at, 'admin', lpad(id::text, 20, '0'), jsonb_build_object('action', action, 'outcome', COALESCE(outcome, ''))
+     FROM admin_audit WHERE target_user_id = $1 AND ` + after("at", "admin", "lpad(id::text, 20, '0')") + `
+    ORDER BY at DESC, id DESC LIMIT $3)
 ) t
-ORDER BY at DESC
+ORDER BY at DESC, kind DESC, key DESC
 LIMIT $3`
-	rows, err := d.QueryContext(ctx, q, user, before, limit)
+	rows, err := d.QueryContext(ctx, q, user, cur.At, limit, cur.Kind, cur.Key)
 	if err != nil {
-		return nil, fmt.Errorf("admin user timeline: %w", err)
+		return nil, cur, fmt.Errorf("admin user timeline: %w", err)
 	}
 	defer rows.Close()
 	out := []TimelineItem{}
+	last := cur
 	for rows.Next() {
 		var it TimelineItem
+		var key string
 		var raw []byte
-		if err := rows.Scan(&it.At, &it.Kind, &raw); err != nil {
-			return nil, fmt.Errorf("admin user timeline: %w", err)
+		if err := rows.Scan(&it.At, &it.Kind, &key, &raw); err != nil {
+			return nil, cur, fmt.Errorf("admin user timeline: %w", err)
 		}
 		_ = json.Unmarshal(raw, &it.Detail)
 		if len(it.Detail) == 0 {
 			it.Detail = nil
 		}
 		out = append(out, it)
+		last = TimelineCursor{At: it.At, Kind: it.Kind, Key: key}
 	}
-	return out, rows.Err()
+	return out, last, rows.Err()
 }
 
 // AdminSession is a live app session as the admin user page lists it: no

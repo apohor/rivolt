@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -38,6 +39,8 @@ type auditSpec struct {
 	bodyUser   string // JSON body key holding a user id (impersonation stop)
 	usernameID string // JSON body key holding a username to derive the user id from (user create)
 	keys       []string
+	// urlParams: URL parameters recorded as details under their own names (ids only, e.g. a session id).
+	urlParams []string
 	// fields: record the NAMES of the body's keys (never values), for bodies
 	// that may carry secrets (the AI settings hold API keys).
 	fields bool
@@ -119,6 +122,12 @@ func adminAudit(store *adminaudit.Store) func(auditSpec) func(http.Handler) http
 					for k, v := range spec.beforeCtx(r.Context()) {
 						e.Details["before_"+k] = v
 					}
+				}
+				for _, k := range spec.urlParams {
+					if e.Details == nil {
+						e.Details = map[string]any{}
+					}
+					e.Details[k] = strings.ToLower(chi.URLParam(r, k))
 				}
 				if spec.idParam != "" {
 					e.TargetID = chi.URLParam(r, spec.idParam)
