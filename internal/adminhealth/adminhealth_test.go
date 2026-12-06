@@ -20,8 +20,9 @@ func row(labels, v string) string {
 	return `{"metric":{` + labels + `},"value":[1792349302.6,"` + v + `"]}`
 }
 
-// backupTS is what the fake Prometheus reports as the newest backup's timestamp.
-var backupTS atomic.Value
+// backupTS is what the fake Prometheus reports as the newest backup's timestamp
+// from the CNPG collector; pluginTS from the barman-cloud plugin ("" = no series).
+var backupTS, pluginTS atomic.Value
 
 func TestSummary(t *testing.T) {
 	var (
@@ -46,6 +47,12 @@ func TestSummary(t *testing.T) {
 			_, _ = w.Write([]byte(promBody(row("", "61.5"))))
 		case strings.Contains(q, "cnpg_collector_last_available_backup_timestamp"):
 			_, _ = w.Write([]byte(promBody(row("", backupTS.Load().(string)))))
+		case strings.Contains(q, "barman_cloud_cloudnative_pg_io_last_available_backup_timestamp"):
+			if v, _ := pluginTS.Load().(string); v != "" {
+				_, _ = w.Write([]byte(promBody(row("", v))))
+			} else {
+				_, _ = w.Write([]byte(promBody()))
+			}
 		default:
 			http.Error(w, "unexpected", 500)
 		}
@@ -107,6 +114,21 @@ func TestSummary(t *testing.T) {
 	if b := s.Summary(t.Context()).Backup; b.Status != OK || b.AgeSeconds == nil || *b.AgeSeconds != 0 {
 		t.Errorf("future backup timestamp = %+v, want ok with age 0", b)
 	}
+	// Moved to the barman-cloud plugin: the collector's series is stuck days
+	// back and the plugin's is fresh. The newer one counts.
+	backupTS.Store(strconv.FormatInt(now.Add(-8*24*time.Hour).Unix(), 10))
+	pluginTS.Store(strconv.FormatInt(now.Add(-2*time.Hour).Unix(), 10))
+	s.cached = nil
+	if b := s.Summary(t.Context()).Backup; b.Status != OK || b.AgeSeconds == nil || *b.AgeSeconds != 7200 {
+		t.Errorf("plugin backup newer = %+v, want ok with age 7200", b)
+	}
+	// Only the plugin reports (the collector series gone): still read.
+	backupTS.Store("0")
+	s.cached = nil
+	if b := s.Summary(t.Context()).Backup; b.Status != OK || b.AgeSeconds == nil || *b.AgeSeconds != 7200 {
+		t.Errorf("plugin only = %+v, want ok with age 7200", b)
+	}
+	pluginTS.Store("")
 	// Without a database and flags store those sections are unavailable, not errors.
 	if sum.Vehicles.Status != Unavailable || sum.KillSwitch.Status != Unavailable {
 		t.Errorf("vehicles %+v, kill switch %+v want unavailable", sum.Vehicles, sum.KillSwitch)
@@ -118,8 +140,8 @@ func TestSummary(t *testing.T) {
 			scoped++
 		}
 	}
-	if scoped != 2 {
-		t.Errorf("namespace-scoped queries = %d, want 2 (disk, backup)", scoped)
+	if scoped != 3 {
+		t.Errorf("namespace-scoped queries = %d, want 3 (disk, backup from the collector and the plugin)", scoped)
 	}
 }
 
