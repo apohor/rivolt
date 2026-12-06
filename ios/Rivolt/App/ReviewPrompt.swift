@@ -50,8 +50,10 @@ struct ReviewPrompt {
     static func isFinished(endedAt: Date, now: Date = .now) -> Bool { now.timeIntervalSince(endedAt) >= finishedAfter }
 
     /// Eligible now? When so, marks the version as asked and returns true: the caller then calls `requestReview()`.
-    func claim(isDemo: Bool, version: String) -> Bool {
-        guard isEligible(isDemo: isDemo, version: version) else { return false }
+    /// `isActive` is whether the app is in front right now: the system shows no sheet to an app that is not (StoreKit logs "Could not get
+    /// scene to request a review"), and the once-per-version ask must not be spent on a request that cannot be shown.
+    func claim(isDemo: Bool, version: String, isActive: Bool = true) -> Bool {
+        guard isActive, isEligible(isDemo: isDemo, version: version) else { return false }
         markAsked(version: version)
         return true
     }

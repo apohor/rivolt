@@ -167,11 +167,26 @@ class BuilderTests(unittest.TestCase):
         self.assertTrue(self.s["Review notes"].split("Tap ")[1].startswith('"Try the demo truck"'))
         self.assertNotIn("test account", self.s["Review notes"])
 
-    def test_click_list_has_the_eight_types_and_no_tracking(self):
+    def test_click_list_has_the_nine_types_and_no_tracking(self):
         text = "\n".join(al.click_list(read("privacy-label.md")))
-        for t in ("Email Address", "Name", "User ID", "Device ID", "Precise Location", "Other Financial Info", "Other Data Types", "Purchase History"):
+        for t in ("Email Address", "Name", "User ID", "Device ID", "Precise Location", "Other Financial Info", "Other Data Types", "Product Interaction", "Purchase History"):
             self.assertIn(t, text)
         self.assertIn("Used for tracking = No", text)
+        self.assertIn("Product Interaction: Linked to the user = Yes; Used for tracking = No; Purpose = Analytics only.", text)
+        self.assertIn("Email Address: Linked to the user = Yes; Used for tracking = No; Purpose = App Functionality only.", text)
+
+    def test_label_sheet_matches_the_app_manifest(self):
+        import plistlib
+        with open(os.path.join(os.path.dirname(HERE), "Rivolt", "PrivacyInfo.xcprivacy"), "rb") as f:
+            man = plistlib.load(f)
+        want = {d["NSPrivacyCollectedDataType"].replace("NSPrivacyCollectedDataType", ""):
+                [x.replace("NSPrivacyCollectedDataTypePurpose", "") for x in d["NSPrivacyCollectedDataTypePurposes"]]
+                for d in man["NSPrivacyCollectedDataTypes"]}
+        rows = [[c.strip() for c in l.strip().strip("|").split("|")] for l in read("privacy-label.md").splitlines()
+                if l.startswith("| ") and not l.startswith("| App Store")]
+        norm = lambda t: t.replace(" ", "")
+        got = {norm(r[1]): [norm(r[2])] for r in rows}
+        self.assertEqual(got, {k: v for k, v in want.items()})
 
     def test_missing_shots_fail_by_name(self):
         d = shots_dir()

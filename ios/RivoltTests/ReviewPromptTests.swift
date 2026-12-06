@@ -43,6 +43,13 @@ final class ReviewPromptTests: XCTestCase {
         XCTAssertTrue(prompt.claim(isDemo: false, version: "1.5.0"))
     }
 
+    func testInactiveAppDoesNotSpendTheAsk() {
+        for d in 1...3 { prompt.recordOpen(now: day(d)) }
+        XCTAssertFalse(prompt.claim(isDemo: false, version: "1.4.5", isActive: false))
+        XCTAssertNil(defaults.string(forKey: ReviewPrompt.versionKey))
+        XCTAssertTrue(prompt.claim(isDemo: false, version: "1.4.5", isActive: true))
+    }
+
     func testEmptyVersionNeverAsks() {
         for d in 1...3 { prompt.recordOpen(now: day(d)) }
         XCTAssertFalse(prompt.isEligible(isDemo: false, version: ""))

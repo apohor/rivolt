@@ -160,18 +160,18 @@ def screenshot_files(shots_dir):
 
 
 def click_list(privacy_md):
-    """The owner's click list for App Privacy (no public API) from privacy-label.md's eight-row table."""
+    """The owner's click list for App Privacy (no public API) from privacy-label.md's nine-row table (category, type, purpose)."""
     rows = []
     for line in privacy_md.splitlines():
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        if len(cells) >= 3 and line.startswith("|") and not set(line) <= set("|- ") and cells[0] != "App Store Connect category":
-            rows.append((cells[0], cells[1]))
-    if len(rows) != 8:
-        raise SystemExit(f"privacy-label.md: expected 8 data types, found {len(rows)}")
+        if len(cells) >= 4 and line.startswith("|") and not set(line) <= set("|- ") and cells[0] != "App Store Connect category":
+            rows.append((cells[0], cells[1], cells[2]))
+    if len(rows) != 9:
+        raise SystemExit(f"privacy-label.md: expected 9 data types, found {len(rows)}")
     out = ["App Privacy (do by hand in App Store Connect > the app > App Privacy; no public API):",
            "  1. 'Do you or your third-party partners collect data from this app?' -> Yes."]
-    for i, (cat, typ) in enumerate(rows, 2):
-        out.append(f"  {i}. Tick {cat} > {typ}: Linked to the user = Yes; Used for tracking = No; Purpose = App Functionality only.")
+    for i, (cat, typ, purpose) in enumerate(rows, 2):
+        out.append(f"  {i}. Tick {cat} > {typ}: Linked to the user = Yes; Used for tracking = No; Purpose = {purpose} only.")
     out.append(f"  {len(rows) + 2}. Tracking question -> No. Publish the label. Everything else stays not collected.")
     return out
 
