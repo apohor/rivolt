@@ -6,9 +6,12 @@
 # Checks: every macOS job of ios.yml as GitHub names it (build-test, unit-tests-ios-26-compat, ui-tests (plan), (plan-small), (rest), ...),
 # run from the workflow file of the exact PR head, so the steps cannot drift: the same xcodegen/xcodebuild commands, the same test
 # selection, the same step time limits. The head itself is tested (a clean worktree at that sha), not a merge with main.
-# Statuses: "local/<check>" on the head sha, success AND failure, with the sha7, test counts, time and tool versions. A check that
-# cannot run here (a simulator runtime this Mac lacks, or a workflow feature the runner does not reproduce) posts nothing
-# and is listed as CANNOT RUN, so it never counts as passed.
+# Statuses: "local/<check>" on the head sha. Before the first check runs, every check this run will run (all, or the --only list) gets
+# state=pending ("queued locally on head <sha7>"), so a watcher sees the checks still to come and not just the ones that finished.
+# Each check then ends in success or failure, with the sha7, test counts, time and tool versions. A check that cannot run here (a
+# simulator runtime this Mac lacks, or a workflow feature the runner does not reproduce) ends in error ("cannot run on this Mac") and is
+# listed as CANNOT RUN, so it never counts as passed. A run that is interrupted (INT/TERM/exit) turns every still-pending check into
+# error "interrupted".
 #
 # What differs from CI: this Mac's Xcode and simulators instead of the runner image (the run prints the versions); xcodegen is
 # this Mac's (the pinned download is skipped); a check whose simulator runtime is not installed here does not run. When a pinned Xcode is not
@@ -58,13 +61,19 @@ until mkdir "$LOCK" 2>/dev/null; do
 done
 echo "$me since $(date -u +%H:%M:%SZ)" > "$LOCK/owner"
 work="$HOME/rivolt-worktrees/ios-ci-local-$pr-$sha7"
+declare -a pending=()
 temp_root=""
 cleanup() {
+  trap '' INT TERM   # a second signal must not cut the status posts, the worktree removal or the lock release short
+  for c in "${pending[@]+"${pending[@]}"}"; do post "$c" error "interrupted before this check finished (head $sha7)"; done
+  pending=()
   [ -z "$temp_root" ] || rm -rf "$temp_root"
   if [ "$keep" != 1 ]; then git -C "$MAIN_REPO" worktree remove --force "$work" >/dev/null 2>&1; git -C "$MAIN_REPO" worktree prune --expire now >/dev/null 2>&1; fi
   rm -f "$LOCK/owner"; rmdir "$LOCK" 2>/dev/null
 }
 trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 # Holding $LOCK stops new infra diff-preview runs from taking a slot (they take the lock only to claim one); wait here for the slots in use
 # ($LOCK.slots/<k>/owner, "<who> pid N ...") and for any diff-preview kind cluster (argocd-diff-preview or argocd-diff-preview-<pr>-<pid>) to end.
 diff_busy() {
@@ -107,9 +116,29 @@ post() { # <check> <state> <description>
 }
 
 declare -a summary; overall=0
-while IFS= read -r check; do
-  [ -n "$check" ] || continue
-  if [ -n "$only" ]; then case ",$only," in *",$check,"*) ;; *) continue ;; esac; fi
+declare -a todo=() all=()
+while IFS= read -r check; do [ -n "$check" ] && all+=("$check"); done < <(python3 -I "$runner" list "$wf_json")
+if [ -n "$only" ]; then
+  # --only names must be exact check names (spaces around the commas are trimmed); an unknown one stops the run before anything is posted,
+  # or a check the caller meant would be silently left out of the pending set and the summary.
+  declare -a want=(); IFS=',' read -r -a want <<< "$only"
+  for check in "${want[@]+"${want[@]}"}"; do
+    check="${check#"${check%%[![:space:]]*}"}"; check="${check%"${check##*[![:space:]]}"}"
+    hit=0; for c in "${all[@]+"${all[@]}"}"; do [ "$c" = "$check" ] && hit=1; done
+    [ $hit = 1 ] || { echo "unknown check in --only: '$check'; the checks are: $(printf '%s; ' "${all[@]+"${all[@]}"}")" >&2; exit 2; }
+    todo+=("$check")
+  done
+else
+  todo=("${all[@]+"${all[@]}"}")
+fi
+# Every check of this run is announced as pending before the first one starts (see the header).
+for check in "${todo[@]+"${todo[@]}"}"; do pending+=("$check"); post "$check" pending "queued locally on head $sha7"; done
+resolve() { # <check>: drop it from the pending list once its final status is posted
+  local c; local -a rest=()
+  for c in "${pending[@]+"${pending[@]}"}"; do [ "$c" = "$1" ] || rest+=("$c"); done
+  pending=("${rest[@]+"${rest[@]}"}")
+}
+for check in "${todo[@]+"${todo[@]}"}"; do
   echo; echo "=== $check"
   tdir="$temp_root/$(printf '%s' "$check" | tr -c 'A-Za-z0-9' '_')"; res="$tdir.result.json"
   python3 -I "$runner" run "$wf_json" "$check" --checkout "$work" --temp "$tdir" --result "$res"; rc=$?
@@ -124,12 +153,13 @@ counts = f"{r.get('passedTests')} passed, {r.get('failedTests')} failed, {r.get(
 print(f"{'passed' if state == 'success' else 'FAILED'} locally on head {sha7}: {counts}; {r['seconds'] // 60} min; {r['xcode']}, xcodegen {r['xcodegen']}")
 PY
 )"
-      post "$check" "$state" "$desc"
+      post "$check" "$state" "$desc"; resolve "$check"
       if [ $rc = 0 ]; then summary+=("PASS        $check  ($desc)"); else summary+=("FAIL        $check  ($desc)"); overall=1; fi ;;
-    *) summary+=("CANNOT RUN  $check  (no status posted; see the line above)"); overall=1 ;;
+    *) post "$check" error "cannot run on this Mac (head $sha7)"; resolve "$check"
+       summary+=("CANNOT RUN  $check  (status error; see the line above)"); overall=1 ;;
   esac
-done < <(python3 -I "$runner" list "$wf_json")
+done
 
 echo; echo "=== summary for PR #$pr $sha7"
-printf '%s\n' "${summary[@]}"
+printf '%s\n' "${summary[@]+"${summary[@]}"}"
 exit $overall
