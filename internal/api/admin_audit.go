@@ -45,6 +45,9 @@ type auditSpec struct {
 	custom func(body map[string]any) map[string]any
 	// before returns the value being replaced (flags), for before/after.
 	before func() map[string]any
+	// beforeCtx is before for values read from the database, with the
+	// request's context.
+	beforeCtx func(ctx context.Context) map[string]any
 }
 
 func clientAddr(r *http.Request) string {
@@ -108,6 +111,14 @@ func adminAudit(store *adminaudit.Store) func(auditSpec) func(http.Handler) http
 				e := adminaudit.Entry{
 					Actor: actor, Action: spec.action, TargetType: spec.targetType, TargetID: spec.targetID,
 					Details: auditDetails(spec, body), IP: clientAddr(r),
+				}
+				if spec.beforeCtx != nil {
+					if e.Details == nil {
+						e.Details = map[string]any{}
+					}
+					for k, v := range spec.beforeCtx(r.Context()) {
+						e.Details["before_"+k] = v
+					}
 				}
 				if spec.idParam != "" {
 					e.TargetID = chi.URLParam(r, spec.idParam)
