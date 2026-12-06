@@ -27,7 +27,15 @@ struct ChargeDetailSections: View {
             try? await Task.sleep(nanoseconds: 4_000_000_000)
             guard !Task.isCancelled else { return }
             guard ReviewPrompt.isFinished(endedAt: charge.endedAt) else { return }
-            if ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion, isActive: UIApplication.shared.applicationState == .active) { requestReview() }
+            if ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion, isActive: UIApplication.shared.applicationState == .active) { askForRating() }
         }
+    }
+
+    /// Apple's sheet, asked with the foreground window scene. SwiftUI's `requestReview` environment action logged "Could not get scene to
+    /// request a review" from this view on the simulator (iOS 26.2 and 27.2, one active scene, one key window) and drew nothing; the UIKit-scene form draws
+    /// the sheet in a development build. The environment action stays as the fallback when no scene is in front. (A TestFlight build never shows the sheet.)
+    private func askForRating() {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        if let scene { AppStore.requestReview(in: scene) } else { requestReview() }
     }
 }
