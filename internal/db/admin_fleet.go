@@ -30,46 +30,18 @@ var activityKinds = map[string]bool{"signup": true, "drive": true, "charge": tru
 
 // AdminActivity returns up to limit Live feed entries after cur (the zero
 // cursor starts at the newest), newest first, from the last ActivityWindow,
-// and the cursor of the last one. A cursor of a kind the feed doesn't carry
-// is ErrBadCursor.
+// and the cursor of the last one. A cursor of a kind the feed doesn't carry,
+// or whose key is not a uuid, is ErrBadCursor.
 func AdminActivity(ctx context.Context, d *sql.DB, cur TimelineCursor, limit int) ([]ActivityItem, TimelineCursor, error) {
 	if limit <= 0 || limit > TimelineMax {
 		limit = 50
 	}
 	if cur.At.IsZero() {
-		cur = TimelineCursor{At: time.Now().Add(time.Minute)}
-	} else if !activityKinds[cur.Kind] {
+		cur = TimelineCursor{At: time.Now().Add(time.Minute), Key: uuid.Nil.String()} // ties at a future time: none
+	} else if _, err := uuid.Parse(cur.Key); err != nil || !activityKinds[cur.Kind] {
 		return nil, cur, ErrBadCursor
 	}
-	// Same tie rule as AdminUserTimeline: (time, kind, key) descending; $1 is
-	// the upper range bound on each source's (time, id) index, $5 the lower.
-	after := func(t, kind string) string {
-		return fmt.Sprintf("(%s <= $1 AND %s >= $5 AND (%s < $1 OR ('%s', id::text) < ($3::text, $4::text)))", t, t, t, kind)
-	}
-	q := `
-SELECT at, kind, key, user_id, detail FROM (
-  (SELECT created_at AS at, 'signup' AS kind, id::text AS key, id AS user_id, '{}'::jsonb AS detail
-     FROM users WHERE ` + after("created_at", "signup") + `
-    ORDER BY created_at DESC, id DESC LIMIT $2)
-  UNION ALL
-  (SELECT started_at, 'drive', id::text, user_id,
-          jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60))
-     FROM drives WHERE ` + after("started_at", "drive") + `
-    ORDER BY started_at DESC, id DESC LIMIT $2)
-  UNION ALL
-  (SELECT started_at, 'charge', id::text, user_id,
-          jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60), 'state', COALESCE(final_state, ''))
-     FROM charges WHERE ` + after("started_at", "charge") + `
-    ORDER BY started_at DESC, id DESC LIMIT $2)
-  UNION ALL
-  (SELECT started_at, 'import', id::text, user_id,
-          jsonb_build_object('source', source, 'failed', error IS NOT NULL, 'undone', undone_at IS NOT NULL,
-                             'finished', finished_at IS NOT NULL, 'drives', drives, 'charges', charges)
-     FROM imports WHERE ` + after("started_at", "import") + `
-    ORDER BY started_at DESC, id DESC LIMIT $2)
-) t
-ORDER BY at DESC, kind DESC, key DESC
-LIMIT $2`
+	q := activityQuery()
 	since := time.Now().Add(-ActivityWindow)
 	rows, err := d.QueryContext(ctx, q, cur.At, limit, cur.Kind, cur.Key, since)
 	if err != nil {
@@ -92,6 +64,48 @@ LIMIT $2`
 		last = TimelineCursor{At: it.At, Kind: it.Kind, Key: it.Key}
 	}
 	return out, last, rows.Err()
+}
+
+// activityQuery is the Live feed query. Parameters: $1 the cursor time
+// (upper bound), $2 the limit, $3 and $4 the cursor's kind and key, $5 the
+// window's start (lower bound). Each source walks its (time, id) index
+// between the bounds and stops after $2 rows.
+func activityQuery() string {
+	// Same tie rule as AdminUserTimeline: (time, kind, key) descending; $1 is
+	// the upper range bound on each source's (time, id) index, $5 the lower.
+	after := func(t, kind string) string {
+		// Inside a source the kind is fixed, so a tie at $1 is settled by the kind, then by the id as a
+		// uuid: the source's ORDER BY (time, id) is then its index order and needs no sort. A uuid's
+		// order is its text order, so this matches the outer ORDER BY on the key text.
+		return fmt.Sprintf("(%s <= $1 AND %s >= $5 AND (%s < $1 OR '%s' < $3::text OR ('%s' = $3::text AND id < $4::uuid)))", t, t, t, kind, kind)
+	}
+	// The inner ORDER BYs name the table's columns: a bare "id" there would be the output column
+	// id::text (which Postgres also names "id") and need a sort instead of the index order.
+	q := `
+SELECT at, kind, key, user_id, detail FROM (
+  (SELECT created_at AS at, 'signup' AS kind, id::text AS key, id AS user_id, '{}'::jsonb AS detail
+     FROM users WHERE ` + after("created_at", "signup") + `
+    ORDER BY users.created_at DESC, users.id DESC LIMIT $2)
+  UNION ALL
+  (SELECT started_at, 'drive', id::text, user_id,
+          jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60))
+     FROM drives WHERE ` + after("started_at", "drive") + `
+    ORDER BY drives.started_at DESC, drives.id DESC LIMIT $2)
+  UNION ALL
+  (SELECT started_at, 'charge', id::text, user_id,
+          jsonb_build_object('minutes', round(extract(epoch FROM ended_at - started_at) / 60), 'state', COALESCE(final_state, ''))
+     FROM charges WHERE ` + after("started_at", "charge") + `
+    ORDER BY charges.started_at DESC, charges.id DESC LIMIT $2)
+  UNION ALL
+  (SELECT started_at, 'import', id::text, user_id,
+          jsonb_build_object('source', source, 'failed', error IS NOT NULL, 'undone', undone_at IS NOT NULL,
+                             'finished', finished_at IS NOT NULL, 'drives', drives, 'charges', charges)
+     FROM imports WHERE ` + after("started_at", "import") + `
+    ORDER BY imports.started_at DESC, imports.id DESC LIMIT $2)
+) t
+ORDER BY at DESC, kind DESC, key DESC
+LIMIT $2`
+	return q
 }
 
 // FleetErrorSample is how many affected accounts each kind lists.

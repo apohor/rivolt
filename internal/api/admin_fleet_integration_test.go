@@ -135,7 +135,7 @@ func TestAdminFleetActivity(t *testing.T) {
 		t.Fatalf("a tied drive was skipped: %v", mine)
 	}
 
-	for _, bad := range []string{"before=nope", "before=" + url.QueryEscape(now.Format(time.RFC3339Nano)+"~admin~00000000000000000001")} {
+	for _, bad := range []string{"before=nope", "before=" + url.QueryEscape(now.Format(time.RFC3339Nano)+"~admin~00000000000000000001"), "before=" + url.QueryEscape(now.Format(time.RFC3339Nano)+"~drive~00000000000000000001")} {
 		if code, _ := get(bad); code != http.StatusBadRequest {
 			t.Fatalf("%s: status %d, want 400", bad, code)
 		}

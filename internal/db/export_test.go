@@ -54,3 +54,6 @@ const RunnerSettingsForTest = runnerSettings
 func AppliesRunnerLimitsForTest(id string) bool { return appliesRunnerLimits(id) }
 
 func LockRetryBudgetForTest() time.Duration { return lockRetryBudget }
+
+// ActivityQueryForTest is the admin Live feed query, for its EXPLAIN check.
+func ActivityQueryForTest() string { return activityQuery() }
