@@ -29,23 +29,42 @@ async function open(page: Page, dr: (r: Route) => Promise<void> | void, adminOnl
   await expect(page.locator("[data-admin-home]")).toBeVisible();
   return () => asked;
 }
-const badge = (page: Page) => page.getByRole("region", { name: "Failover" });
+const badge = (page: Page) => page.getByRole("status", { name: "Failover" });
+async function axeClean(page: Page) {
+  const res = await new AxeBuilder({ page }).include("[data-dr-badge]").withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(res.violations.map((v) => v.id)).toEqual([]);
+}
 
 test("ok: the writer and the lease, in green, with a link to /dr", async ({ page }) => {
   await open(page, (r) => r.fulfill({ json: STATUS }));
   await expect(badge(page)).toHaveAttribute("data-dr-badge", "ok");
   await expect(badge(page)).toContainText("Failover: ok, lab writes, lease lab (epoch 4)");
   await expect(badge(page).getByRole("link", { name: "Failover status page" })).toHaveAttribute("href", "/dr");
-  const res = await new AxeBuilder({ page }).include("[data-dr-badge]").withTags(["wcag2a", "wcag2aa"]).analyze();
-  expect(res.violations.map((v) => v.id)).toEqual([]);
+  await expect(badge(page).locator("[data-dr-ready]")).toHaveCount(0);
+  await axeClean(page);
+});
+
+test("ready take is a quiet note on an ok badge, not an alert", async ({ page }) => {
+  await open(page, (r) => r.fulfill({ json: { ...STATUS, ready: "take" } }));
+  await expect(badge(page)).toHaveAttribute("data-dr-badge", "ok");
+  await expect(badge(page).locator("[data-dr-ready]")).toHaveText("take to cloud ready");
+  await axeClean(page);
+});
+
+test("a status older than the Worker's 120 s limit is not ok", async ({ page }) => {
+  await open(page, (r) => r.fulfill({ json: { ...STATUS, at: new Date(e2eNow() - 300_000).toISOString() } }));
+  await expect(badge(page)).toHaveAttribute("data-dr-badge", "unknown");
+  await expect(badge(page)).toContainText("Failover status unavailable");
+  await expect(badge(page)).toContainText("the status is 300 s old");
 });
 
 test("attention: red, with the first problem", async ({ page }) => {
-  await open(page, (r) => r.fulfill({ json: { ...STATUS, status: "attention", writer: "cloud", problems: ["lab report is 4 min old", "second"] } }));
+  await open(page, (r) => r.fulfill({ json: { ...STATUS, status: "attention", writer: "cloud", problems: ["lab report is 240 s old", "second"] } }));
   await expect(badge(page)).toHaveAttribute("data-dr-badge", "bad");
   await expect(badge(page)).toContainText("Failover: needs attention");
-  await expect(badge(page)).toContainText("lab report is 4 min old");
+  await expect(badge(page)).toContainText("lab report is 240 s old");
   await expect(badge(page)).not.toContainText("second");
+  await axeClean(page);
 });
 
 for (const [name, dr] of [
@@ -59,6 +78,7 @@ for (const [name, dr] of [
     await expect(badge(page)).toContainText("Failover status unavailable");
     await expect(badge(page).getByRole("link", { name: "Failover status page" })).toBeVisible();
     await expect(page.locator("[data-verdict]")).toBeVisible();
+    await axeClean(page);
   });
 }
 

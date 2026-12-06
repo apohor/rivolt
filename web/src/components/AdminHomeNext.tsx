@@ -75,12 +75,13 @@ function FailoverBadge() {
   const b = drBadge(q.data ?? null);
   const t = TONE[b.tone];
   return (
-    <section aria-label="Failover" data-dr-badge={b.tone} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm ${t.border}`}>
+    <div role="status" aria-label="Failover" data-dr-badge={b.tone} className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-2 text-sm ${t.border}`}>
       <span aria-hidden className={`h-2.5 w-2.5 shrink-0 rounded-full ${t.chip}`} />
       <span className={`font-medium ${t.text}`}>{b.text}</span>
       {b.problem && <span className="text-xs text-neutral-300">{b.problem}</span>}
+      {b.note && <span data-dr-ready className="text-xs text-neutral-400">{b.note}</span>}
       <a href="/dr" className="ml-auto text-xs text-emerald-300 underline underline-offset-2">Failover status page</a>
-    </section>
+    </div>
   );
 }
 
