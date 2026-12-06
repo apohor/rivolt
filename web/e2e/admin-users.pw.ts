@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // Admin > Users (new look): status columns, the red "leased, no data" rule, the purge countdown,
@@ -25,7 +25,7 @@ const USERS = [
 
 async function open(page: Page, users: unknown[] = USERS) {
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => (r.request().method() === "GET" ? r.fulfill({ json: { users } }) : r.fallback()));
+  await stubAdminUsers(page, users);
   await page.route("**/api/admin/users/*", (r) => {
     const id = new URL(r.request().url()).pathname.split("/").pop();
     if (r.request().method() === "GET") {
@@ -163,3 +163,24 @@ test("columns the API does not send yet show a dash, not a wrong answer", async 
   await expect(page.locator("[data-no-data-alert]")).toHaveCount(0);
 });
 
+
+test("many users: pages of 50 from the server, Show more loads the next, search asks the server", async ({ page }) => {
+  const many = Array.from({ length: 120 }, (_, i) => ({ ...USERS[1], id: `m${i}`, username: `user${i}@example.com`, email: `user${i}@example.com` }));
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    const u = new URL(r.url());
+    if (u.pathname === "/api/admin/users" && !u.searchParams.has("ids")) asked.push(u.search);
+  });
+  await open(page, many);
+  await expect.poll(async () => page.locator("[data-user-row]").count()).toBe(50);
+  await expect(page.getByRole("button", { name: /^All/ })).toContainText("120"); // the server's count, not the rows loaded
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect.poll(async () => page.locator("[data-user-row]").count()).toBe(100);
+  await page.getByRole("button", { name: "Show more" }).click();
+  await expect.poll(async () => page.locator("[data-user-row]").count()).toBe(120);
+  await expect(page.getByRole("button", { name: "Show more" })).toHaveCount(0);
+  await page.getByRole("searchbox", { name: "Search users" }).fill("user117@");
+  await expect.poll(async () => page.locator("[data-user-row]").count()).toBe(1);
+  expect(asked.some((s) => s.includes("q=user117%40"))).toBe(true);
+  expect(asked.every((s) => s.includes("limit="))).toBe(true); // never the whole list
+});

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // /admin/users (the list) and /admin/users/:id (one user, as a page): deep links, a working back
@@ -30,7 +30,7 @@ const DETAIL = {
 async function open(page: Page, url: string) {
   const calls: string[] = [];
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: USERS } }));
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/users/*", (r) => {
     const id = new URL(r.request().url()).pathname.split("/").pop();
     if (r.request().method() === "DELETE") { calls.push(`delete ${id}`); return r.fulfill({ json: { ok: true, idp: "ok" } }); }

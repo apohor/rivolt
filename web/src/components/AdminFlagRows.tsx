@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { backend, type AdminFlagsState, type AdminUserRow, type AudienceFlag } from "../lib/api";
 import { audienceBody, audienceConfirm, audienceLabel, audienceOf, capLabel, parseCap, type Audience } from "../lib/adminFlags";
 import { ChangedBy } from "./AdminFlagsNext";
+import { useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
 
 // Rows for the Operations flags list: who a feature is on for (Money tab, statement email) and the
 // AI call cap. Each change is a short editor, then one confirm, then the save.
@@ -28,8 +29,6 @@ export function AudienceFlagRow({
   note?: string;
 }) {
   const merge = useMergeFlag();
-  const users = useQuery({ queryKey: ["admin", "users"], queryFn: () => backend.adminListUsers(), retry: 0, staleTime: 60_000 });
-  const list = useMemo(() => users.data?.users ?? [], [users.data]);
   const current = audienceOf(value);
   const [editing, setEditing] = useState(false);
   const [choice, setChoice] = useState<Audience>(current);
@@ -47,10 +46,17 @@ export function AudienceFlagRow({
       setConfirming(false);
     },
   });
+  // The picker: the users already picked (looked up by id), then the server's matches for the search.
+  const pickedRows = useUsersByIds(editing ? picked : []);
+  const found = useUserSearch(q, "all", editing && choice === "selected");
   const shown = useMemo(() => {
     const n = q.trim().toLowerCase();
-    return list.filter((u) => !n || [u.username, u.email, u.display_name].some((v) => v?.toLowerCase().includes(n)));
-  }, [list, q]);
+    const mine = picked
+      .map((id) => pickedRows.byId.get(id))
+      .filter((u): u is AdminUserRow => !!u && (!n || [u.username, u.email, u.display_name].some((v) => v?.toLowerCase().includes(n))));
+    const rest = (found.data?.users ?? []).filter((u) => !picked.includes(u.id));
+    return [...mine, ...rest];
+  }, [picked, pickedRows.byId, found.data, q]);
   const open = () => { setChoice(current); setPicked(value?.users ?? []); setQ(""); setConfirming(false); setEditing(true); };
   const body = audienceBody(choice, picked);
   const unchanged = choice === current && (choice !== "selected" || [...picked].sort().join() === [...(value?.users ?? [])].sort().join());

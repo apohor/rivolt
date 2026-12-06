@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // The Users list keeps its search and filter in the URL (so Back, "All users", a reload and a shared
@@ -24,8 +24,9 @@ async function open(page: Page, url = "/admin/users", createPassword: string | n
       created.push(r.request().postDataJSON());
       return r.fulfill({ json: { id: "u9", ...(createPassword ? { password: createPassword } : {}) } });
     }
-    return r.fulfill({ json: { users: USERS } });
+    return r.fallback();
   });
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/users/*", (r) => {
     const id = new URL(r.request().url()).pathname.split("/").pop();
     const u = USERS.find((x) => x.id === id);
@@ -141,4 +142,27 @@ test("typing quickly in the search box loses no characters, and the URL follows 
   await page.getByRole("link", { name: "← All users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?q=bo$/);
   await expect(page.getByRole("searchbox", { name: "Search users" })).toHaveValue("bo");
+});
+
+// The search box writes ?q a moment after typing. A chip pressed inside that wait must stick: the late
+// ?q write must not put back the filter the page had when typing began.
+test("a chip pressed while the search box waits keeps both the search and the new filter", async ({ page }) => {
+  await open(page, "/admin/users?f=reauth");
+  await expect.poll(() => ids(page)).toEqual(["u2", "u4"]);
+  const box = page.getByRole("searchbox", { name: "Search users" });
+  const chip = page.getByRole("button", { name: /^Needs attention/ });
+  await chip.waitFor();
+  const started = Date.now();
+  await box.fill("ann");
+  await chip.click();
+  // The race only exists while ?q is still unwritten.
+  expect(Date.now() - started, "chip clicked inside the search box's 200 ms wait").toBeLessThan(200);
+  await expect(page).toHaveURL(/q=ann/);
+  await expect(page).toHaveURL(/f=attention/);
+  // Give the late write time to land, then check nothing was undone.
+  await page.waitForTimeout(400);
+  await expect(page).toHaveURL(/q=ann/);
+  await expect(page).toHaveURL(/f=attention/);
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /^Re-auth/ })).toHaveAttribute("aria-pressed", "false");
 });

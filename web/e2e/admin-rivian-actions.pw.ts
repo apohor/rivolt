@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // The admin-only site never talks to Rivian: with /api/config features.rivian_actions === false the Users
@@ -18,7 +18,7 @@ async function open(page: Page, rivianActions: boolean | "absent") {
   await page.route("**/api/config", (r) =>
     r.fulfill({ json: { features: { trip_planner_enabled: true, signup_enabled: true, ...(rivianActions === "absent" ? {} : { rivian_actions: rivianActions }) }, tiles: { url: "", chargers_url: "" }, valhalla: { path: "" }, impersonation: { disabled: true } } }),
   );
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: USERS } }));
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/users/*", (r) =>
     r.fulfill({ json: { ...USERS[1], onboarding_completed: true, updated_at: ago(H), active_sessions: 0, needs_reauth_reason: "rejected", drive_miles_total: 0, charge_count: 0, charge_kwh_total: 0, sample_count: 0, vehicles: [] } }),
   );

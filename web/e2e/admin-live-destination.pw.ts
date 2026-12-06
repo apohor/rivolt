@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // Admin > Operations > Live destination. Named users or Everyone; each change has a confirm.
@@ -13,7 +13,7 @@ async function open(page: Page, users: string[]) {
   let state: { all?: boolean; users: string[] } = { users };
   const calls: string[] = [];
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: USERS } }));
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
   await page.route("**/api/admin/kill-switch", (r) =>
     r.fulfill({ json: { kill_switch: { paused: false }, trip_planner: { enabled: true }, live_destination: state } }),

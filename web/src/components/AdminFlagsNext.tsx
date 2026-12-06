@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type AdminFlagsState } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
+import { displayName, useUsersByIds } from "../lib/adminUsersQuery";
 import { Card, ErrorBox, Spinner } from "./ui";
 import { TypedConfirmDialog } from "./TypedConfirmDialog";
 import { AICallCapRow, AudienceFlagRow } from "./AdminFlagRows";
@@ -14,11 +15,11 @@ export function useLastChange(action: string) {
     retry: 0,
     staleTime: 15_000,
   });
-  const users = useQuery({ queryKey: ["admin", "users"], queryFn: () => backend.adminListUsers(), retry: 0, staleTime: 60_000 });
   const row = audit.data?.items?.[0];
+  const { byId } = useUsersByIds([row?.actor_user_id]);
   if (!row) return null;
-  const u = users.data?.users.find((x) => x.id === row.actor_user_id);
-  return { who: u ? u.display_name || u.email || u.username : "an admin", at: row.at };
+  const u = byId.get(row.actor_user_id);
+  return { who: u ? displayName(u) : "an admin", at: row.at };
 }
 
 export function ChangedBy({ action }: { action: string }) {

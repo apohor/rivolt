@@ -10,8 +10,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/apohor/rivolt/internal/auth"
@@ -36,28 +38,89 @@ type sessionRefresher interface {
 
 // handleAdminUsersList — GET /api/admin/users
 //
-// Returns every user with role + display fields. Used by the
-// admin SPA to render the user table. No paging (see ListUsers
-// ForAdmin).
+// One page of users (newest first, keyset ?cursor=), searched (?q=) and
+// filtered (?f=) in the database, with the chip counts on the first page of
+// an unsearched list; or, with ?ids=, those users' rows (at most
+// db.MaxAdminUsersPage). Never the whole table.
 func handleAdminUsersList(d *sql.DB, f *flags.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if d == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "db unavailable"})
 			return
 		}
-		users, err := db.ListUsersForAdmin(r.Context(), d)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-			return
-		}
-		if users == nil {
-			users = []db.AdminUserRow{}
-		}
 		// purge_enabled: the inactive-account purge will act on someone (not
 		// off, not a dry run), so the UI can tell a scheduled date from a
 		// rehearsal. Each row's purge_at is the job's own schedule.
 		ps := f.InactiveAccountPurge()
-		writeJSON(w, http.StatusOK, map[string]any{"users": users, "purge_enabled": !ps.DryRun && (ps.All || len(ps.Users) > 0)})
+		purgeEnabled := !ps.DryRun && (ps.All || len(ps.Users) > 0)
+		qs := r.URL.Query()
+
+		// ?ids=a,b,c: those users' rows (names for the audit log and flag
+		// pickers, one user's page).
+		if raw := strings.TrimSpace(qs.Get("ids")); raw != "" {
+			var ids []uuid.UUID
+			for _, s := range strings.Split(raw, ",") {
+				id, err := uuid.Parse(strings.TrimSpace(s))
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{"error": "ids must be user ids"})
+					return
+				}
+				ids = append(ids, id)
+			}
+			if len(ids) > db.MaxAdminUsersPage {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("at most %d ids", db.MaxAdminUsersPage)})
+				return
+			}
+			users, err := db.AdminUsersByID(r.Context(), d, ids)
+			if err != nil {
+				slog.ErrorContext(r.Context(), "admin users: lookup by id failed", "ids", len(ids), "err", err.Error())
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not read the users"})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"users": users, "purge_enabled": purgeEnabled})
+			return
+		}
+
+		// Otherwise one page: ?q= search, ?f= filter, ?limit= (default 50), ?cursor=.
+		limit := 50
+		if s := qs.Get("limit"); s != "" {
+			n, err := strconv.Atoi(s)
+			if err != nil || n < 1 || n > db.MaxAdminUsersPage {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": fmt.Sprintf("limit must be 1 to %d", db.MaxAdminUsersPage)})
+				return
+			}
+			limit = n
+		}
+		cursor := qs.Get("cursor")
+		page, err := db.ListUsersPageForAdmin(r.Context(), d, db.AdminUsersQuery{
+			Q: qs.Get("q"), Filter: db.ParseAdminUserFilter(qs.Get("f")), Limit: limit, Cursor: cursor,
+		})
+		if errors.Is(err, db.ErrBadCursor) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad cursor"})
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "admin users: list page failed", "filter", string(db.ParseAdminUserFilter(qs.Get("f"))), "search", qs.Get("q") != "", "err", err.Error())
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not list users"})
+			return
+		}
+		resp := map[string]any{"users": page.Users, "purge_enabled": purgeEnabled}
+		if page.NextCursor != "" {
+			resp["next_cursor"] = page.NextCursor
+		}
+		// The chip counts come with the first page of an unsearched list
+		// only: they count every user, so a search or the next page doesn't
+		// change them, and the client keeps the ones it has.
+		if cursor == "" && strings.TrimSpace(qs.Get("q")) == "" {
+			counts, err := db.CountUsersForAdmin(r.Context(), d)
+			if err != nil {
+				slog.ErrorContext(r.Context(), "admin users: counts failed", "err", err.Error())
+				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not count users"})
+				return
+			}
+			resp["counts"] = counts
+		}
+		writeJSON(w, http.StatusOK, resp)
 	}
 }
 

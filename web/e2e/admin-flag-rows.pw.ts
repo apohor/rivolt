@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // Admin > Operations flag rows: the statement email (who it is on for) and the AI call cap. Each change is an editor, one confirm, then the save.
@@ -22,7 +22,7 @@ async function open(page: Page, stmt: Audience = { all: true }) {
   const st: S = { stmt, cap: 0 };
   const calls: string[] = [];
   await stubApi(page);
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: USERS } }));
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/audit**", (r) => {
     const action = new URL(r.request().url()).searchParams.get("action");
     const known = ["flag.statement_email", "flag.ai_call_cap"].includes(action ?? "");
@@ -136,7 +136,7 @@ test("rows the server does not report are not shown", async ({ page }) => {
   await stubApi(page);
   await page.route("**/api/admin/kill-switch", (r) => r.fulfill({ json: { kill_switch: { paused: false }, trip_planner: { enabled: true } } }));
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: USERS } }));
+  await stubAdminUsers(page, USERS);
   await page.goto("/admin/config/flags");
   await expect(page.locator("[data-flag=trip_planner]")).toBeVisible();
   await expect(page.locator("[data-flag=statement_email]")).toHaveCount(0);

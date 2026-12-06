@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { stubApi } from "./stub";
+import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
 // On the admin site (admin_only, a long list): clicking a user opens their page (the whole row or card,
@@ -15,7 +15,7 @@ async function open(page: Page) {
   await page.route("**/api/config", (r) =>
     r.fulfill({ json: { features: { trip_planner_enabled: true, signup_enabled: true, admin_only: true, rivian_actions: false }, tiles: { url: "", chargers_url: "" }, valhalla: { path: "" }, impersonation: { disabled: true } } }),
   );
-  await page.route("**/api/admin/users", (r) => r.fulfill({ json: { users: USERS } }));
+  await stubAdminUsers(page, USERS);
   await page.route("**/api/admin/users/*", (r) => {
     if (r.request().method() !== "GET") { writes.push(r.request().method()); return r.fulfill({ json: { ok: true } }); }
     const id = new URL(r.request().url()).pathname.split("/").pop();
