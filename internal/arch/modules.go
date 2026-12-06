@@ -49,7 +49,7 @@ var modules = map[string]string{
 	"internal/api": "api", "internal/web": "api", "internal/webcarry": "api", "internal/auth": "api", "internal/appauth": "api",
 	"internal/kratos": "api", "internal/hydra": "api", "internal/idp": "api", "internal/oidc": "api", "internal/passkeys": "api",
 	"internal/appleid": "api", "internal/identity": "api", "internal/sessions": "api", "internal/cfaccess": "api", "internal/adminonly": "api",
-	"internal/adminaudit": "api", "internal/adminhealth": "api", "internal/signupgate": "api", "internal/signuprequests": "api",
+	"internal/adminaudit": "api", "internal/adminconfig": "api", "internal/adminhealth": "api", "internal/signupgate": "api", "internal/signuprequests": "api",
 	"internal/settings": "api", "internal/appsettings": "api", "internal/privacy": "api", "internal/analytics": "api",
 	"internal/histimport": "api", "internal/changelog": "api", "internal/launch": "api", "internal/launchnotice": "api", "internal/preflight": "api",
 

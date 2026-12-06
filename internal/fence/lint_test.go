@@ -283,6 +283,7 @@ var notOwnerSide = map[string]string{
 	"flags.Store.SetStatementEmail":           "admin action (flags)",
 	"flags.Store.SetLiveDestination":          "admin action (flags)",
 	"flags.Store.SetTripPlanner":              "admin action (flags)",
+	"flags.Store.SetIfUnchanged":              "admin action (flags)",
 
 	// User data, settings and the API's own tables.
 	"settings.SeedDistanceUnit":    "user action (settings)",

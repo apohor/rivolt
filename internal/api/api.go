@@ -21,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/apohor/rivolt/internal/adminaudit"
+	"github.com/apohor/rivolt/internal/adminconfig"
 	"github.com/apohor/rivolt/internal/adminhealth"
 	"github.com/apohor/rivolt/internal/aibudget"
 	"github.com/apohor/rivolt/internal/aitaste"
@@ -1613,6 +1614,19 @@ func New(d Deps) http.Handler {
 				r.With(audit(auditSpec{action: "flag.ai_call_cap", targetType: "flag", targetID: "ai_call_cap", keys: []string{"daily_limit"},
 					before: flagBefore(func(f *flags.Store) map[string]any { return map[string]any{"daily_limit": f.AICallCap().DailyLimit} })})).
 					Put("/flags/ai-call-cap", handleAICallCapPut(d.Flags))
+				// The settings registry (internal/adminconfig): every operator flag with its stored value and version, and one
+				// audited, version-checked route per editable entry.
+				var cfgStore configFlagStore
+				if d.Flags != nil {
+					cfgStore = d.Flags
+				}
+				r.Get("/config", handleAdminConfigGet(cfgStore))
+				for _, e := range adminconfig.Entries {
+					if e.Editable {
+						r.With(audit(configAuditSpec(cfgStore, e))).
+							Put("/config/flags/"+e.Name, handleAdminConfigFlagPut(cfgStore, dbRefChecker(d.SystemDB), e))
+					}
+				}
 				r.Get("/users", handleAdminUsersList(d.SystemDB, d.Flags))
 				r.Get("/idp-delete-failures", handleAdminIdPFailures(d.SystemDB))
 				r.With(audit(auditSpec{action: "idp_failure.retry", targetType: "idp_delete_failure", idParam: "id"})).
