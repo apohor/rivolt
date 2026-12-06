@@ -1,0 +1,139 @@
+//go:build integration
+
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/db"
+)
+
+// The user page's Timeline merges what the tables already record, newest first, pages with next_before
+// without gaps or repeats, holds no location, VIN or money, and never shows another user's rows. Sessions
+// lists live ones only, without token or IP.
+func TestAdminUserTimelineAndSessions(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	user, err := db.EnsureUser(ctx, pool, "timeline-user")
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := db.EnsureUser(ctx, pool, "timeline-other")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	base := time.Now().Add(-48 * time.Hour).UTC().Truncate(time.Second)
+	at := func(h int) time.Time { return base.Add(time.Duration(h) * time.Hour) }
+	exec(`UPDATE users SET created_at = $2 WHERE id = $1`, user, at(0))
+	exec(`UPDATE users SET created_at = $2 WHERE id = $1`, other, at(0))
+	var veh, otherVeh uuid.UUID
+	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id, model, created_at) VALUES ($1, 'tl-1', 'R1T', $2) RETURNING id`, user, at(1)).Scan(&veh); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id, model, created_at) VALUES ($1, 'tl-2', 'R1S', $2) RETURNING id`, other, at(1)).Scan(&otherVeh); err != nil {
+		t.Fatal(err)
+	}
+	s1, s2 := uuid.New(), uuid.New()
+	exec(`INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, ip_address, device_label) VALUES ($1, $2, 'a', 'web', $3, $3, now() + interval '1 day', '10.1.2.3', 'Safari on Mac')`, s1, user, at(2))
+	exec(`INSERT INTO sessions (id, user_id, token_hash, kind, created_at, last_seen_at, expires_at, revoked_at) VALUES ($1, $2, 'b', 'app', $3, $3, now() + interval '1 day', now())`, s2, user, at(3))
+	exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source) VALUES ($1, $2, 'd1', $3, $4, 12.5, 'rivian')`, user, veh, at(4), at(4).Add(30*time.Minute))
+	exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, distance_mi, source) VALUES ($1, $2, 'd2', $3, $4, 1, 'rivian')`, other, otherVeh, at(4), at(4).Add(time.Minute))
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, energy_added_kwh, source, final_state, cost, currency) VALUES ($1, $2, 'c1', $3, $4, 40.04, 'rivian', 'complete', 12.34, 'USD')`, user, veh, at(5), at(5).Add(2*time.Hour))
+	exec(`INSERT INTO imports (user_id, source, filename, started_at, finished_at, error) VALUES ($1, 'electrafi', 'secret-name.csv', $2, $2, 'bad header')`, user, at(6))
+	exec(`INSERT INTO admin_audit (actor_user_id, action, target_type, target_id, target_user_id, outcome, at) VALUES ($1, 'user.sync_rivian', 'user', $3, $1, 'ok', $2)`, user, at(7), user.String())
+	exec(`UPDATE users SET needs_reauth = true, needs_reauth_at = $2 WHERE id = $1`, user, at(8))
+
+	r := chi.NewRouter()
+	r.Get("/users/{id}/timeline", handleAdminUserTimeline(pool))
+	r.Get("/users/{id}/sessions", handleAdminUserSessions(pool, true))
+	get := func(path string) (int, []byte) {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		if w.Header().Get("Cache-Control") != "no-store" {
+			t.Fatalf("%s: no no-store", path)
+		}
+		return w.Code, w.Body.Bytes()
+	}
+	type page struct {
+		Items      []db.TimelineItem `json:"items"`
+		NextBefore *string           `json:"next_before"`
+	}
+	var kinds []string
+	path := "/users/" + user.String() + "/timeline?limit=3"
+	for i := 0; i < 5; i++ {
+		code, body := get(path)
+		if code != 200 {
+			t.Fatalf("timeline %d %s", code, body)
+		}
+		var p page
+		if err := json.Unmarshal(body, &p); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range p.Items {
+			kinds = append(kinds, it.Kind)
+		}
+		if p.NextBefore == nil {
+			break
+		}
+		path = "/users/" + user.String() + "/timeline?limit=3&before=" + *p.NextBefore
+	}
+	want := []string{"reauth_needed", "admin", "import", "charge", "drive", "sign_in", "sign_in", "vehicle_added", "signup"}
+	if len(kinds) != len(want) {
+		t.Fatalf("kinds %v, want %v", kinds, want)
+	}
+	for i := range want {
+		if kinds[i] != want[i] {
+			t.Fatalf("kinds %v, want %v", kinds, want)
+		}
+	}
+	_, body := get("/users/" + user.String() + "/timeline")
+	for _, leak := range []string{"12.34", "USD", "secret-name", "tl-1", "10.1.2.3", "12.5"} {
+		if strings.Contains(string(body), leak) {
+			t.Fatalf("timeline holds %q: %s", leak, body)
+		}
+	}
+	if b := string(body); !strings.Contains(b, `"kwh":40`) || !strings.Contains(b, `"failed":true`) || !strings.Contains(b, `"minutes":30`) {
+		t.Fatalf("timeline details: %s", body)
+	}
+	if code, _ := get("/users/nope/timeline"); code != 400 {
+		t.Fatalf("bad id %d", code)
+	}
+	if code, _ := get("/users/" + user.String() + "/timeline?before=yesterday"); code != 400 {
+		t.Fatalf("bad before %d", code)
+	}
+
+	code, body := get("/users/" + user.String() + "/sessions")
+	var sl struct {
+		Items     []db.AdminSession `json:"items"`
+		CanRevoke bool              `json:"can_revoke"`
+	}
+	if err := json.Unmarshal(body, &sl); err != nil || code != 200 {
+		t.Fatalf("sessions %d %s", code, body)
+	}
+	if len(sl.Items) != 1 || sl.Items[0].ID != s1 || sl.Items[0].Client != "web" || sl.Items[0].Device != "Safari on Mac" || !sl.CanRevoke {
+		t.Fatalf("sessions %+v", sl)
+	}
+	if b := string(body); strings.Contains(b, "10.1.2.3") || strings.Contains(b, "token") {
+		t.Fatalf("sessions leak: %s", body)
+	}
+}
