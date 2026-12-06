@@ -3,7 +3,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { backend, type AdminAuditRow } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { AUDIT_ACTIONS, actionLabel, detailPairs, outcome } from "../lib/adminAudit";
-import { displayName, useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
+import { displayName, MAX_USERS_PAGE, useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 // Admin > Audit (new look): every admin write, newest first, read-only. Filter by action, by who
@@ -26,7 +26,8 @@ export function AuditNext() {
   const [actor, setActor] = useState("");
   const [target, setTarget] = useState("");
   const [find, setFind] = useState("");
-  const admins = useUserSearch("", "admins");
+  // "Done by": every admin up to the server's page cap (a handful in practice).
+  const admins = useUserSearch("", "admins", true, MAX_USERS_PAGE);
   const found = useUserSearch(find);
   const q = useInfiniteQuery({
     queryKey: ["admin", "audit", "page", action, actor, target],

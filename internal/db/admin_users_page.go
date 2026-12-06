@@ -15,7 +15,7 @@ import (
 
 // The admin Users list, paged in the database so it holds up with many
 // users: search and filters are SQL, the page is a keyset (newest first, by
-// created_at then id, on the users(created_at) index), and the per-row
+// created_at then id, on users_created_at_id_idx from migration 0132), and the per-row
 // columns (adminUserCols) are computed for that page only.
 
 // AdminUserFilter is one of the list's filter chips.

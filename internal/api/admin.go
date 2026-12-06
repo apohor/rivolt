@@ -38,9 +38,10 @@ type sessionRefresher interface {
 
 // handleAdminUsersList — GET /api/admin/users
 //
-// Returns every user with role + display fields. Used by the
-// admin SPA to render the user table. No paging (see ListUsers
-// ForAdmin).
+// One page of users (newest first, keyset ?cursor=), searched (?q=) and
+// filtered (?f=) in the database, with the chip counts on the first page of
+// an unsearched list; or, with ?ids=, those users' rows (at most
+// db.MaxAdminUsersPage). Never the whole table.
 func handleAdminUsersList(d *sql.DB, f *flags.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if d == nil {
@@ -72,6 +73,7 @@ func handleAdminUsersList(d *sql.DB, f *flags.Store) http.HandlerFunc {
 			}
 			users, err := db.AdminUsersByID(r.Context(), d, ids)
 			if err != nil {
+				slog.ErrorContext(r.Context(), "admin users: lookup by id failed", "ids", len(ids), "err", err.Error())
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not read the users"})
 				return
 			}
@@ -98,6 +100,7 @@ func handleAdminUsersList(d *sql.DB, f *flags.Store) http.HandlerFunc {
 			return
 		}
 		if err != nil {
+			slog.ErrorContext(r.Context(), "admin users: list page failed", "filter", string(db.ParseAdminUserFilter(qs.Get("f"))), "search", qs.Get("q") != "", "err", err.Error())
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not list users"})
 			return
 		}
@@ -105,10 +108,13 @@ func handleAdminUsersList(d *sql.DB, f *flags.Store) http.HandlerFunc {
 		if page.NextCursor != "" {
 			resp["next_cursor"] = page.NextCursor
 		}
-		// The chip counts come with the first page only.
-		if cursor == "" {
+		// The chip counts come with the first page of an unsearched list
+		// only: they count every user, so a search or the next page doesn't
+		// change them, and the client keeps the ones it has.
+		if cursor == "" && strings.TrimSpace(qs.Get("q")) == "" {
 			counts, err := db.CountUsersForAdmin(r.Context(), d)
 			if err != nil {
+				slog.ErrorContext(r.Context(), "admin users: counts failed", "err", err.Error())
 				writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "could not count users"})
 				return
 			}

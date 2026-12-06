@@ -59,10 +59,12 @@ export function UsersList({
   const urlQ = params.get("q") ?? "";
   const f = params.get("f") as UserFilter | null;
   const filter: UserFilter = USER_CHIPS.some((c) => c.id === f) ? (f as UserFilter) : "all";
+  // From the location as it is now, not the hook's last render: the search box writes ?q a moment after
+  // typing, and a chip pressed in between must not be undone by a stale copy of ?f.
   const setParam = (key: "q" | "f", value: string) =>
     setParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
+      () => {
+        const next = new URLSearchParams(window.location.search);
         if (value && !(key === "f" && value === "all")) next.set(key, value);
         else next.delete(key);
         return next;
