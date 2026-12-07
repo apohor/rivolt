@@ -394,9 +394,10 @@ func (s *Store) loop(ctx context.Context) {
 // Tracked is every flag name the Store reads.
 var Tracked = []string{KillSwitchName, TripPlannerEnabledName, SignupCapName, AICallCapName, SleepSafeName, WakeSafetyName, StatementEmailName, DCFCAutoNetworkName, RivianReceiptsName, LiveDestinationName, InactiveAccountPurgeName}
 
-// Decode reads a stored value of one of the leniently read flags the way the
-// running code does: unknown keys are ignored and, when the value doesn't
-// decode at all, the flag's off state comes back with the error. Durations
+// Decode reads a stored value of a tracked flag the way the running code
+// does: unknown keys are ignored and, when the value doesn't decode at all,
+// the flag's safe state comes back with the error (for the kill switch the
+// Store keeps its last value instead; see refresh). Durations
 // are kept as stored; WakeSafetyState's CheckEvery and MaxHold clamp them.
 // The admin site shows a flag's effective state from this, so it can never
 // show off what the code treats as on. A name it doesn't cover is an error
@@ -433,6 +434,36 @@ func Decode(name string, raw []byte) (any, error) {
 			return AudienceState{}, err
 		}
 		return st, nil
+	case KillSwitchName:
+		// The zero state comes back with the error, but the Store does not
+		// apply it: a kill switch that doesn't decode keeps the last value
+		// this pod read (see refresh), so a typo neither pauses Rivian
+		// traffic nor lets it resume.
+		var st KillSwitchState
+		if err := dec(&st); err != nil {
+			return KillSwitchState{}, err
+		}
+		return st, nil
+	case TripPlannerEnabledName:
+		var st TripPlannerState
+		if err := dec(&st); err != nil {
+			return TripPlannerState{}, err
+		}
+		return st, nil
+	case SignupCapName:
+		// Limit 0 blocks every new signup: fail-closed.
+		var st SignupCapState
+		if err := dec(&st); err != nil {
+			return SignupCapState{}, err
+		}
+		return st, nil
+	case AICallCapName:
+		// DailyLimit 0 is no cap: fail-open, a cost backstop only.
+		var st AICallCapState
+		if err := dec(&st); err != nil {
+			return AICallCapState{}, err
+		}
+		return st, nil
 	}
 	return nil, fmt.Errorf("flags: %q is not read leniently", name)
 }
@@ -440,7 +471,8 @@ func Decode(name string, raw []byte) (any, error) {
 // refresh reads every tracked flag row from Postgres in one query
 // and swaps each into its respective snapshot pointer. Rows that
 // aren't present fall back to safe defaults (not-paused for the
-// kill switch; planner disabled).
+// kill switch; planner disabled). A row that doesn't decode never
+// fails the refresh: see the loop.
 func (s *Store) refresh(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -466,49 +498,47 @@ func (s *Store) refresh(ctx context.Context) error {
 		if err := rows.Scan(&name, &raw); err != nil {
 			return fmt.Errorf("scan flag row: %w", err)
 		}
-		switch name {
-		case KillSwitchName:
-			if err := json.Unmarshal(raw, &kill); err != nil {
-				return fmt.Errorf("decode flag %q: %w", name, err)
+		// Every tracked flag reads leniently (Decode): unknown keys are
+		// ignored, and a row that doesn't decode never stops the other flags
+		// from refreshing. It reads as the flag's safe state (planner off,
+		// signups blocked, no AI cap, the others off), except the kill
+		// switch, which keeps the last value this pod read.
+		v, err := Decode(name, raw)
+		if err != nil && name == KillSwitchName {
+			s.logger.Error("flags: malformed, keeping the last kill switch value", "flag", name, "err", err.Error())
+			if p := s.snapshot.Load(); p != nil {
+				kill = *p
 			}
-		case TripPlannerEnabledName:
-			if err := json.Unmarshal(raw, &planner); err != nil {
-				return fmt.Errorf("decode flag %q: %w", name, err)
-			}
-		case SignupCapName:
-			if err := json.Unmarshal(raw, &signupCap); err != nil {
-				return fmt.Errorf("decode flag %q: %w", name, err)
-			}
-		case AICallCapName:
-			if err := json.Unmarshal(raw, &aiCallCap); err != nil {
-				return fmt.Errorf("decode flag %q: %w", name, err)
-			}
-		case SleepSafeName, StatementEmailName, DCFCAutoNetworkName, InactiveAccountPurgeName, RivianReceiptsName, LiveDestinationName, WakeSafetyName:
-			// These read leniently (Decode): unknown keys are ignored, and a row
-			// that doesn't decode reads as off, never as on, and never stops
-			// the other flags (kill switch included) from refreshing.
-			v, err := Decode(name, raw)
-			if err != nil {
-				s.logger.Warn("flags: malformed, treating as off", "flag", name, "err", err.Error())
-			}
-			switch st := v.(type) {
-			case SleepSafeState:
-				sleepSafe = st
-			case InactivePurgeState:
-				inactivePurge = st
-			case WakeSafetyState:
-				wakeSafety = st
-			case AudienceState:
-				switch name {
-				case StatementEmailName:
-					statementEmail = st
-				case DCFCAutoNetworkName:
-					dcfcAutoNet = st
-				case RivianReceiptsName:
-					rivianReceipts = st
-				case LiveDestinationName:
-					liveDest = st
-				}
+			continue
+		}
+		if err != nil {
+			s.logger.Warn("flags: malformed, treating as off", "flag", name, "err", err.Error())
+		}
+		switch st := v.(type) {
+		case KillSwitchState:
+			kill = st
+		case TripPlannerState:
+			planner = st
+		case SignupCapState:
+			signupCap = st
+		case AICallCapState:
+			aiCallCap = st
+		case SleepSafeState:
+			sleepSafe = st
+		case InactivePurgeState:
+			inactivePurge = st
+		case WakeSafetyState:
+			wakeSafety = st
+		case AudienceState:
+			switch name {
+			case StatementEmailName:
+				statementEmail = st
+			case DCFCAutoNetworkName:
+				dcfcAutoNet = st
+			case RivianReceiptsName:
+				rivianReceipts = st
+			case LiveDestinationName:
+				liveDest = st
 			}
 		}
 	}

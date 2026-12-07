@@ -100,3 +100,44 @@ func TestWakeSafetyRestQuietJSON(t *testing.T) {
 		t.Errorf("experiment A selection decoded as %+v", w)
 	}
 }
+
+// The kill switch, planner, signup cap and AI cap read like the other flags:
+// unknown keys ignored, an empty value is the zero state, and a value that
+// doesn't decode comes back as the safe state with an error (planner off,
+// signups blocked, no AI cap; the Store keeps the last kill switch value).
+func TestDecodeOperatorFlags(t *testing.T) {
+	cases := []struct {
+		name, raw string
+		want      any
+		bad       bool
+	}{
+		{KillSwitchName, `{"paused":true,"reason":"storm","note":"x"}`, KillSwitchState{Paused: true, Reason: "storm"}, false},
+		{KillSwitchName, ``, KillSwitchState{}, false},
+		{KillSwitchName, `{"paused":"yes"}`, KillSwitchState{}, true},
+		{TripPlannerEnabledName, `{"enabled":true,"extra":1}`, TripPlannerState{Enabled: true}, false},
+		{TripPlannerEnabledName, `{"enabled":"yes"}`, TripPlannerState{}, true},
+		{SignupCapName, `{"limit":40}`, SignupCapState{Limit: 40}, false},
+		{SignupCapName, `{"limit":"40"}`, SignupCapState{}, true},
+		{AICallCapName, `{"daily_limit":25}`, AICallCapState{DailyLimit: 25}, false},
+		{AICallCapName, `[1]`, AICallCapState{}, true},
+		// A good field before the bad one must not survive the error.
+		{KillSwitchName, `{"paused":true,"actor":1}`, KillSwitchState{}, true},
+		{TripPlannerEnabledName, `{"enabled":true,"actor":1}`, TripPlannerState{}, true},
+		{SignupCapName, `{"limit":40,"actor":1}`, SignupCapState{}, true},
+		{AICallCapName, `{"daily_limit":25,"actor":1}`, AICallCapState{}, true},
+	}
+	for _, c := range cases {
+		got, err := Decode(c.name, []byte(c.raw))
+		if (err != nil) != c.bad || got != c.want {
+			t.Errorf("Decode(%s, %s) = %+v, %v; want %+v, bad %v", c.name, c.raw, got, err, c.want, c.bad)
+		}
+	}
+	if _, err := Decode("nope", []byte(`{}`)); err == nil {
+		t.Error("an untracked name must be an error")
+	}
+	for _, n := range Tracked {
+		if v, _ := Decode(n, nil); v == nil {
+			t.Errorf("%s is tracked but Decode does not read it", n)
+		}
+	}
+}
