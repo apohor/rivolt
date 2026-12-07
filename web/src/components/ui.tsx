@@ -39,7 +39,7 @@ export function ErrorBox({ title, detail }: { title: string; detail?: string }) 
   return (
     <div
       role="alert"
-      className="rounded-lg border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm text-rose-200"
+      className="rounded-lg border border-rose-900 bg-rose-950/40 px-4 py-3 text-sm text-rose-200 [overflow-wrap:anywhere]"
     >
       <div className="font-semibold">{title}</div>
       {detail ? <div className="mt-1 text-rose-300/80">{detail}</div> : null}

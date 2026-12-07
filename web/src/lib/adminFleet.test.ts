@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { activityText, errorKindInfo, vehicleFilter, vehicleName, type ActivityItem } from "./adminFleet";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { activityText, errorKindInfo, fleet, vehicleFilter, vehicleName, type ActivityItem } from "./adminFleet";
 
 const a = (kind: ActivityItem["kind"], detail?: Record<string, unknown>): ActivityItem => ({ at: "", key: "k", kind, user_id: "u", detail });
 
@@ -35,5 +35,18 @@ describe("the admin fleet pages' text", () => {
     expect(errorKindInfo("import_failed", e).listPath).toBeUndefined();
     expect(errorKindInfo("receipts_failed", e).title).toBe("Receipts sync failing");
     expect(errorKindInfo("new_kind", e).title).toBe("new kind");
+  });
+});
+
+describe("the admin fleet requests", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("send the cursors escaped", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ vehicles: [], items: [] })));
+    await fleet.vehicles("quiet", "a+b&c#d%e");
+    expect(String(f.mock.calls[0][0])).toBe("/api/admin/vehicles?limit=50&filter=quiet&after=a%2Bb%26c%23d%25e");
+    await fleet.activity("2026-01-01T00:00:00Z~drive~a+b&c#d%e");
+    expect(String(f.mock.calls[1][0])).toBe("/api/admin/fleet/activity?limit=50&before=2026-01-01T00%3A00%3A00Z~drive~a%2Bb%26c%23d%25e");
+    await fleet.vehicles("all");
+    expect(String(f.mock.calls[2][0])).toBe("/api/admin/vehicles?limit=50&filter=all");
   });
 });

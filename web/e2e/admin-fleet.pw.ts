@@ -19,13 +19,14 @@ const USERS = [
   { ...base, id: "u3", username: "reauth@example.com", email: "reauth@example.com", display_name: "Reauth" },
 ];
 const V = (rid: string, user: string, more: object) => ({ id: `id-${rid}`, rivian_id: rid, user_id: user, model: "R1S", model_year: 2025, created_at: ago(200 * H), streaming: false, open_charge: false, sleep_safe: false, quiet: false, ...more });
+const CUR = "a+b&c#d%e"; // a cursor with characters a URL must escape
 const PAGE1 = [
   V("v1", "a1", { last_data_at: ago(60_000), streaming: true, pod: "rivolt-api-7c9" }),
   V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-api-2b1", quiet: true }),
 ];
 const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true })];
 
-async function open(page: Page, url: string) {
+async function open(page: Page, url: string, setup?: (page: Page, calls: string[]) => Promise<void>) {
   const calls: string[] = [];
   await stubApi(page);
   await stubAdminUsers(page, USERS);
@@ -35,7 +36,7 @@ async function open(page: Page, url: string) {
     const after = u.searchParams.get("after");
     calls.push(`vehicles ${f}${after ? ` after ${after}` : ""}`);
     if (f === "quiet") return r.fulfill({ json: { vehicles: [PAGE1[1]] } });
-    return r.fulfill({ json: after ? { vehicles: PAGE2 } : { vehicles: PAGE1, next: "c1" } });
+    return r.fulfill({ json: after ? { vehicles: PAGE2 } : { vehicles: PAGE1, next: CUR } });
   });
   await page.route("**/api/admin/fleet/activity**", (r) => {
     const before = new URL(r.request().url()).searchParams.get("before");
@@ -43,7 +44,8 @@ async function open(page: Page, url: string) {
       calls.push(`activity before ${before}`);
       return r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(20 * H), key: "s1", kind: "signup", user_id: "u3" }] } });
     }
-    return r.fulfill({ json: { window_hours: 24, next_before: "2026-01-01T00:00:00Z~import~i1", items: [
+    calls.push("activity first");
+    return r.fulfill({ json: { window_hours: 24, next_before: `2026-01-01T00:00:00Z~import~${CUR}`, items: [
       { at: ago(10 * 60_000), key: "c1", kind: "charge", user_id: "a1", detail: { minutes: 41, state: "charging_active" } },
       { at: ago(H), key: "d1", kind: "drive", user_id: "u2", detail: { minutes: 23 } },
       { at: ago(3 * H), key: "i1", kind: "import", user_id: "u3", detail: { source: "electrafi", failed: true } },
@@ -57,6 +59,7 @@ async function open(page: Page, url: string) {
       { kind: "receipts_failed", count: 1, user_ids: ["a1"] },
     ] } }),
   );
+  if (setup) await setup(page, calls); // registered last, so these routes win
   await page.goto(url);
   return calls;
 }
@@ -92,7 +95,7 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   await expect(list.locator("[data-vehicle=v3]")).toContainText("charging");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("sleep-safe");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("not streaming");
-  expect(calls).toEqual(["vehicles all", "vehicles all after c1"]);
+  expect(calls).toEqual(["vehicles all", `vehicles all after ${CUR}`]); // the cursor arrives exactly as sent
   await expect(list.getByRole("button", { name: "Load more" })).toHaveCount(0);
   await list.getByRole("button", { name: "No data" }).click();
   await expect(page).toHaveURL(/\/admin\/vehicles\?f=quiet$/);
@@ -110,7 +113,7 @@ test("activity: newest first with owners, a failed import marked, Load older pas
   await expect(feed.locator("li[data-kind=import]")).toHaveClass(/border-rose-700/);
   await feed.getByRole("button", { name: "Load older" }).click();
   await expect(feed.locator("li").last()).toContainText("Signed up");
-  expect(calls).toContain("activity before 2026-01-01T00:00:00Z~import~i1");
+  expect(calls).toContain(`activity before 2026-01-01T00:00:00Z~import~${CUR}`);
   await expect(feed.getByRole("button", { name: "Load older" })).toHaveCount(0);
 });
 
@@ -137,4 +140,126 @@ test("the sidebar reaches the fleet pages", async ({ page }) => {
   await nav.getByRole("link", { name: "Errors", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/errors$/);
   await expect(page.locator("[data-admin-errors]")).toBeVisible();
+});
+
+const axe = async (page: Page) => {
+  const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
+  expect(summary, summary.join("\n")).toEqual([]);
+};
+const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+
+test("the lists are named", async ({ page }) => {
+  await open(page, "/admin/vehicles");
+  await expect(page.getByRole("list", { name: "Vehicles" })).toBeVisible();
+  await page.goto("/admin/activity");
+  await expect(page.getByRole("list", { name: "Activity, newest first" })).toBeVisible();
+  await page.goto("/admin/errors");
+  await expect(page.locator("[data-error-kind=reauth_needed]").getByRole("list", { name: "Reasons" })).toBeVisible();
+  await expect(page.locator("[data-error-kind=reauth_needed]").getByRole("list", { name: "Accounts" })).toBeVisible();
+  await expect(page.locator("[data-error-kind=no_data]")).not.toContainText("shown"); // the whole list is on screen
+});
+
+test("each page's error state says so and passes axe", async ({ page }) => {
+  await open(page, "/admin/vehicles", async (p) => {
+    for (const u of ["**/api/admin/vehicles?**", "**/api/admin/fleet/activity**", "**/api/admin/fleet/errors"]) await p.route(u, (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  });
+  for (const [url, sel, title] of [["/admin/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/errors", "[data-admin-errors]", "Couldn't load the errors"]]) {
+    await page.goto(url);
+    await expect(page.locator(sel).getByRole("alert")).toContainText(title);
+    await expect(page.locator(sel).getByRole("alert")).toContainText("boom");
+    await axe(page);
+  }
+});
+
+test("each page's empty state says so and passes axe", async ({ page }) => {
+  await open(page, "/admin/vehicles", async (p) => {
+    await p.route("**/api/admin/vehicles?**", (r) => r.fulfill({ json: { vehicles: [] } }));
+    await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [] } }));
+    await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 0, user_ids: [] }, { kind: "import_failed", count: 0, user_ids: [] }] } }));
+  });
+  await expect(page.locator("[data-admin-vehicles]")).toContainText("No vehicles match.");
+  await axe(page);
+  await page.goto("/admin/activity");
+  await expect(page.locator("[data-admin-activity]")).toContainText("Nothing in the last 24 h.");
+  await axe(page);
+  await page.goto("/admin/errors");
+  await expect(page.locator("[data-error-kind=reauth_needed]")).toContainText("None.");
+  await expect(page.locator("[data-error-kind=import_failed]")).toContainText("None.");
+  await axe(page);
+});
+
+test("vehicles: a failed next page keeps the loaded rows and says so", async ({ page }) => {
+  await open(page, "/admin/vehicles", async (p) => {
+    await p.route("**/api/admin/vehicles?**", (r) =>
+      new URL(r.request().url()).searchParams.get("after") ? r.fulfill({ status: 400, json: { error: "bad cursor" } }) : r.fulfill({ json: { vehicles: PAGE1, next: CUR } }),
+    );
+  });
+  const list = page.locator("[data-admin-vehicles]");
+  await list.getByRole("button", { name: "Load more" }).click();
+  await expect(list.getByRole("alert")).toContainText("bad cursor");
+  await expect(list.locator("[data-vehicle]")).toHaveCount(2);
+});
+
+test("activity: Refresh reloads once, even on a double click", async ({ page }) => {
+  const calls = await open(page, "/admin/activity", async (p, c) => {
+    await p.route("**/api/admin/fleet/activity**", async (r) => {
+      c.push("activity first");
+      await new Promise((ok) => setTimeout(ok, 400));
+      return r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "d1", kind: "drive", user_id: "u2", detail: { minutes: 23 } }] } });
+    });
+  });
+  await expect(page.locator("[data-admin-activity] li")).toHaveCount(1);
+  expect(calls.filter((c) => c === "activity first")).toHaveLength(1);
+  await page.getByRole("button", { name: "Refresh" }).dblclick();
+  await expect(page.getByRole("button", { name: "Refresh" })).toBeEnabled();
+  expect(calls.filter((c) => c === "activity first")).toHaveLength(2);
+});
+
+test("server text is shown as text", async ({ page }) => {
+  await open(page, "/admin/errors", async (p) => {
+    await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 1, user_ids: ["u3"], reasons: [{ reason: "<b>bold</b>", count: 1 }] }] } }));
+    await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "i1", kind: "import", user_id: "u3", detail: { source: '<img src=x onerror="window.__pwned=1">', failed: true } }] } }));
+  });
+  const reauth = page.locator("[data-error-kind=reauth_needed]");
+  await expect(reauth).toContainText("1× <b>bold</b>");
+  await expect(reauth.locator("b")).toHaveCount(0);
+  await page.goto("/admin/activity");
+  await expect(page.locator("[data-admin-activity] li")).toContainText('Import from <img src=x onerror="window.__pwned=1"> · failed');
+  await expect(page.locator("[data-admin-activity] img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
+});
+
+test("390: long unbroken names and texts never widen the page", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  const long = "L".repeat(80);
+  await open(page, "/admin/vehicles", async (p) => {
+    await stubAdminUsers(p, USERS.map((u) => ({ ...u, display_name: `${u.display_name}${long}` })));
+    await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 3, user_ids: ["u3", "u2"], reasons: [{ reason: long + long, count: 3 }] }] } }));
+    await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "i1", kind: "import", user_id: "u2", detail: { source: long, failed: true } }] } }));
+  });
+  await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toContainText(long);
+  await noSideScroll(page);
+  await page.goto("/admin/activity");
+  await expect(page.locator("[data-admin-activity] li")).toContainText(long);
+  await noSideScroll(page);
+  await page.goto("/admin/errors");
+  await expect(page.locator("[data-admin-errors]")).toContainText(long);
+  await noSideScroll(page);
+  await ctx.close();
+});
+
+test("vehicles: switching the filter shows it is loading", async ({ page }) => {
+  await open(page, "/admin/vehicles", async (p) => {
+    await p.route("**/api/admin/vehicles?**", async (r) => {
+      if (new URL(r.request().url()).searchParams.get("filter") === "charging") await new Promise((ok) => setTimeout(ok, 800));
+      return r.fulfill({ json: { vehicles: PAGE1 } });
+    });
+  });
+  const list = page.locator("[data-admin-vehicles]");
+  await expect(list.locator("[data-vehicle]")).toHaveCount(2);
+  await list.getByRole("button", { name: "Charging" }).click();
+  await expect(list.getByRole("status")).toBeVisible();
+  await expect(list.getByRole("status")).toHaveCount(0);
 });

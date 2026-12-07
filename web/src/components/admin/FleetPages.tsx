@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { agoFrom } from "../../lib/adminFormat";
@@ -17,7 +17,7 @@ const moreBtn = "mt-3 rounded-md border border-neutral-700 px-3 py-1.5 text-sm t
 function Owner({ id, names }: { id: string; names: ReturnType<typeof useUsersByIds>["byId"] }) {
   const u = names.get(id);
   return (
-    <Link to={`/admin/users/${id}`} className={link}>
+    <Link to={`/admin/users/${id}`} className={`${link} min-w-0 [overflow-wrap:anywhere]`}>
       {u ? displayName(u) : `${id.slice(0, 8)}…`}
     </Link>
   );
@@ -43,7 +43,7 @@ export function VehiclesPage() {
   const names = useUsersByIds(rows.map((v) => v.user_id)).byId;
   return (
     <Card title="Vehicles">
-      <div data-admin-vehicles className="space-y-3 text-sm">
+      <div data-admin-vehicles className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
         <div className="flex flex-wrap gap-2">
           {VEHICLE_FILTERS.map((c) => (
             <button
@@ -57,7 +57,7 @@ export function VehiclesPage() {
             </button>
           ))}
         </div>
-        {q.isLoading && <Spinner />}
+        {(q.isLoading || (q.isFetching && q.isPlaceholderData)) && <Spinner />}
         {q.isError && <ErrorBox title="Couldn't load the vehicles" detail={errText(q.error)} />}
         {q.data && rows.length === 0 && <p className="text-neutral-400">No vehicles match.</p>}
         <ul aria-label="Vehicles" className="divide-y divide-neutral-800">
@@ -65,7 +65,7 @@ export function VehiclesPage() {
             <li key={v.id} data-vehicle={v.rivian_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
               <div className="min-w-0">
                 <span className="text-neutral-100 [overflow-wrap:anywhere]">{vehicleName(v)}</span>
-                <span className="block text-xs text-neutral-400">
+                <span className="block min-w-0 text-xs text-neutral-400 [overflow-wrap:anywhere]">
                   <Owner id={v.user_id} names={names} /> · added {agoFrom(v.created_at)}
                 </span>
               </div>
@@ -104,17 +104,26 @@ export function ActivityPage() {
   });
   const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
   const names = useUsersByIds(items.map((i) => i.user_id)).byId;
+  // One reload at a time: a double click must not start a second before the button re-renders disabled.
+  const reloading = useRef(false);
+  const refresh = () => {
+    if (reloading.current) return;
+    reloading.current = true;
+    void q.refetch().finally(() => {
+      reloading.current = false;
+    });
+  };
   const hours = q.data?.pages[0]?.window_hours ?? 24;
   return (
     <Card
       title="Live activity"
       actions={
-        <button type="button" disabled={q.isFetching} onClick={() => void q.refetch()} className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:border-neutral-500 disabled:opacity-40">
+        <button type="button" disabled={q.isFetching} onClick={refresh} className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:border-neutral-500 disabled:opacity-40">
           {q.isFetching && !q.isFetchingNextPage ? "Refreshing…" : "Refresh"}
         </button>
       }
     >
-      <div data-admin-activity className="text-sm">
+      <div data-admin-activity className="min-w-0 text-sm [overflow-wrap:anywhere]">
         <p className="mb-2 text-xs text-neutral-400">Signups, drives, charges and imports across every account in the last {hours} h, newest first.</p>
         {q.isLoading && <Spinner />}
         {q.isError && <ErrorBox title="Couldn't load the activity" detail={errText(q.error)} />}
@@ -126,7 +135,7 @@ export function ActivityPage() {
                 {agoFrom(it.at)}
               </time>
               <span className="min-w-0 [overflow-wrap:anywhere]">{activityText(it)}</span>
-              <span className="text-xs">
+              <span className="min-w-0 text-xs [overflow-wrap:anywhere]">
                 <Owner id={it.user_id} names={names} />
               </span>
             </li>
@@ -146,7 +155,7 @@ export function ErrorsPage() {
   const q = useQuery({ queryKey: ["admin", "fleet", "errors"], queryFn: fleet.errors, retry: 0 });
   const names = useUsersByIds(q.data?.kinds.flatMap((k) => k.user_ids) ?? []).byId;
   return (
-    <div data-admin-errors className="space-y-4">
+    <div data-admin-errors className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
       {q.isLoading && <Spinner />}
       {q.isError && <ErrorBox title="Couldn't load the errors" detail={errText(q.error)} />}
       {q.data && (
