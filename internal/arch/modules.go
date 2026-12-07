@@ -24,6 +24,7 @@ var modules = map[string]string{
 	// the signup source vocabulary.
 	"internal/email": "platform", "internal/emailshell": "platform", "internal/iosapp": "platform", "internal/ai": "platform", "internal/offpeak": "platform", "internal/stateprice": "platform",
 	"internal/signupsource": "platform", // a new account's client and source vocabulary (db stores it, oidc and api tag it)
+	"internal/deployconfig": "platform", // the RIVOLT_* settings each process reports at start (cmd/rivolt writes, api reads)
 
 	// ingest: the Rivian wire and connector.
 	"internal/rivian": "ingest", "internal/leases": "ingest", "internal/fence": "ingest", "internal/leaseguard": "platform", "internal/forward": "ingest",
