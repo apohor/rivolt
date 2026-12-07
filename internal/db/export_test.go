@@ -68,7 +68,6 @@ func AdminVehiclesFilterQueryForTest(f AdminVehicleFilter, limit int) (string, [
 	return adminVehiclesQuery(f, "", limit)
 }
 
-// StuckSessionsQueryForTest is the Errors page's stuck-session account list, for its EXPLAIN check.
-func StuckSessionsQueryForTest() string {
-	return `SELECT user_id FROM (` + stuckSessionUsers("$1") + `) s GROUP BY user_id ORDER BY max(at) DESC, user_id LIMIT 20`
-}
+// StuckSessionsQueriesForTest are the Errors page's stuck-session count and account list, the strings
+// AdminFleetErrors runs, for their EXPLAIN check.
+func StuckSessionsQueriesForTest() (count, users string) { return stuckCountQuery, stuckUsersQuery }

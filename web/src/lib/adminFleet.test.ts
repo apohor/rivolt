@@ -31,7 +31,8 @@ describe("the admin fleet pages' text", () => {
   it("explains each error kind and links the users list filter where there is one", () => {
     const e = { import_window_hours: 168, no_data_after_hours: 2 };
     expect(errorKindInfo("reauth_needed", e).listPath).toBe("/admin/users?f=reauth");
-    expect(errorKindInfo("stuck_session", { ...e, stuck_after_hours: 1 })).toMatchObject({ title: "Stuck drives or charges", about: expect.stringContaining("1 h or more") });
+    expect(errorKindInfo("stuck_session", { ...e, stuck_after_minutes: 90 })).toMatchObject({ title: "Stuck drives or charges", about: expect.stringContaining("not updated for 1 h 30 min or more") });
+    expect(errorKindInfo("stuck_session", { ...e, stuck_after_minutes: 120 }).about).toContain("for 2 h or more");
     expect(errorKindInfo("stuck_session", e).listPath).toBeUndefined();
     expect(errorKindInfo("no_data", e)).toMatchObject({ listPath: "/admin/users?f=nodata", about: expect.stringContaining("2 h") });
     expect(errorKindInfo("import_failed", e)).toMatchObject({ about: expect.stringContaining("7 days") });

@@ -183,33 +183,39 @@ func TestStuckSessionsPlan(t *testing.T) {
 	if _, err := pool.ExecContext(ctx, `ANALYZE drives; ANALYZE charges`); err != nil {
 		t.Fatal(err)
 	}
-	var raw []byte
-	if err := pool.QueryRowContext(ctx, "EXPLAIN (FORMAT JSON) "+db.StuckSessionsQueryForTest(), "3600 seconds").Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
-	var plan []struct {
-		Plan map[string]any `json:"Plan"`
-	}
-	if err := json.Unmarshal(raw, &plan); err != nil {
-		t.Fatal(err)
-	}
-	openIdx := false
-	var walk func(n map[string]any)
-	walk = func(n map[string]any) {
-		rel, _ := n["Relation Name"].(string)
-		if (rel == "drives" || rel == "charges") && n["Node Type"] == "Seq Scan" {
-			t.Fatalf("sequential scan of %s: %s", rel, raw)
+	count, users := db.StuckSessionsQueriesForTest()
+	for _, c := range []struct {
+		q    string
+		args []any
+	}{{count, []any{"5400 seconds"}}, {users, []any{20, "5400 seconds"}}} {
+		var raw []byte
+		if err := pool.QueryRowContext(ctx, "EXPLAIN (FORMAT JSON) "+c.q, c.args...).Scan(&raw); err != nil {
+			t.Fatal(err)
 		}
-		if n["Index Name"] == "drives_open_live_idx" { // an Index Scan of drives, or the Bitmap Index Scan under its Bitmap Heap Scan
-			openIdx = true
+		var plan []struct {
+			Plan map[string]any `json:"Plan"`
 		}
-		kids, _ := n["Plans"].([]any)
-		for _, k := range kids {
-			walk(k.(map[string]any))
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			t.Fatal(err)
 		}
-	}
-	walk(plan[0].Plan)
-	if !openIdx {
-		t.Fatalf("drives not read through drives_open_live_idx: %s", raw)
+		openIdx := false
+		var walk func(n map[string]any)
+		walk = func(n map[string]any) {
+			rel, _ := n["Relation Name"].(string)
+			if (rel == "drives" || rel == "charges") && n["Node Type"] == "Seq Scan" {
+				t.Fatalf("sequential scan of %s: %s", rel, raw)
+			}
+			if n["Index Name"] == "drives_open_live_idx" { // an Index Scan of drives, or the Bitmap Index Scan under its Bitmap Heap Scan
+				openIdx = true
+			}
+			kids, _ := n["Plans"].([]any)
+			for _, k := range kids {
+				walk(k.(map[string]any))
+			}
+		}
+		walk(plan[0].Plan)
+		if !openIdx {
+			t.Fatalf("drives not read through drives_open_live_idx: %s", raw)
+		}
 	}
 }

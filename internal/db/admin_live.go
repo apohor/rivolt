@@ -62,12 +62,14 @@ func liveUsers(p string) string {
 }
 
 // StuckSessionAfter is how long an open live drive or charge row may go unwritten before the Errors page calls it
-// stuck: the recorder's janitor takes such rows up after this long (rivian.StaleSessionAfter; TestStuckAfterMatchesJanitor
-// pins the two together), but only while a pod streams the account, so a stuck row usually means nothing streams it.
-const StuckSessionAfter = time.Hour
+// stuck. The recorder's janitor takes such rows up after an hour, sweeping every 10 minutes (rivian.StaleSessionAfter,
+// rivian.StaleSweepInterval), so a row it looks after is never older than 1 h 10 min; this leaves two sweeps on top
+// (TestStuckAfterOutlastsJanitor). The janitor runs only while a pod streams the account, so a stuck row usually
+// means nothing streams it.
+const StuckSessionAfter = 90 * time.Minute
 
 // stuckSessionUsers selects (user_id, at) of every open live drive or charge last written more than p ago: drives
-// from the partial index of open rows (drives_open_live_idx, 0141, whose predicate is rivolt_drive_open_live), charges
+// from the partial index of open rows (drives_open_live_idx, 0140, whose predicate is rivolt_drive_open_live), charges
 // from charges_user_open_live (0012).
 func stuckSessionUsers(p string) string {
 	return fmt.Sprintf(`SELECT user_id, ended_at AS at FROM drives WHERE rivolt_drive_open_live(source, metadata) AND ended_at < now() - %s::interval

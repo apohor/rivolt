@@ -363,8 +363,8 @@ func TestAdminFleetErrors(t *testing.T) {
 	if slices.Contains(by["no_data"].UserIDs, fresh) {
 		t.Error("no_data lists an account whose data is 10 minutes old")
 	}
-	if !strings.Contains(body, `"stuck_after_hours":1`) {
-		t.Errorf("no stuck_after_hours: %s", body)
+	if !strings.Contains(body, `"stuck_after_minutes":90`) {
+		t.Errorf("no stuck_after_minutes: %s", body)
 	}
 	if want := join([]uuid.UUID{stuckCharge, stuckDrive}); ids("stuck_session") != want {
 		t.Errorf("stuck_session ids %s, want most recent first, each once: %s", ids("stuck_session"), want)
