@@ -89,14 +89,17 @@ func TestCollectHidesCredentialShapes(t *testing.T) {
 		"tab\there",
 		"100%",
 		"https://u@rivolt.dev",
-		"https://h:x:1/a", // only safe characters, but no valid URL
+		"https://h:x:1/a",                    // only safe characters, but no valid URL
+		"rivolt.dev?token=s",                 // a query with no scheme
+		"https://hooks.example/T0/B1/abcdef", // a token in the path
+		"https://rivolt.dev/a",
 	} {
 		got := Collect([]string{"RIVOLT_BASE_URL=" + v})
 		if len(got) != 1 || got[0].Value != nil {
 			t.Errorf("%q was shown: %+v", v, got)
 		}
 	}
-	for _, v := range []string{"https://rivolt.dev", "https://admin.rivolt.dev/", "lab", "0.25", "a,b", "k=v"} {
+	for _, v := range []string{"https://rivolt.dev", "https://admin.rivolt.dev/", "http://localhost:8080", "lab", "0.25", "a,b", "k=v"} {
 		got := Collect([]string{"RIVOLT_BASE_URL=" + v})
 		if len(got) != 1 || got[0].Value == nil || *got[0].Value != v {
 			t.Errorf("%q was hidden: %+v", v, got)
