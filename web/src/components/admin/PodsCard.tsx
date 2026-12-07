@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { agoFrom } from "../../lib/adminFormat";
-import { fetchPods, podNotes, podSummary } from "../../lib/adminPods";
+import { fetchPods, podNotes, podSummary, summaryLine } from "../../lib/adminPods";
 import { Card, ErrorBox, Spinner } from "../ui";
 
 // "Streaming by pod" above the Vehicles list: how many vehicles and account groups each pod streams now, against
@@ -17,8 +17,7 @@ export function PodsCard() {
         {p && sum && (
           <>
             <p data-pods-summary className="tabular-nums text-neutral-300">
-              {sum.vehicles} {sum.vehicles === 1 ? "vehicle" : "vehicles"} on {sum.running} running {sum.running === 1 ? "pod" : "pods"}
-              {sum.running > 1 ? `, even split ${sum.even} each` : ""}
+              {summaryLine(sum)}
             </p>
             {p.pods.length === 0 ? (
               <p className="text-neutral-400">No pod is streaming.</p>

@@ -47,6 +47,13 @@ func TestAdminVehiclesList(t *testing.T) {
 		}
 		ids[rid] = id
 	}
+	// fl-a is also linked to a second account (one Rivian vehicle, two vehicle rows): the Streaming filter lists both
+	// rows, so the header's streaming count must count both too.
+	coOwner, err := db.EnsureUser(ctx, pool, "vehicles-co-owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id, model, model_year, vin, created_at) VALUES ($1, 'fl-a', 'R1S', 2025, '7FCTGAAL0SN000009', $2)`, coOwner, now.Add(-10*time.Hour))
 	// a: streamed, fresh data, driving now (an open live drive written a minute ago). b: streamed, data 2 days
 	// old (quiet), asleep, and an open live charge last written 30 minutes ago (a stalled feed: not charging now).
 	// c: charging now (an open live charge written a minute ago), and a fresh drive that is closed (not driving).
@@ -178,7 +185,7 @@ func TestAdminVehiclesList(t *testing.T) {
 			q = "limit=100&filter=" + filter + "&after=" + p.Next
 		}
 	}
-	if g := (db.AdminFleetNow{Streaming: fleetCount("streaming"), Driving: fleetCount("driving"), Charging: fleetCount("charging")}); *first.Now != g || g.Driving < 1 || g.Charging < 1 {
+	if g := (db.AdminFleetNow{Streaming: fleetCount("streaming"), Driving: fleetCount("driving"), Charging: fleetCount("charging")}); *first.Now != g || g.Streaming < 3 || g.Driving < 1 || g.Charging < 1 {
 		t.Fatalf("counts %+v, filters list %+v", *first.Now, g)
 	}
 	for _, bad := range []string{"filter=moon", "after=not-a-cursor"} {

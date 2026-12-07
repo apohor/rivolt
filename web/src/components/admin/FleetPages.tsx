@@ -83,7 +83,7 @@ export function VehiclesPage() {
                 {v.quiet && <Badge tone="bad">no data 2h+</Badge>}
                 {v.driving && <Badge tone="info">driving</Badge>}
                 {v.open_charge && <Badge tone="info">charging</Badge>}
-                {v.power_state === "sleep" && !v.driving && !v.open_charge && <span className="text-neutral-400">asleep</span>}
+                {v.streaming && v.power_state === "sleep" && !v.driving && !v.open_charge && <span className="text-neutral-400">asleep</span>}
                 {v.sleep_safe && <Badge tone="info">sleep-safe</Badge>}
               </div>
             </li>

@@ -157,7 +157,8 @@ SELECT p.*,
 }
 
 // AdminFleetNow is how many vehicles are streaming, driving and charging now: the Vehicles page's header. Each count
-// reads only the open rows or the live leases, never every vehicle.
+// reads only the open rows or the live leases, never every vehicle. Each counts vehicle rows, the rows its filter
+// lists: one Rivian vehicle linked to two accounts is two rows, and two streamed (vehicles_rivian_vehicle_id_idx, 0141).
 type AdminFleetNow struct {
 	Streaming int `json:"streaming"`
 	Driving   int `json:"driving"`
@@ -168,7 +169,7 @@ type AdminFleetNow struct {
 func CountFleetNowForAdmin(ctx context.Context, d *sql.DB) (AdminFleetNow, error) {
 	var c AdminFleetNow
 	err := d.QueryRowContext(ctx, `
-SELECT (SELECT count(DISTINCT vehicle_id) FROM subscription_leases WHERE expires_at > now()),
+SELECT (SELECT count(*) FROM vehicles v WHERE v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())),
        (SELECT count(*) FROM (SELECT DISTINCT user_id, vehicle_id FROM (`+liveDrives("$1")+`) d) dd),
        (SELECT count(*) FROM (SELECT DISTINCT user_id, vehicle_id FROM (`+liveCharges("$1")+`) c) cc)`,
 		pgInterval(LiveMaxAge)).Scan(&c.Streaming, &c.Driving, &c.Charging)

@@ -45,12 +45,13 @@ func TestSummary(t *testing.T) {
 			}
 			return false
 		}
-		// Every Rivian query must be held to this release's namespace: one Prometheus scrapes prod, preview, demo
-		// and the admin sites. An unscoped one gets an error, so the section would read unavailable.
-		const sel = `{namespace="rivolt"}`
+		// Every query must be held to this release's namespace: one Prometheus scrapes prod, preview, demo and the
+		// admin sites. An unscoped one, or one scoped to the default "rivolt", gets an error, so its section would
+		// read unavailable. The namespace is not the default so a hardcoded "rivolt" cannot pass.
+		const sel = `{namespace="rivolt-preview"}`
 		switch {
-		case strings.Contains(q, "rivolt_rivian_") && !strings.Contains(q, sel):
-			http.Error(w, "unscoped rivian query", 500)
+		case !strings.Contains(q, `namespace="rivolt-preview"`):
+			http.Error(w, "query not scoped to the namespace", 500)
 		case strings.Contains(q, "rivolt_rivian_results_total"+sel+"[15m]"):
 			if !fail("results") {
 				_, _ = w.Write([]byte(promBody(row(`"class":"success"`, "3"), row(`"class":"outage"`, "9"))))
@@ -99,7 +100,7 @@ func TestSummary(t *testing.T) {
 	}))
 	defer am.Close()
 
-	s := New(Config{Version: "v1.2.3", AlertmanagerURL: am.URL + "/", PrometheusURL: prom.URL, Namespace: "rivolt"})
+	s := New(Config{Version: "v1.2.3", AlertmanagerURL: am.URL + "/", PrometheusURL: prom.URL, Namespace: "rivolt-preview"})
 	now := time.Date(2026, 10, 18, 20, 0, 0, 0, time.UTC)
 	s.now = func() time.Time { return now }
 	backupTS.Store(strconv.FormatInt(now.Add(-58592*time.Second).Unix(), 10))
@@ -180,7 +181,7 @@ func TestSummary(t *testing.T) {
 	// The queries are scoped to the configured namespace.
 	var scoped int
 	for _, q := range firstQueries {
-		if strings.Contains(q, `namespace="rivolt"`) {
+		if strings.Contains(q, `namespace="rivolt-preview"`) {
 			scoped++
 		}
 	}

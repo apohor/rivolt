@@ -33,6 +33,10 @@ type AdminPod struct {
 	// Late counts its vehicle leases past half their lifetime since the last renew (the pods renew at a quarter): the
 	// pod is falling behind on them, and they will move to another pod if it stays behind.
 	Late int `json:"late"`
+	// Stale: it has a lease_pods row, but the last renew is older than PodSeenWithin, and it still holds leases (a pod
+	// with an old row and no lease is not listed). It stopped registering, or it is gone and its leases have not run
+	// out yet.
+	Stale bool `json:"stale"`
 }
 
 // AdminPods is the whole split.
@@ -47,14 +51,15 @@ type AdminPods struct {
 func AdminFleetPods(ctx context.Context, d *sql.DB) (AdminPods, error) {
 	out := AdminPods{Pods: []AdminPod{}}
 	rows, err := d.QueryContext(ctx, `
-WITH p AS (SELECT pod_id, generation, started_at, seen_at, draining FROM lease_pods WHERE seen_at > now() - $1::interval),
+WITH p AS (SELECT pod_id, generation, started_at, seen_at, draining, seen_at > now() - $1::interval AS fresh FROM lease_pods),
      v AS (SELECT pod_id, count(*) AS n, count(*) FILTER (WHERE acquired_at > now() - $2::interval) AS moved,
                    count(*) FILTER (WHERE now() - renewed_at > (expires_at - renewed_at) / 2) AS late
              FROM subscription_leases WHERE expires_at > now() GROUP BY pod_id),
      g AS (SELECT pod_id, count(*) AS n FROM account_leases WHERE pod_id IS NOT NULL AND expires_at > now() GROUP BY pod_id)
 SELECT pod_id, COALESCE(p.generation, ''), p.started_at, p.seen_at, COALESCE(p.draining, false),
-       COALESCE(v.n, 0), COALESCE(g.n, 0), COALESCE(v.moved, 0), COALESCE(v.late, 0)
+       COALESCE(v.n, 0), COALESCE(g.n, 0), COALESCE(v.moved, 0), COALESCE(v.late, 0), p.fresh IS FALSE
   FROM p FULL JOIN v USING (pod_id) FULL JOIN g USING (pod_id)
+ WHERE p.fresh OR v.n IS NOT NULL OR g.n IS NOT NULL
  ORDER BY COALESCE(v.n, 0) DESC, pod_id`, pgInterval(PodSeenWithin), pgInterval(MovedWithin))
 	if err != nil {
 		return out, fmt.Errorf("admin fleet pods: %w", err)
@@ -63,7 +68,7 @@ SELECT pod_id, COALESCE(p.generation, ''), p.started_at, p.seen_at, COALESCE(p.d
 	for rows.Next() {
 		var p AdminPod
 		var started, seen sql.NullTime
-		if err := rows.Scan(&p.Pod, &p.Generation, &started, &seen, &p.Draining, &p.Vehicles, &p.Accounts, &p.MovedIn, &p.Late); err != nil {
+		if err := rows.Scan(&p.Pod, &p.Generation, &started, &seen, &p.Draining, &p.Vehicles, &p.Accounts, &p.MovedIn, &p.Late, &p.Stale); err != nil {
 			return out, fmt.Errorf("admin fleet pods: %w", err)
 		}
 		p.StartedAt, p.SeenAt = timePtr(started), timePtr(seen)
