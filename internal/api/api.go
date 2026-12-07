@@ -1627,6 +1627,7 @@ func New(d Deps) http.Handler {
 				}
 				r.Get("/config", handleAdminConfigGet(cfgStore))
 				r.Get("/config/history/{audit_id}", handleAdminConfigHistory(cfgStore))
+				r.Get("/config/deploy", handleAdminDeployConfig(d.SystemDB))
 				for _, e := range adminconfig.Entries {
 					if e.Editable {
 						r.With(audit(configAuditSpec(cfgStore, e))).
