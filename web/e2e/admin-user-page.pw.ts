@@ -27,7 +27,7 @@ const DETAIL = {
   signup_request: { requested_at: ago(31 * D), decided_at: ago(30 * D), status: "approved", message: "I have an R1S" },
 };
 
-async function open(page: Page, url: string) {
+async function open(page: Page, url: string, setup?: (page: Page, calls: string[]) => Promise<void>) {
   const calls: string[] = [];
   await stubApi(page);
   await stubAdminUsers(page, USERS);
@@ -39,7 +39,26 @@ async function open(page: Page, url: string) {
   });
   await page.route("**/api/admin/users/*/role", (r) => { calls.push(`role ${r.request().postData()}`); return r.fulfill({ json: { ok: true } }); });
   await page.route("**/api/admin/users/*/disabled", (r) => { calls.push(`disabled ${r.request().postData()}`); return r.fulfill({ json: { ok: true } }); });
+  // The monitoring cards: errors, sessions (revocable), and the Timeline in two pages.
+  await page.route("**/api/admin/users/*/errors", (r) =>
+    r.fulfill({ json: { reauth: { needed: true, reason: "refresh token rejected", at: ago(26 * H) }, failed_imports: [{ id: "i1", at: ago(3 * D), source: "electrafi", error: "bad header", undone: false }], receipts: { last_attempt_at: ago(H), last_error: "upstream 503" } } }),
+  );
+  await page.route("**/api/admin/users/*/sessions", (r) =>
+    r.fulfill({ json: { can_revoke: true, items: [{ id: "s1", client: "web", device: "Safari on Mac", created_at: ago(5 * D), last_seen_at: ago(H), expires_at: ago(-20 * D) }, { id: "s2", client: "app", created_at: ago(9 * D), last_seen_at: ago(2 * D), expires_at: ago(-20 * D) }] } }),
+  );
+  await page.route("**/api/admin/users/*/sessions/*/revoke", (r) => { calls.push(`revoke ${new URL(r.request().url()).pathname.split("/")[6]}`); return r.fulfill({ json: { revoked: true } }); });
+  await page.route("**/api/admin/users/*/timeline**", (r) => {
+    const before = new URL(r.request().url()).searchParams.get("before");
+    if (!before) return r.fulfill({ json: { items: [
+      { at: ago(2 * H), key: "00000000000000000001", kind: "admin", detail: { action: "user.sync_rivian", outcome: "ok" } },
+      { at: ago(5 * H), key: "c1", kind: "charge", detail: { minutes: 95, kwh: 40.1, state: "charging_complete" } },
+      { at: ago(26 * H), key: "u3", kind: "reauth_needed" },
+    ], next_before: "2026-01-01T00:00:00Z~reauth_needed~a+b&c#d%e" } });
+    calls.push(`timeline before ${before}`);
+    return r.fulfill({ json: { items: [{ at: ago(30 * D), key: "u2", kind: "signup" }], next_before: null } });
+  });
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [{ id: 1, at: ago(2 * H), actor_user_id: "a1", action: "user.sync_rivian", target_type: "user", target_id: "u2", target_user_id: "u2", details: {}, ip: "1.2.3.4", outcome: "ok", status: 200 }], next_before: null } }));
+  if (setup) await setup(page, calls); // registered last, so these routes win
   await page.goto(url);
   return calls;
 }
@@ -160,3 +179,135 @@ test("the last admin can be neither demoted, disabled nor deleted", async ({ pag
   await expect(acts.getByRole("button", { name: /Delete user/ })).toBeDisabled();
 });
 
+
+test("monitoring: errors, sessions revoke after a confirm, and the Timeline pages older", async ({ page }) => {
+  const calls = await open(page, "/admin/users/u2");
+  const errors = page.locator("[data-user-errors]");
+  await expect(page.getByText("Errors (3)")).toBeVisible();
+  await expect(errors.locator("[data-error=reauth]")).toContainText("Rivian needs a new sign-in, since 1d ago");
+  await expect(errors.locator("[data-error=reauth]")).toContainText("refresh token rejected");
+  await expect(errors.locator("[data-error=receipts]")).toContainText("Receipts sync failing (last try 1h ago, never succeeded)");
+  await expect(errors.locator("[data-error=imports]")).toContainText("3d ago · electrafi");
+
+  const sessions = page.locator("[data-user-sessions]");
+  await expect(page.getByText("Sessions (2)")).toBeVisible();
+  await expect(sessions.locator("[data-session=s1]")).toContainText("Safari on Mac");
+  await expect(sessions.locator("[data-session=s2]")).toContainText("App");
+  await sessions.locator("[data-session=s1]").getByRole("button", { name: "Revoke…" }).click();
+  await expect(page.getByRole("alertdialog")).toContainText("Sign Quiet out of Safari on Mac?");
+  await page.getByRole("button", { name: "Back" }).click();
+  expect(calls.filter((c) => c.startsWith("revoke"))).toEqual([]);
+  await sessions.locator("[data-session=s1]").getByRole("button", { name: "Revoke…" }).click();
+  await page.getByRole("button", { name: "Revoke session" }).click();
+  await expect.poll(() => calls.filter((c) => c.startsWith("revoke"))).toEqual(["revoke s1"]);
+
+  const tl = page.locator("[data-user-timeline]");
+  await expect(tl.locator("li")).toHaveText([/Admin: Sync Rivian/, /Charge · 1 h 35 min · 40.1 kWh · charging complete/, /Rivian sign-in needed again/]);
+  await tl.getByRole("button", { name: "Load older" }).click();
+  await expect(tl.locator("li").last()).toContainText("Signed up");
+  expect(calls).toContain("timeline before 2026-01-01T00:00:00Z~reauth_needed~a+b&c#d%e"); // the cursor arrives exactly as sent
+  await expect(tl.getByRole("button", { name: "Load older" })).toHaveCount(0);
+});
+
+const axe = async (page: Page) => {
+  const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
+  const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
+  expect(summary, summary.join("\n")).toEqual([]);
+};
+
+test("revoke: a double click posts once, other buttons wait, then a status line takes focus and the list refreshes", async ({ page }) => {
+  let revoked = false;
+  const calls = await open(page, "/admin/users/u2", async (p, c) => {
+    await p.route("**/api/admin/users/*/sessions/*/revoke", async (r) => {
+      c.push("revoke");
+      await new Promise((ok) => setTimeout(ok, 700));
+      revoked = true;
+      return r.fulfill({ json: { revoked: true } });
+    });
+    await p.route("**/api/admin/users/*/sessions", (r) =>
+      r.fulfill({ json: { can_revoke: true, items: [
+        ...(revoked ? [] : [{ id: "s1", client: "web", device: "Safari on Mac", created_at: ago(5 * D), last_seen_at: ago(H), expires_at: ago(-20 * D) }]),
+        { id: "s2", client: "web", created_at: ago(9 * D), last_seen_at: ago(2 * D), expires_at: ago(-20 * D) },
+      ] } }),
+    );
+  });
+  const sessions = page.locator("[data-user-sessions]");
+  await expect(sessions.locator("[data-session=s2]")).toContainText("Web browser");
+  await sessions.locator("[data-session=s1]").getByRole("button", { name: "Revoke…" }).click();
+  const dlg = page.getByRole("alertdialog", { name: "Sign Quiet out of Safari on Mac? They will need to sign in again there." });
+  await expect(dlg).toBeFocused();
+  await dlg.getByRole("button", { name: "Revoke session" }).dblclick();
+  await expect(sessions.locator("[data-session=s2]").getByRole("button", { name: "Revoke…" })).toBeDisabled(); // while the first is in flight
+  const done = sessions.getByRole("status");
+  await expect(done).toHaveText("Signed Quiet out of Safari on Mac.");
+  await expect(done).toBeFocused();
+  expect(calls.filter((c) => c === "revoke")).toEqual(["revoke"]);
+  await expect(sessions.locator("[data-session=s1]")).toHaveCount(0); // refreshed
+  await expect(page.getByText("Sessions (1)")).toBeVisible();
+});
+
+test("revoke: Back returns focus to the row's button; a refused revoke says so, never 'signed out', and clears on the next try", async ({ page }) => {
+  await open(page, "/admin/users/u2", async (p) => {
+    await p.route("**/api/admin/users/*/sessions/*/revoke", (r) => r.fulfill({ status: 404, json: { error: "no such live session for this user" } }));
+  });
+  const sessions = page.locator("[data-user-sessions]");
+  const btn = sessions.locator("[data-session=s2]").getByRole("button", { name: "Revoke…" });
+  await btn.click();
+  await expect(page.getByRole("alertdialog")).toContainText("Sign Quiet out of App?");
+  await page.getByRole("button", { name: "Back" }).click();
+  await expect(btn).toBeFocused();
+  await btn.click();
+  await page.getByRole("button", { name: "Revoke session" }).click();
+  await expect(sessions.getByRole("alert")).toContainText("Couldn't revoke the session");
+  await expect(sessions.getByRole("alert")).toContainText("no such live session");
+  await expect(sessions.locator("[data-revoked]")).toHaveCount(0);
+  await btn.click(); // a new try starts clean
+  await expect(sessions.getByRole("alert")).toHaveCount(0);
+});
+
+test("the monitoring cards' error states say so, and pass axe", async ({ page }) => {
+  await open(page, "/admin/users/u2", async (p) => {
+    for (const path of ["errors", "sessions", "timeline**"]) await p.route(`**/api/admin/users/*/${path}`, (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  });
+  await expect(page.locator("[data-user-errors]").getByRole("alert")).toContainText("Couldn't load the errors");
+  await expect(page.locator("[data-user-sessions]").getByRole("alert")).toContainText("Couldn't load the sessions");
+  await expect(page.locator("[data-user-timeline]").getByRole("alert")).toContainText("Couldn't load the timeline");
+  await axe(page);
+});
+
+test("the monitoring cards' empty states, and pass axe; undone imports alone are not errors", async ({ page }) => {
+  await open(page, "/admin/users/u2", async (p) => {
+    await p.route("**/api/admin/users/*/errors", (r) => r.fulfill({ json: { reauth: { needed: false }, failed_imports: [{ id: "i9", at: ago(D), source: "teslafi", error: "bad row", undone: true }] } }));
+    await p.route("**/api/admin/users/*/sessions", (r) => r.fulfill({ json: { can_revoke: true, items: [] } }));
+    await p.route("**/api/admin/users/*/timeline**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
+  });
+  await expect(page.locator("[data-errors-none]")).toHaveText("Nothing failing for this account right now; the failed imports below were undone.");
+  await expect(page.getByText("Errors", { exact: true })).toBeVisible();
+  await expect(page.locator("[data-user-sessions]")).toContainText("No live sessions.");
+  await expect(page.locator("[data-user-timeline]")).toContainText("Nothing recorded yet.");
+  await axe(page);
+});
+
+test("390: server text is shown as text and long tokens never widen the page", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
+  const page = await ctx.newPage();
+  const long = "x".repeat(400);
+  await open(page, "/admin/users/u2", async (p) => {
+    await p.route("**/api/admin/users/*/errors", (r) => r.fulfill({ json: {
+      reauth: { needed: true, reason: `<b>bold</b>${long}`, at: ago(H) },
+      failed_imports: [{ id: "i1", at: ago(D), source: "electrafi", error: `<img src=x onerror="window.__pwned=1">${long}`, undone: false }],
+      receipts: { last_attempt_at: ago(H), last_error: long },
+    } }));
+    await p.route("**/api/admin/users/*/sessions", (r) => r.fulfill({ json: { can_revoke: true, items: [{ id: "s1", client: "web", device: long, created_at: ago(D), last_seen_at: ago(H), expires_at: ago(-D) }] } }));
+    await p.route("**/api/admin/users/*/timeline**", (r) => r.fulfill({ json: { items: [{ at: ago(H), key: "v1", kind: "vehicle_added", detail: { model: long } }], next_before: null } }));
+  });
+  const errors = page.locator("[data-user-errors]");
+  await expect(errors.locator("[data-error=reauth]")).toContainText("<b>bold</b>");
+  await expect(errors.locator("b")).toHaveCount(0);
+  await expect(errors.locator("[data-error=imports]")).toContainText('<img src=x onerror="window.__pwned=1">');
+  await expect(errors.locator("img")).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
+  await expect(page.locator("[data-user-timeline] li")).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+  await ctx.close();
+});
