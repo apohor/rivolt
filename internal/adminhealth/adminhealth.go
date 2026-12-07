@@ -315,7 +315,13 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 	}
 	// The last 15 minutes run beside the 24 h queries, so the slow 24 h reads do not use up the shared deadline first.
 	nowCh := make(chan *RivianNow, 1)
-	go func() { nowCh <- s.rivianNow(ctx) }()
+	go func() {
+		// Its own goroutine is outside compute's per-section recover: a panic here leaves the 15 min part out, and
+		// the send still happens so the 24 h part never waits on it.
+		var n *RivianNow
+		defer func() { _ = recover(); nowCh <- n }()
+		n = s.rivianNow(ctx)
+	}()
 	// One Prometheus scrapes every Rivolt namespace (prod, preview, demo, the admin sites): each query is held to this
 	// release's (Config.Namespace), or preview's card would show prod's calls and pods.
 	sel := s.nsSel()

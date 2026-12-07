@@ -25,7 +25,7 @@ const PAGE1 = [
   V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-api-2b1", quiet: true, power_state: "sleep" }),
 ];
 const NOW = { streaming: 2, driving: 1, charging: 1 };
-const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true })];
+const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true, power_state: "sleep" })];
 
 const PODS = {
   seen_within_seconds: 120,
@@ -36,6 +36,10 @@ const PODS = {
     { pod: "rivolt-api-7c9f6d8b5-k8wq1", generation: "7c9f6d8b5", started_at: ago(3 * H), seen_at: ago(9_000), draining: false, vehicles: 3, accounts: 3, moved_in: 0, late: 1 },
     { pod: "rivolt-api-5b2a1c9d7-old11", generation: "5b2a1c9d7", started_at: ago(30 * H), seen_at: ago(20_000), draining: true, vehicles: 0, accounts: 0, moved_in: 0, late: 0 },
   ],
+};
+const PODS_STALE = {
+  ...PODS,
+  pods: [...PODS.pods, { pod: "rivolt-api-5b2a1c9d7-gone2", generation: "5b2a1c9d7", started_at: ago(30 * H), seen_at: ago(10 * 60_000), draining: false, stale: true, vehicles: 1, accounts: 1, moved_in: 0, late: 0 }],
 };
 
 async function open(page: Page, url: string, setup?: (page: Page, calls: string[]) => Promise<void>) {
@@ -89,6 +93,7 @@ for (const theme of ["dark", "light"] as const) {
         await open(page, url);
         await expect(page.locator(sel)).toBeVisible();
         await expect(page.locator(sel).getByRole("link", { name: "Quiet" }).first()).toBeVisible(); // owner names, looked up by id
+        if (name === "vehicles") await expect(page.locator("[data-admin-pods] [data-pod]")).toHaveCount(3); // the pods card is in the shot and the checks
         expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
         const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
@@ -111,6 +116,7 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   await expect(list.locator("[data-vehicle=v2]")).toContainText("asleep");
   await list.getByRole("button", { name: "Load more" }).click();
   await expect(list.locator("[data-vehicle=v3]")).toContainText("R1T 2025");
+  await expect(list.locator("[data-vehicle=v3]")).not.toContainText("asleep"); // its last frame said sleep, but nobody streams it: unknown now
   await expect(list.locator("[data-vehicle=v3]")).toContainText("charging");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("sleep-safe");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("not streaming");
@@ -285,8 +291,10 @@ test("390: long unbroken names and texts never widen the page", async ({ browser
     await stubAdminUsers(p, USERS.map((u) => ({ ...u, display_name: `${u.display_name}${long}` })));
     await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 3, user_ids: ["u3", "u2"], reasons: [{ reason: long + long, count: 3 }] }] } }));
     await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "i1", kind: "import", user_id: "u2", detail: { source: long, failed: true } }] } }));
+    await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: { ...PODS, pods: PODS.pods.map((x) => ({ ...x, pod: x.pod + long, generation: long })) } }));
   });
   await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toContainText(long);
+  await expect(page.locator("[data-admin-pods] [data-pod]").first()).toContainText(long);
   await noSideScroll(page);
   await page.goto("/admin/activity");
   await expect(page.locator("[data-admin-activity] li")).toContainText(long);
@@ -323,6 +331,16 @@ test("vehicles: streaming by pod shows each pod's share against the even split, 
   await expect(card.locator("[data-pod=rivolt-api-5b2a1c9d7-old11]")).toContainText("draining");
   await expect(card.locator("[data-pods-unheld]")).toHaveText("2 vehicles lost their pod in the last hour and are not streamed now.");
   await expect(page.locator("[data-admin-vehicles]")).toBeVisible(); // the list still follows
+  await axe(page);
+});
+
+test("vehicles: a pod that stopped registering but still holds a vehicle is marked, and the summary counts it apart", async ({ page }) => {
+  await open(page, "/admin/vehicles", async (p) => {
+    await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: PODS_STALE }));
+  });
+  const card = page.locator("[data-admin-pods]");
+  await expect(card.locator("[data-pods-summary]")).toHaveText("9 vehicles: 8 on 2 running pods, 1 on draining, stale or unregistered pods; even split 5 each");
+  await expect(card.locator("[data-pod=rivolt-api-5b2a1c9d7-gone2]")).toContainText("stopped registering, last seen 10m ago");
   await axe(page);
 });
 
