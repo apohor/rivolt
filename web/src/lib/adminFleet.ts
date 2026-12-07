@@ -40,7 +40,7 @@ export type ActivityItem = { at: string; key: string; kind: ActivityKind; user_i
 export type ActivityPage = { items: ActivityItem[]; next_before: string | null; window_hours: number };
 
 export type FleetErrorKind = { kind: string; count: number; user_ids: string[]; reasons?: { reason: string; count: number }[] };
-export type FleetErrors = { kinds: FleetErrorKind[]; sample: number; import_window_hours: number; no_data_after_hours: number };
+export type FleetErrors = { kinds: FleetErrorKind[]; sample: number; import_window_hours: number; no_data_after_hours: number; stuck_after_hours?: number };
 
 export const fleet = {
   vehicles: (f: VehicleFilter, after?: string) =>
@@ -85,7 +85,7 @@ export function activityText(it: ActivityItem): string {
 }
 
 // What each Errors kind is called, what it means, and the users list filter that shows all of it (when one does).
-export function errorKindInfo(kind: string, e: Pick<FleetErrors, "import_window_hours" | "no_data_after_hours">): { title: string; about: string; listPath?: string } {
+export function errorKindInfo(kind: string, e: Pick<FleetErrors, "import_window_hours" | "no_data_after_hours" | "stuck_after_hours">): { title: string; about: string; listPath?: string } {
   switch (kind) {
     case "reauth_needed":
       return { title: "Rivian sign-in needed", about: "Accounts whose Rivian session was rejected: nothing records until they sign in again.", listPath: "/admin/users?f=reauth" };
@@ -95,6 +95,11 @@ export function errorKindInfo(kind: string, e: Pick<FleetErrors, "import_window_
       return { title: "Failed imports", about: `Accounts with an import that failed in the last ${Math.round(e.import_window_hours / 24)} days.` };
     case "receipts_failed":
       return { title: "Receipts sync failing", about: "Accounts whose last Rivian receipts sync ended in an error." };
+    case "stuck_session":
+      return {
+        title: "Stuck drives or charges",
+        about: `An open drive or charge not updated for ${e.stuck_after_hours ?? 1} h or more. The cleanup closes these only while a pod streams the account, so most mean nothing streams it now.`,
+      };
     default:
       return { title: kind.replace(/_/g, " "), about: "" };
   }

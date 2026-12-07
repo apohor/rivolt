@@ -60,3 +60,17 @@ var liveAgeSQL = fmt.Sprintf("'%d seconds'", int(LiveMaxAge/time.Second))
 func liveUsers(p string) string {
 	return `SELECT user_id FROM (` + liveDrives(p) + `) ld UNION SELECT user_id FROM (` + liveCharges(p) + `) lc`
 }
+
+// StuckSessionAfter is how long an open live drive or charge row may go unwritten before the Errors page calls it
+// stuck: the recorder's janitor takes such rows up after this long (rivian.StaleSessionAfter; TestStuckAfterMatchesJanitor
+// pins the two together), but only while a pod streams the account, so a stuck row usually means nothing streams it.
+const StuckSessionAfter = time.Hour
+
+// stuckSessionUsers selects (user_id, at) of every open live drive or charge last written more than p ago: drives
+// from the partial index of open rows (drives_open_live_idx, 0141, whose predicate is rivolt_drive_open_live), charges
+// from charges_user_open_live (0012).
+func stuckSessionUsers(p string) string {
+	return fmt.Sprintf(`SELECT user_id, ended_at AS at FROM drives WHERE rivolt_drive_open_live(source, metadata) AND ended_at < now() - %s::interval
+	 UNION ALL
+	 SELECT user_id, ended_at FROM charges WHERE source = 'live' AND final_state IN %s AND ended_at < now() - %s::interval`, p, openLiveChargeStates, p)
+}

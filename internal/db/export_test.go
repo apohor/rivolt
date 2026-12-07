@@ -67,3 +67,8 @@ func ActivityQueryForTest() string { return activityQuery() }
 func AdminVehiclesFilterQueryForTest(f AdminVehicleFilter, limit int) (string, []any, error) {
 	return adminVehiclesQuery(f, "", limit)
 }
+
+// StuckSessionsQueryForTest is the Errors page's stuck-session account list, for its EXPLAIN check.
+func StuckSessionsQueryForTest() string {
+	return `SELECT user_id FROM (` + stuckSessionUsers("$1") + `) s GROUP BY user_id ORDER BY max(at) DESC, user_id LIMIT 20`
+}

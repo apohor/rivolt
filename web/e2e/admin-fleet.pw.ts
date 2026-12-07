@@ -54,11 +54,12 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
     ] } });
   });
   await page.route("**/api/admin/fleet/errors", (r) =>
-    r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [
+    r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, stuck_after_hours: 1, kinds: [
       { kind: "reauth_needed", count: 31, user_ids: ["u3"], reasons: [{ reason: "refresh token rejected", count: 29 }, { reason: "", count: 2 }] },
       { kind: "no_data", count: 1, user_ids: ["u2"] },
       { kind: "import_failed", count: 0, user_ids: [] },
       { kind: "receipts_failed", count: 1, user_ids: ["a1"] },
+      { kind: "stuck_session", count: 2, user_ids: ["u2", "u3"] },
     ] } }),
   );
   if (setup) await setup(page, calls); // registered last, so these routes win
@@ -137,6 +138,11 @@ test("errors: counts, reauth reasons, the accounts, and the full list in Users",
   await expect(reauth).toContainText("1 of 31 shown.");
   await expect(page.locator("[data-error-kind=import_failed]")).toContainText("None.");
   await expect(page.locator("[data-error-kind=receipts_failed]").getByRole("link", { name: "Owner" })).toBeVisible();
+  const stuck = page.locator("[data-error-kind=stuck_session]");
+  await expect(page.getByText("Stuck drives or charges (2)")).toBeVisible();
+  await expect(stuck).toContainText("not updated for 1 h or more");
+  await expect(stuck.getByRole("link", { name: "Quiet" })).toBeVisible();
+  await expect(stuck.getByRole("link", { name: "See all in Users" })).toHaveCount(0);
   await reauth.getByRole("link", { name: "See all in Users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?f=reauth$/);
 });
