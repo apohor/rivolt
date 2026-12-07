@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -55,6 +56,10 @@ type Var struct {
 	Value *string `json:"value,omitempty"`
 }
 
+// serviceLink matches the variables Kubernetes adds for a Service named
+// rivolt (RIVOLT_SERVICE_HOST, RIVOLT_PORT_8080_TCP_ADDR, ...): not settings.
+var serviceLink = regexp.MustCompile(`^RIVOLT_(SERVICE_(HOST|PORT)|PORT)(_|$)`)
+
 // Collect reads the RIVOLT_* settings from environ (os.Environ's form),
 // sorted by name. An empty value is left out, as the code reads it as unset.
 func Collect(environ []string) []Var {
@@ -62,12 +67,12 @@ func Collect(environ []string) []Var {
 	var out []Var
 	for _, kv := range environ {
 		name, val, ok := strings.Cut(kv, "=")
-		if !ok || !strings.HasPrefix(name, "RIVOLT_") || seen[name] || strings.TrimSpace(val) == "" {
+		if !ok || !strings.HasPrefix(name, "RIVOLT_") || serviceLink.MatchString(name) || seen[name] || strings.TrimSpace(val) == "" {
 			continue
 		}
 		seen[name] = true
 		v := Var{Name: name}
-		if Shown[name] && !hasCredentials(val) {
+		if Shown[name] && !hidden(val) {
 			s := val
 			if len(s) > MaxValue {
 				s = s[:MaxValue] + "…"
@@ -80,11 +85,23 @@ func Collect(environ []string) []Var {
 	return out
 }
 
-// hasCredentials reports a URL with a user or password in it: such a value is
-// hidden even when its name is on Shown.
-func hasCredentials(v string) bool {
-	u, err := url.Parse(strings.TrimSpace(v))
-	return err == nil && u.User != nil
+// safeValue is what a shown value may contain: letters, digits and . _ - : /
+// , = + only. Anything else (@ for userinfo, ? and # for query tokens, %,
+// spaces, control characters) hides the value, whatever its name.
+var safeValue = regexp.MustCompile(`^[A-Za-z0-9._:/,=+-]*$`)
+
+// hidden reports a value that is not shown even when its name is on Shown:
+// characters outside safeValue, or a URL that doesn't parse or carries a
+// user, a query or a fragment.
+func hidden(v string) bool {
+	if !safeValue.MatchString(v) {
+		return true
+	}
+	if strings.Contains(v, "://") {
+		u, err := url.Parse(v)
+		return err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != ""
+	}
+	return false
 }
 
 // Report is what one process records when it starts.

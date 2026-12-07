@@ -26,11 +26,12 @@ import (
 // synchronously after migrations, before it opens the request pool. Default privileges stay for sequences.
 
 // appDeniedTables hold secrets or system state that no request handler reads directly: provider keys, the push
-// signing key, the migration ledger, the pre-account waitlist and its tokens, and the system retry queue.
+// signing key, the migration ledger, the pre-account waitlist and its tokens, the system retry queue, and the
+// settings each pod started with (admin only).
 // Sessions and Rivian secrets have row-level security and are scoped like any per-user table.
 var appDeniedTables = []string{
 	"app_settings", "push_vapid", "migrations", "signup_requests", "idp_delete_failures", "subscription_leases",
-	"account_leases", "lease_pods", "operator_actions", "outbox", "ai_taste_spend",
+	"account_leases", "lease_pods", "operator_actions", "outbox", "ai_taste_spend", "deploy_config_reports",
 }
 
 // GrantApp applies the request role's grants. It returns (false, nil) without doing anything when the role
