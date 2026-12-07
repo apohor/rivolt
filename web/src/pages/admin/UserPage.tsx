@@ -148,8 +148,8 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
                   <span className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
                     {v.driving && <span data-now="driving" className="rounded-full border border-sky-800 px-2 py-0.5 text-[11px] text-sky-300">driving now</span>}
                     {v.charging && <span data-now="charging" className="rounded-full border border-sky-800 px-2 py-0.5 text-[11px] text-sky-300">charging now</span>}
-                    {/* the newest frame's state is only "now" while a pod still records the account */}
-                    {row.leased === true && v.power_state === "sleep" && !v.driving && !v.charging && <span data-now="asleep">asleep</span>}
+                    {/* the newest frame's state is only "now" while a pod streams this vehicle */}
+                    {v.streaming === true && v.power_state === "sleep" && !v.driving && !v.charging && <span data-now="asleep">asleep</span>}
                     <span title={v.last_sample_at ?? ""}>{v.last_sample_at ? `last frame ${agoFrom(v.last_sample_at)}` : "no telemetry"}</span>
                   </span>
                 </div>

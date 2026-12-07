@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"sort"
@@ -57,6 +58,9 @@ type Service struct {
 	mu     sync.Mutex
 	cached *Summary
 	at     time.Time
+
+	// nowPart reads the Rivian last-15-minutes part (rivianNow; a test swaps it).
+	nowPart func(context.Context) *RivianNow
 }
 
 // New builds the Service.
@@ -69,7 +73,9 @@ func New(cfg Config) *Service {
 	}
 	cfg.AlertmanagerURL = strings.TrimRight(strings.TrimSpace(cfg.AlertmanagerURL), "/")
 	cfg.PrometheusURL = strings.TrimRight(strings.TrimSpace(cfg.PrometheusURL), "/")
-	return &Service{cfg: cfg, now: time.Now}
+	s := &Service{cfg: cfg, now: time.Now}
+	s.nowPart = s.rivianNow
+	return s
 }
 
 // Status of one section.
@@ -319,8 +325,13 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 		// Its own goroutine is outside compute's per-section recover: a panic here leaves the 15 min part out, and
 		// the send still happens so the 24 h part never waits on it.
 		var n *RivianNow
-		defer func() { _ = recover(); nowCh <- n }()
-		n = s.rivianNow(ctx)
+		defer func() {
+			if r := recover(); r != nil {
+				slog.Error("admin health: rivian last 15 min panicked", "panic", fmt.Sprint(r))
+			}
+			nowCh <- n
+		}()
+		n = s.nowPart(ctx)
 	}()
 	// One Prometheus scrapes every Rivolt namespace (prod, preview, demo, the admin sites): each query is held to this
 	// release's (Config.Namespace), or preview's card would show prod's calls and pods.

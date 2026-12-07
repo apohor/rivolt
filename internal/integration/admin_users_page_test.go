@@ -263,3 +263,42 @@ func TestAdminUsersPage(t *testing.T) {
 func pgSeconds(d time.Duration) string {
 	return fmt.Sprintf("%d seconds", int(d.Seconds()))
 }
+
+// The user page's per-vehicle "asleep" reads the newest frame only while a pod streams that vehicle: of one account's
+// sleeping trucks, only the one with a live lease is streaming (an expired lease does not count).
+func TestAdminUserDetailStreamingPerVehicle(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, startPostgres(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	exec(`SELECT rivolt_ensure_vehicle_state_partition(now())`)
+	u, err := db.EnsureUser(ctx, pool, "two-trucks")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rv := range []string{"rv-leased", "rv-unleased", "rv-expired"} {
+		exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2)`, u, rv)
+		exec(`INSERT INTO vehicle_state (vehicle_id, at, user_id, source, power_state)
+		      SELECT id, now() - interval '1 minute', $1, 'live', 'sleep' FROM vehicles WHERE rivian_vehicle_id = $2`, u, rv)
+	}
+	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES
+	        ('rv-leased', 'pod-a', now() + interval '1 minute'), ('rv-expired', 'pod-a', now() - interval '1 minute')`)
+	det, err := db.GetUserDetailForAdmin(ctx, pool, u)
+	if err != nil || det == nil || len(det.Vehicles) != 3 {
+		t.Fatalf("detail %v %+v", err, det)
+	}
+	for _, v := range det.Vehicles {
+		if v.PowerState != "sleep" || v.Streaming != (v.RivianVehicleID == "rv-leased") {
+			t.Fatalf("vehicle %s: power %q streaming %v", v.RivianVehicleID, v.PowerState, v.Streaming)
+		}
+	}
+}

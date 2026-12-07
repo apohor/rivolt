@@ -1,6 +1,7 @@
 package adminhealth
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -141,6 +142,14 @@ func TestSummary(t *testing.T) {
 		}
 	}
 	nowDown.Store("")
+	// A panic in the 15 min part, which runs in its own goroutine outside compute's per-section recover, leaves
+	// that part out and the rest of the Rivian section (and the page) as it was.
+	s.nowPart = func(context.Context) *RivianNow { panic("boom") }
+	s.cached = nil
+	if r := s.Summary(t.Context()).Rivian; r.Status != OK || r.Now != nil || r.Results["success"] != 90 {
+		t.Errorf("now part panicked: rivian = %+v", r)
+	}
+	s.nowPart = s.rivianNow
 	if sum.Disk.Status != OK || sum.Disk.UsedPct == nil || *sum.Disk.UsedPct != 61.5 {
 		t.Errorf("disk = %+v", sum.Disk)
 	}

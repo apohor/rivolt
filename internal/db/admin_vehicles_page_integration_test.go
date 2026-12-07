@@ -219,3 +219,57 @@ func TestStuckSessionsPlan(t *testing.T) {
 		}
 	}
 }
+
+// The Vehicles header's streaming count probes vehicles once per live lease through vehicles_rivian_vehicle_id_idx
+// (0141): with many vehicles on file and a few streamed, the plan never scans vehicles.
+func TestFleetNowStreamingPlan(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	uid, err := db.EnsureUser(ctx, pool, "fleet-now-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) SELECT $1, 'fleet-now-' || g FROM generate_series(1, 20000) g`, uid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at)
+	    SELECT 'fleet-now-' || g, 'pod-a', now() + interval '1 minute' FROM generate_series(1, 5) g`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `ANALYZE vehicles; ANALYZE subscription_leases`); err != nil {
+		t.Fatal(err)
+	}
+	var raw []byte
+	if err := pool.QueryRowContext(ctx, "EXPLAIN (FORMAT JSON) "+db.FleetNowQueryForTest(), "900 seconds").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var plan []struct {
+		Plan map[string]any `json:"Plan"`
+	}
+	if err := json.Unmarshal(raw, &plan); err != nil {
+		t.Fatal(err)
+	}
+	idx := false
+	var walk func(n map[string]any)
+	walk = func(n map[string]any) {
+		if n["Relation Name"] == "vehicles" && n["Node Type"] == "Seq Scan" {
+			t.Fatalf("sequential scan of vehicles: %s", raw)
+		}
+		if n["Index Name"] == "vehicles_rivian_vehicle_id_idx" {
+			idx = true
+		}
+		kids, _ := n["Plans"].([]any)
+		for _, k := range kids {
+			walk(k.(map[string]any))
+		}
+	}
+	walk(plan[0].Plan)
+	if !idx {
+		t.Fatalf("vehicles not read through vehicles_rivian_vehicle_id_idx: %s", raw)
+	}
+}

@@ -132,6 +132,13 @@ type FleetErrorReason struct {
 	Count  int    `json:"count"`
 }
 
+// The stuck-session queries, as AdminFleetErrors runs them ($1 the age in the count; $1 the limit and $2 the age in
+// the list). The EXPLAIN check reads these same strings.
+var (
+	stuckCountQuery = `SELECT count(DISTINCT user_id) FROM (` + stuckSessionUsers("$1") + `) s`
+	stuckUsersQuery = `SELECT user_id FROM (` + stuckSessionUsers("$2") + `) s GROUP BY user_id ORDER BY max(at) DESC, user_id LIMIT $1`
+)
+
 // AdminFleetErrors reads what is failing now across the fleet: reauth needed
 // (users_needs_reauth_idx, partial; newest first), streaming but quiet for
 // NoDataAfter (the users list's quiet set; by id), failed imports in
@@ -141,13 +148,6 @@ type FleetErrorReason struct {
 // cost the sync's HOT updates) and stuck sessions: an open live drive or charge
 // not written for StuckSessionAfter (admin_live.go; most recent first). Error texts other than the reauth reason are
 // not returned: the user page shows them.
-// The stuck-session queries, as AdminFleetErrors runs them ($1 the age in the count; $1 the limit and $2 the age in
-// the list). The EXPLAIN check reads these same strings.
-var (
-	stuckCountQuery = `SELECT count(DISTINCT user_id) FROM (` + stuckSessionUsers("$1") + `) s`
-	stuckUsersQuery = `SELECT user_id FROM (` + stuckSessionUsers("$2") + `) s GROUP BY user_id ORDER BY max(at) DESC, user_id LIMIT $1`
-)
-
 func AdminFleetErrors(ctx context.Context, d *sql.DB) ([]FleetErrorKind, error) {
 	out := make([]FleetErrorKind, 0, 5)
 	type src struct {
