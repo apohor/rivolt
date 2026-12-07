@@ -34,6 +34,36 @@ describe("groupReports", () => {
   });
 });
 
+describe("current and earlier releases", () => {
+  it("only the newest version per site and mode is current; an earlier release is labelled and never counts as differing", () => {
+    const { groups, differing } = groupReports([
+      R("api-new", "2026-12-07T01:00:00Z", { version: "v1.6.0" }),
+      R("api-old", "2026-12-06T01:00:00Z", { version: "v1.5.9", vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }, { name: "RIVOLT_RADAR", value: "1" }] }),
+      R("cloud", "2026-12-06T12:00:00Z", { site: "cloud", version: "v1.5.9", vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }] }),
+      R("admin", "2026-12-05T12:00:00Z", { admin_only: true, version: "v1.5.0" }),
+    ]);
+    expect(groups.map((g) => [g.pods[0].pod, g.current, g.title])).toEqual([
+      ["api-new", true, "lab · api · v1.6.0"],
+      ["cloud", true, "cloud · api · v1.5.9"], // its own site: still current there
+      ["admin", true, "lab · admin · v1.5.0"], // its own mode
+      ["api-old", false, "lab · api · v1.5.9 · earlier release"],
+    ]);
+    expect([...differing]).toEqual([]); // RIVOLT_RADAR only on the earlier release
+  });
+  it("pods of one deployment that really differ are both current, with distinct titles", () => {
+    const { groups, differing } = groupReports([
+      R("a", "2026-12-07T01:00:00Z"),
+      R("b", "2026-12-07T00:00:00Z", { vars: [{ name: "RIVOLT_SITE", value: "lab" }, { name: "RIVOLT_KEK" }, { name: "RIVOLT_DB_MAX_CONNS", value: "9" }] }),
+    ]);
+    expect(groups.map((g) => [g.current, g.title])).toEqual([[true, "lab · api · v1 · 1 of 2"], [true, "lab · api · v1 · 2 of 2"]]);
+    expect([...differing]).toEqual(["RIVOLT_DB_MAX_CONNS"]);
+  });
+  it("a null value reads as hidden, like a missing one", () => {
+    const { groups } = groupReports([R("a", "2026-12-07T01:00:00Z", { vars: [{ name: "RIVOLT_X", value: null }] }), R("b", "2026-12-07T00:00:00Z", { vars: [{ name: "RIVOLT_X" }] })]);
+    expect(groups).toHaveLength(1);
+  });
+});
+
 describe("groupTitle", () => {
   it("names site, mode and version", () => {
     expect(groupTitle({ site: "lab", role: "api", version: "v1.2.3", admin_only: false, demo: false })).toBe("lab · api · v1.2.3");
