@@ -282,7 +282,7 @@ test("the monitoring cards' empty states, and pass axe; undone imports alone are
     await p.route("**/api/admin/users/*/timeline**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
   });
   await expect(page.locator("[data-errors-none]")).toHaveText("Nothing failing for this account right now; the failed imports below were undone.");
-  await expect(page.getByText("Errors", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Errors", exact: true })).toBeVisible();
   await expect(page.locator("[data-user-sessions]")).toContainText("No live sessions.");
   await expect(page.locator("[data-user-timeline]")).toContainText("Nothing recorded yet.");
   await axe(page);
