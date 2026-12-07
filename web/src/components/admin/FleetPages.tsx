@@ -41,9 +41,15 @@ export function VehiclesPage() {
   });
   const rows = useMemo(() => q.data?.pages.flatMap((p) => p.vehicles) ?? [], [q.data]);
   const names = useUsersByIds(rows.map((v) => v.user_id)).byId;
+  const now = q.data?.pages[0]?.now;
   return (
     <Card title="Vehicles">
       <div data-admin-vehicles className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
+        {now && (
+          <p data-fleet-now className="tabular-nums text-neutral-300">
+            Now: {now.streaming} streaming · {now.driving} driving · {now.charging} charging
+          </p>
+        )}
         <div className="flex flex-wrap gap-2">
           {VEHICLE_FILTERS.map((c) => (
             <button
@@ -75,7 +81,9 @@ export function VehiclesPage() {
                 </span>
                 {v.streaming ? <Badge tone="ok">streaming{v.pod ? ` · ${v.pod}` : ""}</Badge> : <span className="text-neutral-500">not streaming</span>}
                 {v.quiet && <Badge tone="bad">no data 2h+</Badge>}
+                {v.driving && <Badge tone="info">driving</Badge>}
                 {v.open_charge && <Badge tone="info">charging</Badge>}
+                {v.power_state === "sleep" && !v.driving && !v.open_charge && <span className="text-neutral-400">asleep</span>}
                 {v.sleep_safe && <Badge tone="info">sleep-safe</Badge>}
               </div>
             </li>

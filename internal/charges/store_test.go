@@ -179,3 +179,17 @@ func TestCleanEstimate(t *testing.T) {
 		}
 	}
 }
+
+// The admin pages' "charging now" (db.OpenLiveChargeStates) reads the same open states the recorder resumes: a state
+// added to one list and not the other would show a charge the recorder treats as closed, or hide one it keeps open.
+func TestOpenLiveStatesMatchAdmin(t *testing.T) {
+	admin := db.OpenLiveChargeStates()
+	if len(admin) != len(openLiveFinalStates) {
+		t.Fatalf("db.OpenLiveChargeStates %v, recorder %v", admin, openLiveFinalStates)
+	}
+	for i := range admin {
+		if admin[i] != openLiveFinalStates[i] || !IsOpenLiveFinalState(admin[i]) {
+			t.Fatalf("db.OpenLiveChargeStates %v, recorder %v", admin, openLiveFinalStates)
+		}
+	}
+}

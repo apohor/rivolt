@@ -645,7 +645,7 @@ export async function allTime(page: Page): Promise<void> {
 // GET /api/admin/users as the server answers it, over a fixed list: ?ids= picks rows, otherwise ?q and
 // ?f filter (the list's own rules, src/lib/adminUsers), ?limit pages with an opaque cursor, and the first
 // page carries the counts. The rows keep the order given.
-const CHIP_IDS: UserFilter[] = ["all", "attention", "reauth", "nodata", "admins", "disabled"];
+const CHIP_IDS: UserFilter[] = ["all", "attention", "reauth", "nodata", "admins", "disabled", "live"];
 export function adminUsersReply(users: AdminUserRow[], url: URL, now = e2eNow()) {
   const ids = url.searchParams.get("ids");
   if (ids) {

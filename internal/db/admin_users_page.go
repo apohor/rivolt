@@ -28,12 +28,13 @@ const (
 	AdminUsersNoData    AdminUserFilter = "nodata" // leased and connected, but nothing for NoDataAfter
 	AdminUsersAdmins    AdminUserFilter = "admins"
 	AdminUsersDisabled  AdminUserFilter = "disabled"
+	AdminUsersLive      AdminUserFilter = "live" // a vehicle driving or charging now (admin_live.go)
 )
 
 // ParseAdminUserFilter maps "" and unknown values to all.
 func ParseAdminUserFilter(s string) AdminUserFilter {
 	switch f := AdminUserFilter(s); f {
-	case AdminUsersAttention, AdminUsersReauth, AdminUsersNoData, AdminUsersAdmins, AdminUsersDisabled:
+	case AdminUsersAttention, AdminUsersReauth, AdminUsersNoData, AdminUsersAdmins, AdminUsersDisabled, AdminUsersLive:
 		return f
 	}
 	return AdminUsersAll
@@ -73,6 +74,7 @@ type AdminUserCounts struct {
 	NoData       int `json:"nodata"`
 	Admins       int `json:"admins"`
 	Disabled     int `json:"disabled"`
+	Live         int `json:"live"`          // a vehicle driving or charging now
 	ActiveAdmins int `json:"active_admins"` // admins not disabled: the last one cannot be demoted, disabled or deleted
 }
 
@@ -147,6 +149,9 @@ func filterSQL(f AdminUserFilter, arg func(any) string) string {
 		return `u.role = 'admin'`
 	case AdminUsersDisabled:
 		return `u.disabled`
+	case AdminUsersLive:
+		// From the open rows (partial indexes): a few rows, however many users there are.
+		return `u.id IN (` + liveUsers(liveAgeSQL) + `)`
 	case AdminUsersAttention:
 		// A union of three narrow sets, not one OR over every row: each part
 		// can use its own index (the lease-driven quiet set above all).
@@ -264,10 +269,11 @@ func CountUsersForAdmin(ctx context.Context, d *sql.DB) (AdminUserCounts, error)
 		       count(*) FILTER (WHERE u.needs_reauth),
 		       count(*) FILTER (WHERE u.role = 'admin'),
 		       count(*) FILTER (WHERE u.disabled),
-		       count(*) FILTER (WHERE u.role = 'admin' AND NOT u.disabled)
+		       count(*) FILTER (WHERE u.role = 'admin' AND NOT u.disabled),
+		       (SELECT count(*) FROM (`+liveUsers(liveAgeSQL)+`) lu)
 		  FROM users u`,
 		pgInterval(NoDataAfter), pgInterval(PurgeListedAfter)).
-		Scan(&c.NoData, &c.Attention, &c.All, &c.Reauth, &c.Admins, &c.Disabled, &c.ActiveAdmins)
+		Scan(&c.NoData, &c.Attention, &c.All, &c.Reauth, &c.Admins, &c.Disabled, &c.ActiveAdmins, &c.Live)
 	if err != nil {
 		return c, fmt.Errorf("count users for admin: %w", err)
 	}

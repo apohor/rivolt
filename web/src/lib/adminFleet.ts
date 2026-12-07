@@ -4,11 +4,12 @@ import { api } from "./api";
 // Errors (/api/admin/fleet/errors). Kept out of api.ts so none of it ships in the driver bundle. The server sends no
 // VIN, location or money for any of them.
 
-export type VehicleFilter = "all" | "streaming" | "quiet" | "charging";
+export type VehicleFilter = "all" | "streaming" | "quiet" | "charging" | "driving";
 export const VEHICLE_FILTERS: { id: VehicleFilter; label: string }[] = [
   { id: "all", label: "All" },
   { id: "streaming", label: "Streaming" },
   { id: "quiet", label: "No data" },
+  { id: "driving", label: "Driving" },
   { id: "charging", label: "Charging" },
 ];
 export function vehicleFilter(s: string | null): VehicleFilter {
@@ -25,11 +26,14 @@ export type AdminVehicleRow = {
   last_data_at?: string;
   pod?: string;
   streaming: boolean;
-  open_charge: boolean;
+  open_charge: boolean; // charging now: the recorder's open charge row, written in the last 15 minutes
+  driving: boolean; // driving now: likewise, the open drive row
+  power_state?: string; // the newest frame's: sleep, standby, ready or go
   sleep_safe: boolean;
   quiet: boolean;
 };
-export type AdminVehiclesPage = { vehicles: AdminVehicleRow[]; next?: string };
+export type FleetNow = { streaming: number; driving: number; charging: number };
+export type AdminVehiclesPage = { vehicles: AdminVehicleRow[]; next?: string; now?: FleetNow };
 
 export type ActivityKind = "signup" | "drive" | "charge" | "import";
 export type ActivityItem = { at: string; key: string; kind: ActivityKind; user_id: string; detail?: Record<string, unknown> };

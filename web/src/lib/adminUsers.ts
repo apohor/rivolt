@@ -55,7 +55,7 @@ export function needsAttention(u: AdminUserRow, now: number): boolean {
   return u.needs_reauth || noDataAlert(u, now) || purge(u, now).state === "pending";
 }
 
-export type UserFilter = "all" | "attention" | "reauth" | "nodata" | "admins" | "disabled";
+export type UserFilter = "all" | "attention" | "reauth" | "nodata" | "admins" | "disabled" | "live";
 
 export function filterUsers(rows: AdminUserRow[], q: string, f: UserFilter, now: number): AdminUserRow[] {
   const needle = q.trim().toLowerCase();
@@ -67,6 +67,7 @@ export function filterUsers(rows: AdminUserRow[], q: string, f: UserFilter, now:
       case "nodata": return noDataAlert(u, now);
       case "admins": return u.role === "admin";
       case "disabled": return u.disabled;
+      case "live": return !!(u.driving || u.charging);
       default: return true;
     }
   });

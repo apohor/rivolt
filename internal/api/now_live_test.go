@@ -8,6 +8,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/charges"
+	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/ledger"
 )
@@ -153,5 +154,12 @@ func TestNowHandlerLiveFields(t *testing.T) {
 	a.liveDrive = func(context.Context, uuid.UUID, string, time.Time) *nowDrive { return nil }
 	if code, m := nowGet(t, a); code != 200 || m["drive"] != nil {
 		t.Fatalf("%d %v", code, m)
+	}
+}
+
+// The admin pages call a drive or charge "now" by the same age as the driver app's now card.
+func TestLiveMaxAgeMatchesNowCard(t *testing.T) {
+	if db.LiveMaxAge != nowLiveMaxAge {
+		t.Fatalf("db.LiveMaxAge %v, nowLiveMaxAge %v", db.LiveMaxAge, nowLiveMaxAge)
 	}
 }

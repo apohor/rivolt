@@ -62,3 +62,8 @@ func AdminVehiclesQueryForTest(after string, limit int) (string, []any, error) {
 
 // ActivityQueryForTest is the admin Live feed query, for its EXPLAIN check.
 func ActivityQueryForTest() string { return activityQuery() }
+
+// AdminVehiclesFilterQueryForTest is the Vehicles page query under a filter, for its EXPLAIN check.
+func AdminVehiclesFilterQueryForTest(f AdminVehicleFilter, limit int) (string, []any, error) {
+	return adminVehiclesQuery(f, "", limit)
+}

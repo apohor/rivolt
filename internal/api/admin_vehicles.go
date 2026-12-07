@@ -12,7 +12,8 @@ import (
 )
 
 // handleAdminVehicles — GET /api/admin/vehicles?filter=&after=&limit=: every vehicle, newest first, with
-// owner, model, data freshness, streaming pod, open live charge and sleep-safe (internal/db/admin_vehicles_page.go).
+// owner, model, data freshness, power state, streaming pod, driving or charging now and sleep-safe (internal/db/admin_vehicles_page.go).
+// The first page also carries the fleet's streaming / driving / charging counts.
 func handleAdminVehicles(d *sql.DB, fl *flags.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
@@ -35,6 +36,14 @@ func handleAdminVehicles(d *sql.DB, fl *flags.Store) http.HandlerFunc {
 		if err != nil {
 			serverError(w, r, "admin vehicles", err)
 			return
+		}
+		if q.Get("after") == "" {
+			now, err := db.CountFleetNowForAdmin(r.Context(), d)
+			if err != nil {
+				serverError(w, r, "admin vehicles", err)
+				return
+			}
+			page.Now = &now
 		}
 		writeJSON(w, http.StatusOK, page)
 	}
