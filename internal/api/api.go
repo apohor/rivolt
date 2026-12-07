@@ -1646,6 +1646,7 @@ func New(d Deps) http.Handler {
 				r.Get("/vehicles", handleAdminVehicles(d.SystemDB, d.Flags))
 				r.Get("/fleet/activity", handleAdminFleetActivity(d.SystemDB))
 				r.Get("/fleet/errors", handleAdminFleetErrors(d.SystemDB))
+				r.Get("/fleet/pods", handleAdminFleetPods(d.SystemDB))
 				if d.AdminSessionRevoker != nil {
 					r.With(audit(auditSpec{action: "user.session_revoke", targetType: "user", idParam: "id", userTarget: true, urlParams: []string{"sid"}})).
 						Post("/users/{id}/sessions/{sid}/revoke", handleAdminUserSessionRevoke(d.AdminSessionRevoker))

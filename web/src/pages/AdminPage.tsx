@@ -16,6 +16,7 @@ import { AuditNext } from "../components/AdminAuditNext";
 import { HomeNext } from "../components/AdminHomeNext";
 import { ConfigSettings } from "../components/admin/ConfigSettings";
 import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
+import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
 import { ADMIN_NAV, externalLinks, legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
 import { grafanaBaseURL, useAdminOnly } from "../lib/config";
@@ -136,7 +137,12 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
           </>
         )}
         {section === "signups" && <SignupsNext />}
-        {section === "vehicles" && <VehiclesPage />}
+        {section === "vehicles" && (
+          <>
+            <PodsCard />
+            <VehiclesPage />
+          </>
+        )}
         {section === "activity" && <ActivityPage />}
         {section === "errors" && <ErrorsPage />}
         {section === "settings" && <ConfigSettings />}
