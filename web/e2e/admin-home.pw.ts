@@ -57,7 +57,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.getByText("6h ago").first()).toBeVisible();
       await expect(page.getByText(/v0\.36\.20/)).toBeVisible();
       await expect(page.locator("[data-rivian-now]")).toContainText("Last 15 min");
-      await expect(page.locator("[data-rivian-now]")).toContainText("46 calls · 0.0% errors · 0 rate limited");
+      await expect(page.locator("[data-rivian-now]")).toContainText("46 calls · 0.0% errors · 0 held by our limiter");
       await expect(page.locator("[data-rivian-breaker]")).toHaveCount(0);
       await clean(page, `admin-home-ok-${w}-${theme}`);
       await ctx.close();
@@ -85,7 +85,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.locator("[data-check=backup]")).toHaveAttribute("data-tone", "warn");
       await expect(page.locator("[data-check=disk]")).toHaveAttribute("data-tone", "unknown");
       await expect(page.getByText("RivolRivianErrorRateHigh")).toBeVisible();
-      await expect(page.locator("[data-rivian-now]")).toContainText("40 calls · 75.0% errors · 4 rate limited");
+      await expect(page.locator("[data-rivian-now]")).toContainText("40 calls · 75.0% errors · 4 held by our limiter");
       await expect(page.locator("[data-rivian-breaker]")).toHaveText(["Breaker open on rivolt-api-7c9f-x2", "Breaker half open on rivolt-api-7c9f-k8"]);
       await expect(page.getByText("Unavailable: prometheus not configured")).toHaveCount(0); // the disk card names it in its own words
       await expect(page.locator("[data-admin-home]")).toContainText("prometheus not configured");

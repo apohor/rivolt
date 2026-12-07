@@ -43,14 +43,25 @@ export type RivianNow = {
   breakers: { pod: string; state: number }[]; // 1 half open, 2 open; worst first
 };
 
-// rivianNowLine is the "last 15 min" summary under the Rivian card: calls, error rate, rate limited.
+// rivianNowLine is the "last 15 min" summary under the Rivian card: calls, error rate, and calls our own limiter held
+// back (rate_limited counts those; Rivian's own 429s are an error class among the calls).
 export function rivianNowLine(n: RivianNow): string {
   const sum = (m: Record<string, number>) => Object.values(m ?? {}).reduce((a, x) => a + x, 0);
   const calls = Math.round(sum(n.results));
   const parts = [`${calls.toLocaleString()} ${calls === 1 ? "call" : "calls"}`];
   if (n.error_rate != null) parts.push(`${(n.error_rate * 100).toFixed(1)}% errors`);
-  parts.push(`${Math.round(sum(n.rate_limited)).toLocaleString()} rate limited`);
+  parts.push(`${Math.round(sum(n.rate_limited)).toLocaleString()} held by our limiter`);
   return parts.join(" · ");
+}
+
+// RIVIAN_NOW_ALARM: the 15-minute line turns red at this error rate, once there are at least RIVIAN_NOW_MIN_CALLS
+// calls (1 failure out of 2 is no outage).
+export const RIVIAN_NOW_ALARM = 0.2;
+export const RIVIAN_NOW_MIN_CALLS = 20;
+
+export function rivianNowAlarm(n: RivianNow): boolean {
+  const calls = Object.values(n.results ?? {}).reduce((a, x) => a + x, 0);
+  return n.error_rate != null && n.error_rate >= RIVIAN_NOW_ALARM && calls >= RIVIAN_NOW_MIN_CALLS;
 }
 
 // rivianBreakerLines names the pods whose breaker is open, then half open; empty when all are closed.

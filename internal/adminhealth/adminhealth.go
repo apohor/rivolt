@@ -127,6 +127,8 @@ type RivianNow struct {
 	Window      string             `json:"window"`
 	Results     map[string]float64 `json:"results"`
 	ErrorRate   *float64           `json:"error_rate"` // null when there were no calls
+	// RateLimited counts calls our own limiter held back (rivolt_rivian_ratelimit_blocked_total), not Rivian's 429s,
+	// which are a class of Results.
 	RateLimited map[string]float64 `json:"rate_limited"`
 	// Breakers lists the pods whose breaker is not closed now (state 1 half open, 2 open), worst first, then by
 	// pod name. Empty when every pod's breaker is closed.
@@ -311,8 +313,15 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 		out.Section = unavailable("prometheus not configured")
 		return out
 	}
-	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total[24h]))`)
+	// The last 15 minutes run beside the 24 h queries, so the slow 24 h reads do not use up the shared deadline first.
+	nowCh := make(chan *RivianNow, 1)
+	go func() { nowCh <- s.rivianNow(ctx) }()
+	// One Prometheus scrapes every Rivolt namespace (prod, preview, demo, the admin sites): each query is held to this
+	// release's (Config.Namespace), or preview's card would show prod's calls and pods.
+	sel := s.nsSel()
+	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total`+sel+`[24h]))`)
 	if err != nil {
+		<-nowCh
 		out.Section = unavailable("prometheus unreachable")
 		return out
 	}
@@ -329,31 +338,34 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 		out.ErrorRate = &e
 	}
 	// The rest are best effort: a miss leaves the field empty, the section stays ok.
-	if r, err := s.query(ctx, `max(rivolt_rivian_breaker_state)`); err == nil && len(r) == 1 {
+	if r, err := s.query(ctx, `max(rivolt_rivian_breaker_state`+sel+`)`); err == nil && len(r) == 1 {
 		v := r[0].Value
 		out.BreakerState = &v
 	}
-	if r, err := s.query(ctx, `sum by (reason) (increase(rivolt_rivian_breaker_trips_total[24h]))`); err == nil {
+	if r, err := s.query(ctx, `sum by (reason) (increase(rivolt_rivian_breaker_trips_total`+sel+`[24h]))`); err == nil {
 		for _, x := range r {
 			out.BreakerTrips[x.Labels["reason"]] = round(x.Value)
 		}
 	}
-	if r, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total[24h]))`); err == nil {
+	if r, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total`+sel+`[24h]))`); err == nil {
 		for _, x := range r {
 			out.RateLimited[x.Labels["class"]] = round(x.Value)
 		}
 	}
-	out.Now = s.rivianNow(ctx)
+	out.Now = <-nowCh
 	out.Section = Section{Status: OK}
 	return out
 }
 
+// nsSel is the label selector that holds a query to this release's namespace.
+func (s *Service) nsSel() string { return fmt.Sprintf("{namespace=%q}", s.cfg.Namespace) }
+
 // rivianNow reads the last RivianNowWindow. A failed query leaves the whole part out rather than show a partial
 // "now" that reads as healthy.
 func (s *Service) rivianNow(ctx context.Context) *RivianNow {
-	w := RivianNowWindow
+	w, sel := RivianNowWindow, s.nsSel()
 	now := &RivianNow{Window: w, Results: map[string]float64{}, RateLimited: map[string]float64{}, Breakers: []PodBreaker{}}
-	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total[`+w+`]))`)
+	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total`+sel+`[`+w+`]))`)
 	if err != nil {
 		return nil
 	}
@@ -369,14 +381,14 @@ func (s *Service) rivianNow(ctx context.Context) *RivianNow {
 		e := (total - ok) / total
 		now.ErrorRate = &e
 	}
-	rl, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total[`+w+`]))`)
+	rl, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total`+sel+`[`+w+`]))`)
 	if err != nil {
 		return nil
 	}
 	for _, x := range rl {
 		now.RateLimited[x.Labels["class"]] = round(x.Value)
 	}
-	br, err := s.query(ctx, `max by (pod) (rivolt_rivian_breaker_state) > 0`)
+	br, err := s.query(ctx, `max by (pod) (rivolt_rivian_breaker_state`+sel+`) > 0`)
 	if err != nil {
 		return nil
 	}
