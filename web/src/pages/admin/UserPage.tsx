@@ -68,7 +68,7 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
       </header>
       {detailError && <ErrorBox title="Couldn't load the details" detail={detailError} />}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Card title="Identity">
           <Facts>
             <Fact label="User ID"><code className="break-all text-xs">{row.id}</code></Fact>
@@ -127,7 +127,7 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <UserErrorsCard userID={row.id} />
         <UserSessionsCard userID={row.id} name={name} />
       </div>

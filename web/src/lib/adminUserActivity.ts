@@ -17,6 +17,11 @@ export type AdminUserErrors = {
   receipts?: { last_attempt_at: string; last_success_at?: string; last_error?: string };
 };
 
+// sessionLabel names a session the same way in its row and in the revoke confirm.
+export function sessionLabel(s: Pick<AdminSession, "device" | "client">): string {
+  return s.device || (s.client === "app" ? "App" : "Web browser");
+}
+
 const u = (id: string) => `/api/admin/users/${encodeURIComponent(id)}`;
 
 export const userActivity = {

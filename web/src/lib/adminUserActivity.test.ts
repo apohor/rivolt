@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { errorCount, timelineText, timelineTone, type TimelineItem } from "./adminUserActivity";
+import { errorCount, sessionLabel, timelineText, timelineTone, userActivity, type TimelineItem } from "./adminUserActivity";
+import { afterEach, vi } from "vitest";
 
 const it_ = (kind: TimelineItem["kind"], detail?: Record<string, unknown>): TimelineItem => ({ at: "2026-12-06T10:00:00Z", key: "k", kind, detail });
 
@@ -48,5 +49,21 @@ describe("the admin user Errors count", () => {
       }),
     ).toBe(3);
     expect(errorCount({ reauth: { needed: false }, failed_imports: [], receipts: { last_attempt_at: "", last_success_at: "x" } })).toBe(0);
+  });
+});
+
+describe("the admin user sessions and requests", () => {
+  afterEach(() => vi.restoreAllMocks());
+  it("names a session the same in its row and its confirm", () => {
+    expect(sessionLabel({ device: "Safari on Mac", client: "web" })).toBe("Safari on Mac");
+    expect(sessionLabel({ client: "web" })).toBe("Web browser");
+    expect(sessionLabel({ client: "app" })).toBe("App");
+  });
+  it("sends the Timeline cursor and the ids escaped", async () => {
+    const f = vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response(JSON.stringify({ items: [], next_before: null })));
+    await userActivity.timeline("u/1", "2026-01-01T00:00:00Z~admin~a+b&c#d%e");
+    expect(String(f.mock.calls[0][0])).toBe("/api/admin/users/u%2F1/timeline?limit=50&before=2026-01-01T00%3A00%3A00Z~admin~a%2Bb%26c%23d%25e");
+    await userActivity.revoke("u1", "s/2");
+    expect(String(f.mock.calls[1][0])).toBe("/api/admin/users/u1/sessions/s%2F2/revoke");
   });
 });
