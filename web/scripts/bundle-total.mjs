@@ -51,32 +51,54 @@ export function adminOnlyChunks(files, read, entry) {
   return admin;
 }
 
-function main() {
-  const args = process.argv.slice(2);
+// A budget number from the command line: a finite number above 0, or null.
+function budgetArg(args, flag, offset) {
+  const i = args.indexOf(flag);
+  if (i < 0) return undefined;
+  const v = args[i + offset];
+  const n = v === undefined || v.startsWith("--") ? NaN : Number(v);
+  return Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// run is the command: it prints to out and err and returns the exit code (0 pass, 1 over a budget or an untrustworthy split,
+// 2 a bad argument).
+export function run(args, out = console.log, err = console.error) {
   const dist = args[0] && !args[0].startsWith("--") ? args[0] : "../internal/web/dist";
   const dir = join(dist, "assets");
+  const adminCap = budgetArg(args, "--admin", 1);
+  const budget = budgetArg(args, "--baseline", 2);
+  if (adminCap === null) {
+    err("--admin needs a cap in KB: a number above 0");
+    return 2;
+  }
+  if (budget === null) {
+    err("--baseline needs a file and a budget in KB: a number above 0");
+    return 2;
+  }
   const gz = (f) => gzipSync(readFileSync(join(dir, f)), { level: 9 }).length / 1024;
   const files = readdirSync(dir);
   let allKB = 0;
   for (const f of files) if (/\.(js|mjs|css)$/.test(f)) allKB += gz(f);
-  console.log(`total shipped assets: ${allKB.toFixed(1)} KB gzip`);
+  out(`total shipped assets: ${allKB.toFixed(1)} KB gzip`);
 
   const html = readFileSync(join(dist, "index.html"), "utf8");
-  const ai = args.indexOf("--admin");
-  const adminCap = ai >= 0 ? Number(args[ai + 1]) : 0;
   let adminKB = 0;
-  if (ai >= 0) {
+  if (adminCap !== undefined) {
     const entry = [...html.matchAll(/(?:src|href)="\/assets\/([^"]+\.(?:js|mjs|css))"/g)].map((m) => m[1]);
     let chunks;
     try {
       chunks = [...adminOnlyChunks(files, (f) => readFileSync(join(dir, f), "utf8"), entry)].sort();
     } catch (e) {
-      console.error(`--admin: ${e.message}`);
-      process.exit(1);
+      err(`--admin: ${e.message}`);
+      return 1;
     }
     for (const f of chunks) adminKB += gz(f);
-    console.log(`admin-only chunks: ${adminKB.toFixed(1)} KB gzip (cap ${adminCap} KB): ${chunks.join(", ")}`);
-    console.log(`driver-facing (all but admin-only): ${(allKB - adminKB).toFixed(1)} KB gzip`);
+    out(`admin-only chunks: ${adminKB.toFixed(1)} KB gzip (cap ${adminCap} KB): ${chunks.join(", ")}`);
+    out(`driver-facing (all but admin-only): ${(allKB - adminKB).toFixed(1)} KB gzip`);
+    if (adminKB > adminCap) {
+      err(`admin-only chunks over their ${adminCap} KB cap`);
+      return 1;
+    }
   }
   const kb = allKB - adminKB;
 
@@ -103,30 +125,25 @@ function main() {
     return t / 1024;
   }
   const initial = initialKB();
-  console.log(`initial (loaded before any page): ${initial.toFixed(1)} KB gzip`);
+  out(`initial (loaded before any page): ${initial.toFixed(1)} KB gzip`);
 
-  const i = args.indexOf("--baseline");
-  if (i < 0) process.exit(0);
-  const base = JSON.parse(readFileSync(args[i + 1], "utf8"));
-  const budget = Number(args[i + 2]);
+  if (budget === undefined) return 0;
+  const base = JSON.parse(readFileSync(args[args.indexOf("--baseline") + 1], "utf8"));
   const delta = kb - base.totalGzipKB;
-  const what = ai >= 0 ? "driver-facing net change" : "net change";
+  const what = adminCap !== undefined ? "driver-facing net change" : "net change";
   const line = `${what} vs the pre-MapLibre baseline (${base.commit}): ${delta >= 0 ? "+" : ""}${delta.toFixed(1)} KB gzip (budget +${budget} KB); initial ${initial.toFixed(1)} KB vs ${base.initialGzipKB} KB`;
-  console.log(line);
+  out(line);
   if (initial > base.initialGzipKB) {
-    console.error("the initial (non-lazy) bundle grew: the map must load lazily, on map pages only");
-    process.exit(1);
+    err("the initial (non-lazy) bundle grew: the map must load lazily, on map pages only");
+    return 1;
   }
-  const adminLine = ai >= 0 ? `; admin-only ${adminKB.toFixed(1)} KB (cap ${adminCap} KB)` : "";
+  const adminLine = adminCap !== undefined ? `; admin-only ${adminKB.toFixed(1)} KB (cap ${adminCap} KB)` : "";
   if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Bundle\n\n${allKB.toFixed(1)} KB gzip total; ${line}${adminLine}\n\n`);
   if (delta > budget) {
-    console.error(`over the +${budget} KB budget`);
-    process.exit(1);
+    err(`over the +${budget} KB budget`);
+    return 1;
   }
-  if (ai >= 0 && adminKB > adminCap) {
-    console.error(`admin-only chunks over their ${adminCap} KB cap`);
-    process.exit(1);
-  }
+  return 0;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main();
+if (process.argv[1] === fileURLToPath(import.meta.url)) process.exit(run(process.argv.slice(2)));

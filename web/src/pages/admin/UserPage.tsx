@@ -13,9 +13,10 @@ import { TypedConfirmDialog } from "../../components/TypedConfirmDialog";
 import { ResetAccess } from "../../components/admin/ResetAccess";
 import { UserAuditHistory } from "../../components/AdminAuditNext";
 import { useUserActions } from "../../components/admin/useUserActions";
+import { UserErrorsCard, UserSessionsCard, UserTimelineCard } from "../../components/admin/UserActivity";
 
-// /admin/users/:id: one user, as a page. Identity, the Rivian connection and last data, vehicles,
-// activity, purge status, the admin history about them, and the actions. The list is the page before
+// /admin/users/:id: one user, as a page. Identity, the Rivian connection and last data, what is failing,
+// live sessions, the Timeline, vehicles, activity, purge status, the admin history about them, and the actions. The list is the page before
 // this one, so the browser's back button returns to it.
 export default function UserPage({ currentUserID }: { currentUserID: string }) {
   const { id = "" } = useParams();
@@ -67,7 +68,7 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
       </header>
       {detailError && <ErrorBox title="Couldn't load the details" detail={detailError} />}
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Card title="Identity">
           <Facts>
             <Fact label="User ID"><code className="break-all text-xs">{row.id}</code></Fact>
@@ -125,6 +126,13 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
           </div>
         </Card>
       </div>
+
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+        <UserErrorsCard userID={row.id} />
+        <UserSessionsCard userID={row.id} name={name} />
+      </div>
+
+      <UserTimelineCard userID={row.id} />
 
       <Card title={`Vehicles (${d ? d.vehicles.length : "…"})`}>
         {!d ? <Spinner /> : d.vehicles.length === 0 ? <p className="text-sm text-neutral-400">No vehicles on file.</p> : (
