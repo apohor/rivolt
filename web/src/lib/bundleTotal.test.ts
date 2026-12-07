@@ -1,6 +1,10 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { gzipSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error: a build-time script written as plain ESM
-import { adminOnlyChunks, chunkEdges } from "../../scripts/bundle-total.mjs";
+import { adminOnlyChunks, chunkEdges, run } from "../../scripts/bundle-total.mjs";
 
 // A tiny build: index loads Home and AdminPage lazily; AdminPage pulls in an admin-only helper and a shared one that
 // Home uses too; the admin helper loads a further admin chunk lazily. The preload table lists AdminPage's deps.
@@ -32,5 +36,71 @@ describe("the admin-only split of the bundle total", () => {
   it("refuses a build with no AdminPage chunk", () => {
     const rest = files.filter((f) => !f.startsWith("AdminPage"));
     expect(() => adminOnlyChunks(rest, read, ["index-A1.js"])).toThrow(/no AdminPage chunk/);
+  });
+});
+
+// The command itself, on the fake build written to disk.
+function writeBuild(b: Record<string, string>, baselineKB: number): { dist: string; baseline: string } {
+  const dist = mkdtempSync(join(tmpdir(), "bundle-total-"));
+  mkdirSync(join(dist, "assets"));
+  for (const [f, src] of Object.entries(b)) writeFileSync(join(dist, "assets", f), src);
+  writeFileSync(join(dist, "index.html"), '<script type="module" src="/assets/index-A1.js"></script><link rel="stylesheet" href="/assets/index-G7.css">');
+  const baseline = join(dist, "baseline.json");
+  writeFileSync(baseline, JSON.stringify({ commit: "test", totalGzipKB: baselineKB, initialGzipKB: 1000 }));
+  return { dist, baseline };
+}
+const kbOf = (b: Record<string, string>, names: string[]) => names.reduce((t, f) => t + gzipSync(Buffer.from(b[f]), { level: 9 }).length / 1024, 0);
+const allKB = kbOf(build, files);
+const adminKB = kbOf(build, ["AdminPage-B2.js", "adminUser-C3.js", "adminFleet-F6.js"]);
+function cmd(args: string[]) {
+  const out: string[] = [];
+  const err: string[] = [];
+  const code = run(args, (l: string) => out.push(l), (l: string) => err.push(l));
+  return { code, out: out.join("\n"), err: err.join("\n") };
+}
+
+describe("bundle-total.mjs run", () => {
+  // The baseline equals the driver-facing total, under a tiny budget: it passes only if the admin bytes come off.
+  const { dist, baseline } = writeBuild(build, allKB - adminKB);
+  const tiny = "0.001";
+
+  it("passes when the admin bytes come off the driver total and both fit", () => {
+    const r = cmd([dist, "--baseline", baseline, tiny, "--admin", "60"]);
+    expect(r.err).toBe("");
+    expect(r.code).toBe(0);
+    expect(r.out).toContain("driver-facing net change");
+  });
+  it("counts admin bytes in the total without --admin", () => {
+    const r = cmd([dist, "--baseline", baseline, tiny]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("over the +0.001 KB budget");
+  });
+  it("fails on the admin cap, with or without a baseline", () => {
+    for (const args of [[dist, "--baseline", baseline, "60", "--admin", tiny], [dist, "--admin", tiny]]) {
+      const r = cmd(args);
+      expect(r.code).toBe(1);
+      expect(r.err).toContain("admin-only chunks over their 0.001 KB cap");
+    }
+  });
+  it("fails when the admin split can't be trusted", () => {
+    const { dist: d } = writeBuild({ ...build, "Home-E5.js": 'import"./AdminPage-B2.js";' }, 0);
+    const r = cmd([d, "--admin", "60"]);
+    expect(r.code).toBe(1);
+    expect(r.err).toContain("imported statically");
+  });
+  it.each([
+    [["--admin"], "--admin needs a cap"],
+    [["--admin", "x"], "--admin needs a cap"],
+    [["--admin", "0"], "--admin needs a cap"],
+    [["--admin", "-5"], "--admin needs a cap"],
+    [["--admin", "Infinity"], "--admin needs a cap"],
+    [["--admin", "--baseline", "b.json", "445"], "--admin needs a cap"],
+    [["--baseline", "b.json"], "--baseline needs a file and a budget"],
+    [["--baseline", "b.json", "--admin", "60"], "--baseline needs a file and a budget"],
+    [["--baseline", "b.json", "NaN"], "--baseline needs a file and a budget"],
+  ])("refuses %j", (args, msg) => {
+    const r = cmd([dist, ...args]);
+    expect(r.code).toBe(2);
+    expect(r.err).toContain(msg);
   });
 });
