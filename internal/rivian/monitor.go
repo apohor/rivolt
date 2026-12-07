@@ -1306,11 +1306,21 @@ func (m *StateMonitor) Start(ctx context.Context) {
 	}
 }
 
+// StaleSessionAfter is how long an open live charge or drive row may go unwritten before the janitor below takes it
+// up (closes the charge unless Rivian says it still charges, in which case it moves ended_at to now; takes the open
+// marker off the drive). It sweeps every StaleSweepInterval, so a row the janitor looks after is never more than
+// StaleSessionAfter + StaleSweepInterval old. The admin Errors page counts rows older than that, with a margin, as
+// stuck (db.StuckSessionAfter; TestStuckAfterOutlastsJanitor).
+const StaleSessionAfter = 1 * time.Hour
+
+// StaleSweepInterval is how often the janitor below sweeps.
+const StaleSweepInterval = 10 * time.Minute
+
 // runStaleChargeJanitor sweeps abandoned live charge rows on a timer.
 // Errors are logged and swallowed — this is best-effort cleanup.
 func (m *StateMonitor) runStaleChargeJanitor(ctx context.Context) {
-	const sweepInterval = 10 * time.Minute
-	const staleAfter = 1 * time.Hour
+	const sweepInterval = StaleSweepInterval
+	const staleAfter = StaleSessionAfter
 
 	t := time.NewTicker(sweepInterval)
 	defer t.Stop()
