@@ -92,14 +92,15 @@ var safeValue = regexp.MustCompile(`^[A-Za-z0-9._:/,=+-]*$`)
 
 // hidden reports a value that is not shown even when its name is on Shown:
 // characters outside safeValue, or a URL that doesn't parse or carries a
-// user, a query or a fragment.
+// user, a query, a fragment or a path other than "/".
 func hidden(v string) bool {
 	if !safeValue.MatchString(v) {
 		return true
 	}
 	if strings.Contains(v, "://") {
+		// A shown URL is an origin: a path could carry a token as well as a query could.
 		u, err := url.Parse(v)
-		return err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != ""
+		return err != nil || u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/") || u.Opaque != ""
 	}
 	return false
 }
