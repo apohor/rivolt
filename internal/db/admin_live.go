@@ -9,13 +9,13 @@ import (
 // What a vehicle is doing now, for the admin pages: driving, charging, or neither. Both read the recorder's own open
 // rows, the same ones the driver app's "now" card reads (internal/api/now_live.go), so the admin site and the app agree:
 //
-//   - driving: a live drive row still marked open (metadata.open), written within LiveMaxAge;
+//   - driving: a live drive row still marked open (metadata.open: rivolt_drive_open_live), written within LiveMaxAge;
 //   - charging: a live charge row in an open state (charges.IsOpenLiveFinalState), written within LiveMaxAge.
 //
 // The recorder rewrites both rows every few seconds while the truck streams. An older open row is a stalled feed or an
-// orphan the janitor has not closed yet: it is not shown as live. Each set is read once per query from a small index
-// range, never a scan: drives by ended_at (drives_ended_at_idx, 0139: the last minutes' rows), charges from the partial
-// index of open rows (charges_user_open_live, 0012).
+// orphan the janitor has not closed yet: it is not shown as live. Each set is read once per query from a partial index
+// that holds only the open rows, never a scan: drives_open_live_idx (0140, its predicate rivolt_drive_open_live of
+// 0139, which the query repeats) and charges_user_open_live (0012).
 
 // LiveMaxAge is how old the recorder's last write to an open drive or charge row may be and still count as now
 // (api.nowLiveMaxAge; TestLiveMaxAgeMatchesNowCard pins the two together).
@@ -33,7 +33,7 @@ var openLiveChargeStates = "('" + strings.Join(OpenLiveChargeStates(), "', '") +
 // liveDrives selects (user_id, vehicle_id) of every vehicle driving now. p is the LiveMaxAge interval parameter.
 func liveDrives(p string) string {
 	return fmt.Sprintf(`SELECT user_id, vehicle_id FROM drives
-	 WHERE source = 'live' AND (metadata->>'open') = 'true' AND ended_at > now() - %s::interval`, p)
+	 WHERE rivolt_drive_open_live(source, metadata) AND ended_at > now() - %s::interval`, p)
 }
 
 // liveCharges selects (user_id, vehicle_id) of every vehicle charging now. p is the LiveMaxAge interval parameter.

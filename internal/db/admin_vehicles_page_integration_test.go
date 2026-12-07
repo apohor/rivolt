@@ -87,7 +87,7 @@ func TestAdminVehiclesPagePlan(t *testing.T) {
 
 // "Driving now" and "charging now" read a small index range, never every drive or charge: with many old drives and
 // charges on file, the driving and charging filters' plans hold no sequential scan of drives or charges, and drives
-// is read through drives_ended_at_idx.
+// is read through the partial index of open rows, drives_open_live_idx.
 func TestAdminVehiclesLivePlan(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -138,7 +138,7 @@ func TestAdminVehiclesLivePlan(t *testing.T) {
 			if (rel == "drives" || rel == "charges") && n["Node Type"] == "Seq Scan" {
 				t.Fatalf("filter %s: sequential scan of %s: %s", f, rel, raw)
 			}
-			if rel == "drives" && n["Index Name"] == "drives_ended_at_idx" {
+			if rel == "drives" && n["Index Name"] == "drives_open_live_idx" {
 				drivesIdx = true
 			}
 			kids, _ := n["Plans"].([]any)
@@ -148,7 +148,7 @@ func TestAdminVehiclesLivePlan(t *testing.T) {
 		}
 		walk(plan[0].Plan)
 		if !drivesIdx {
-			t.Fatalf("filter %s: drives not read through drives_ended_at_idx: %s", f, raw)
+			t.Fatalf("filter %s: drives not read through drives_open_live_idx: %s", f, raw)
 		}
 	}
 }
