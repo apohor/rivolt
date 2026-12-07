@@ -2,7 +2,7 @@
 // view can be linked and the back button moves between them. Pure data and path rules, so the
 // sidebar and the tests share them.
 
-export type AdminSection = "home" | "signups" | "users" | "settings" | "ai" | "flags" | "tuning" | "audit";
+export type AdminSection = "home" | "signups" | "users" | "vehicles" | "activity" | "errors" | "settings" | "ai" | "flags" | "tuning" | "audit";
 
 export type AdminNavItem = { id: AdminSection; label: string; path: string };
 export type AdminNavGroup = { label: string; items: AdminNavItem[] };
@@ -13,7 +13,15 @@ export const ADMIN_NAV: AdminNavGroup[] = [
     label: "People",
     items: [
       { id: "users", label: "Users", path: "/admin/users" },
+      { id: "vehicles", label: "Vehicles", path: "/admin/vehicles" },
       { id: "signups", label: "Signups", path: "/admin/signups" },
+    ],
+  },
+  {
+    label: "Activity",
+    items: [
+      { id: "activity", label: "Live activity", path: "/admin/activity" },
+      { id: "errors", label: "Errors", path: "/admin/errors" },
     ],
   },
   {

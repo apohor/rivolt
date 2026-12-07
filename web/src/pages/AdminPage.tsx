@@ -15,6 +15,7 @@ import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
 import { HomeNext } from "../components/AdminHomeNext";
 import { ConfigSettings } from "../components/admin/ConfigSettings";
+import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
 import { ADMIN_NAV, externalLinks, legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
 import { grafanaBaseURL, useAdminOnly } from "../lib/config";
 import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "./SettingsPage";
@@ -134,6 +135,9 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
           </>
         )}
         {section === "signups" && <SignupsNext />}
+        {section === "vehicles" && <VehiclesPage />}
+        {section === "activity" && <ActivityPage />}
+        {section === "errors" && <ErrorsPage />}
         {section === "settings" && <ConfigSettings />}
         {section === "ai" && (
           <Card title="AI providers">
