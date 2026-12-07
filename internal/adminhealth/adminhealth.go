@@ -124,9 +124,9 @@ const RivianNowWindow = "15m"
 
 // RivianNow is the Rivian section over the last RivianNowWindow.
 type RivianNow struct {
-	Window      string             `json:"window"`
-	Results     map[string]float64 `json:"results"`
-	ErrorRate   *float64           `json:"error_rate"` // null when there were no calls
+	Window    string             `json:"window"`
+	Results   map[string]float64 `json:"results"`
+	ErrorRate *float64           `json:"error_rate"` // null when there were no calls
 	// RateLimited counts calls our own limiter held back (rivolt_rivian_ratelimit_blocked_total), not Rivian's 429s,
 	// which are a class of Results.
 	RateLimited map[string]float64 `json:"rate_limited"`
