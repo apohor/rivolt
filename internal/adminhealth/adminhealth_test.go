@@ -24,6 +24,9 @@ func row(labels, v string) string {
 // from the CNPG collector; pluginTS from the barman-cloud plugin ("" = no series).
 var backupTS, pluginTS atomic.Value
 
+// nowDown names the one "now" (15m) Rivian query that fails: "results", "ratelimit" or "breaker" ("" none).
+var nowDown atomic.Value
+
 func TestSummary(t *testing.T) {
 	var (
 		qmu     sync.Mutex
@@ -34,14 +37,39 @@ func TestSummary(t *testing.T) {
 		qmu.Lock()
 		queries = append(queries, q)
 		qmu.Unlock()
+		down, _ := nowDown.Load().(string)
+		fail := func(which string) bool {
+			if down == which {
+				http.Error(w, "boom", 503)
+				return true
+			}
+			return false
+		}
+		// Every Rivian query must be held to this release's namespace: one Prometheus scrapes prod, preview, demo
+		// and the admin sites. An unscoped one gets an error, so the section would read unavailable.
+		const sel = `{namespace="rivolt"}`
 		switch {
-		case strings.Contains(q, "rivolt_rivian_results_total"):
+		case strings.Contains(q, "rivolt_rivian_") && !strings.Contains(q, sel):
+			http.Error(w, "unscoped rivian query", 500)
+		case strings.Contains(q, "rivolt_rivian_results_total"+sel+"[15m]"):
+			if !fail("results") {
+				_, _ = w.Write([]byte(promBody(row(`"class":"success"`, "3"), row(`"class":"outage"`, "9"))))
+			}
+		case strings.Contains(q, "rivolt_rivian_ratelimit_blocked_total"+sel+"[15m]"):
+			if !fail("ratelimit") {
+				_, _ = w.Write([]byte(promBody(row(`"class":"poll"`, "2"))))
+			}
+		case strings.Contains(q, "max by (pod) (rivolt_rivian_breaker_state"+sel+") > 0"):
+			if !fail("breaker") {
+				_, _ = w.Write([]byte(promBody(row(`"pod":"rivolt-api-b"`, "1"), row(`"pod":"rivolt-api-c"`, "2"), row(`"pod":"rivolt-api-a"`, "2"))))
+			}
+		case strings.Contains(q, "rivolt_rivian_results_total"+sel+"[24h]"):
 			_, _ = w.Write([]byte(promBody(row(`"class":"success"`, "90"), row(`"class":"outage"`, "6"), row(`"class":"rate_limited"`, "4"))))
-		case strings.Contains(q, "breaker_state"):
+		case strings.Contains(q, "max(rivolt_rivian_breaker_state"+sel+")"):
 			_, _ = w.Write([]byte(promBody(row("", "2"))))
-		case strings.Contains(q, "breaker_trips"):
+		case strings.Contains(q, "rivolt_rivian_breaker_trips_total"+sel+"[24h]"):
 			_, _ = w.Write([]byte(promBody(row(`"reason":"outage"`, "3"))))
-		case strings.Contains(q, "ratelimit_blocked"):
+		case strings.Contains(q, "rivolt_rivian_ratelimit_blocked_total"+sel+"[24h]"):
 			_, _ = w.Write([]byte(promBody(row(`"class":"poll"`, "7"))))
 		case strings.Contains(q, "kubelet_volume_stats"):
 			_, _ = w.Write([]byte(promBody(row("", "61.5"))))
@@ -96,6 +124,22 @@ func TestSummary(t *testing.T) {
 		r.BreakerState == nil || *r.BreakerState != 2 || r.BreakerTrips["outage"] != 3 || r.RateLimited["poll"] != 7 {
 		t.Errorf("rivian = %+v", r)
 	}
+	// The last 15 minutes: their own counts (an outage the 24 h totals dilute), and the pods whose breaker is not
+	// closed, open ones first, then by name.
+	if n := r.Now; n == nil || n.Window != "15m" || n.Results["outage"] != 9 || n.ErrorRate == nil || *n.ErrorRate != 0.75 || n.RateLimited["poll"] != 2 ||
+		len(n.Breakers) != 3 || n.Breakers[0] != (PodBreaker{"rivolt-api-a", 2}) || n.Breakers[1] != (PodBreaker{"rivolt-api-c", 2}) || n.Breakers[2] != (PodBreaker{"rivolt-api-b", 1}) {
+		t.Errorf("rivian now = %+v", r.Now)
+	}
+	// Any failed "now" query leaves the whole part out (never a partial now that reads healthy, such as no breaker
+	// open because the breaker query failed); the 24 h part still shows.
+	for _, which := range []string{"results", "ratelimit", "breaker"} {
+		nowDown.Store(which)
+		s.cached = nil
+		if r := s.Summary(t.Context()).Rivian; r.Status != OK || r.Now != nil || r.Results["success"] != 90 || r.BreakerState == nil {
+			t.Errorf("now %s query down: rivian = %+v", which, r)
+		}
+	}
+	nowDown.Store("")
 	if sum.Disk.Status != OK || sum.Disk.UsedPct == nil || *sum.Disk.UsedPct != 61.5 {
 		t.Errorf("disk = %+v", sum.Disk)
 	}
@@ -140,8 +184,8 @@ func TestSummary(t *testing.T) {
 			scoped++
 		}
 	}
-	if scoped != 3 {
-		t.Errorf("namespace-scoped queries = %d, want 3 (disk, backup from the collector and the plugin)", scoped)
+	if scoped != 10 {
+		t.Errorf("namespace-scoped queries = %d, want 10 (4 Rivian 24 h, 3 Rivian 15 min, disk, backup from the collector and the plugin)", scoped)
 	}
 }
 

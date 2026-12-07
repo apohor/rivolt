@@ -14,6 +14,9 @@ export type HealthSummary = {
     breaker_state: number | null; // 0 closed, 1 half open, 2 open (worst across pods)
     breaker_trips: Record<string, number>;
     rate_limited: Record<string, number>;
+    // The last 15 minutes, and the pods whose breaker is not closed now. Absent when its queries failed or the
+    // release predates it.
+    now?: RivianNow;
   };
   vehicles: Section & { leased: number; streaming: number };
   disk: Section & { used_pct: number | null };
@@ -31,6 +34,46 @@ export type HealthSummary = {
     funnel_weeks?: FunnelWeek[];
   };
 };
+
+export type RivianNow = {
+  window: string;
+  results: Record<string, number>;
+  error_rate: number | null;
+  rate_limited: Record<string, number>;
+  breakers: { pod: string; state: number }[]; // 1 half open, 2 open; worst first
+};
+
+// rivianNowLine is the "last 15 min" summary under the Rivian card: calls, error rate, and calls our own limiter held
+// back (rate_limited counts those; Rivian's own 429s are an error class among the calls).
+export function rivianNowLine(n: RivianNow): string {
+  const sum = (m: Record<string, number>) => Object.values(m ?? {}).reduce((a, x) => a + x, 0);
+  const calls = Math.round(sum(n.results));
+  const parts = [`${calls.toLocaleString()} ${calls === 1 ? "call" : "calls"}`];
+  if (n.error_rate != null) parts.push(`${(n.error_rate * 100).toFixed(1)}% errors`);
+  parts.push(`${Math.round(sum(n.rate_limited)).toLocaleString()} held by our limiter`);
+  return parts.join(" · ");
+}
+
+// RIVIAN_NOW_ALARM: the 15-minute line turns red at this error rate, once there are at least RIVIAN_NOW_MIN_CALLS
+// calls (1 failure out of 2 is no outage).
+export const RIVIAN_NOW_ALARM = 0.2;
+export const RIVIAN_NOW_MIN_CALLS = 20;
+
+export function rivianNowAlarm(n: RivianNow): boolean {
+  const calls = Object.values(n.results ?? {}).reduce((a, x) => a + x, 0);
+  return n.error_rate != null && n.error_rate >= RIVIAN_NOW_ALARM && calls >= RIVIAN_NOW_MIN_CALLS;
+}
+
+// rivianBreakerLines names the pods whose breaker is open, then half open; empty when all are closed.
+export function rivianBreakerLines(n: RivianNow): string[] {
+  const pods = (st: number) => (n.breakers ?? []).filter((b) => b.state === st).map((b) => b.pod || "unnamed pod");
+  const out: string[] = [];
+  const open = pods(2);
+  const half = pods(1);
+  if (open.length) out.push(`Breaker open on ${open.join(", ")}`);
+  if (half.length) out.push(`Breaker half open on ${half.join(", ")}`);
+  return out;
+}
 
 // One signup week (Monday, UTC): returned_day2 is out of day2_eligible (signups at least a day old), not out of signups.
 export type FunnelWeek = { week: string; signups: number; connected: number; first_data: number; day2_eligible: number; returned_day2: number };

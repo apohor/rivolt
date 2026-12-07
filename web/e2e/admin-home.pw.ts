@@ -15,7 +15,8 @@ const healthy = () => ({
   generated_at: iso(5_000), version: "0.36.20",
   alerts: { ...ok, items: [] },
   kill_switch: { ...ok, paused: false },
-  rivian: { ...ok, window: "24h", results: { success: 4120, rate_limited: 12, upstream_error: 8 }, error_rate: 0.005, breaker_state: 0, breaker_trips: {}, rate_limited: { rivian: 12 } },
+  rivian: { ...ok, window: "24h", results: { success: 4120, rate_limited: 12, upstream_error: 8 }, error_rate: 0.005, breaker_state: 0, breaker_trips: {}, rate_limited: { rivian: 12 },
+    now: { window: "15m", results: { success: 46 }, error_rate: 0, rate_limited: {}, breakers: [] } },
   vehicles: { ...ok, leased: 7, streaming: 7 },
   disk: { ...ok, used_pct: 41.2 },
   backup: { ...ok, age_seconds: 6 * 3600 },
@@ -55,6 +56,9 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.getByText("41% used").first()).toBeVisible();
       await expect(page.getByText("6h ago").first()).toBeVisible();
       await expect(page.getByText(/v0\.36\.20/)).toBeVisible();
+      await expect(page.locator("[data-rivian-now]")).toContainText("Last 15 min");
+      await expect(page.locator("[data-rivian-now]")).toContainText("46 calls · 0.0% errors · 0 held by our limiter");
+      await expect(page.locator("[data-rivian-breaker]")).toHaveCount(0);
       await clean(page, `admin-home-ok-${w}-${theme}`);
       await ctx.close();
     });
@@ -65,7 +69,10 @@ for (const theme of ["dark", "light"] as const) {
       await page.addInitScript(([t]) => localStorage.setItem("rivolt.theme", t), [theme]);
       const s = healthy();
       s.alerts = { ...ok, items: [{ name: "RivolRivianErrorRateHigh", severity: "critical", since: iso(3 * 3_600_000) }, { name: "RivolBackupLate", severity: "warning", since: iso(40 * 60_000) }] } as never;
-      s.rivian = { ...s.rivian, error_rate: 0.34, breaker_state: 2, breaker_trips: { rivian: 3 } } as never;
+      s.rivian = {
+        ...s.rivian, error_rate: 0.34, breaker_state: 2, breaker_trips: { rivian: 3 },
+        now: { window: "15m", results: { success: 10, outage: 30 }, error_rate: 0.75, rate_limited: { poll: 4 }, breakers: [{ pod: "rivolt-api-7c9f-x2", state: 2 }, { pod: "rivolt-api-7c9f-k8", state: 1 }] },
+      } as never;
       s.vehicles = { ...ok, leased: 7, streaming: 5 } as never;
       s.backup = { ...ok, age_seconds: 30 * 3600 } as never;
       s.disk = { status: "unavailable", reason: "prometheus not configured" } as never;
@@ -78,6 +85,8 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page.locator("[data-check=backup]")).toHaveAttribute("data-tone", "warn");
       await expect(page.locator("[data-check=disk]")).toHaveAttribute("data-tone", "unknown");
       await expect(page.getByText("RivolRivianErrorRateHigh")).toBeVisible();
+      await expect(page.locator("[data-rivian-now]")).toContainText("40 calls · 75.0% errors · 4 held by our limiter");
+      await expect(page.locator("[data-rivian-breaker]")).toHaveText(["Breaker open on rivolt-api-7c9f-x2", "Breaker half open on rivolt-api-7c9f-k8"]);
       await expect(page.getByText("Unavailable: prometheus not configured")).toHaveCount(0); // the disk card names it in its own words
       await expect(page.locator("[data-admin-home]")).toContainText("prometheus not configured");
       await clean(page, `admin-home-bad-${w}-${theme}`);
@@ -153,4 +162,13 @@ test("home: the signup funnel by week is counts only, with old weeks' return as 
   await expect(rows.nth(1).locator("td").nth(1)).toHaveText("6 · 60%");
   await clean(page, "admin-funnel-390");
   await ctx.close();
+});
+
+test("rivian: with no last-15-minutes part (its queries failed) the card shows the 24 h totals only", async ({ page }) => {
+  const s = healthy();
+  s.rivian = { ...s.rivian, now: undefined } as never;
+  await open(page, s);
+  await expect(page.getByRole("heading", { name: "Everything looks OK" })).toBeVisible();
+  await expect(page.locator("[data-rivian-now]")).toHaveCount(0);
+  await expect(page.locator("[data-admin-home]")).toContainText("Rivian calls, last 24h");
 });

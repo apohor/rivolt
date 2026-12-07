@@ -114,6 +114,31 @@ type Rivian struct {
 	BreakerState *float64           `json:"breaker_state"`
 	BreakerTrips map[string]float64 `json:"breaker_trips"`
 	RateLimited  map[string]float64 `json:"rate_limited"`
+	// Now is the same picture over the last RivianNowWindow, and which pods have their breaker open now: the
+	// 24 h totals hide an outage that started minutes ago. Nil when its queries failed (the 24 h part still shows).
+	Now *RivianNow `json:"now,omitempty"`
+}
+
+// RivianNowWindow is the "now" part's window.
+const RivianNowWindow = "15m"
+
+// RivianNow is the Rivian section over the last RivianNowWindow.
+type RivianNow struct {
+	Window    string             `json:"window"`
+	Results   map[string]float64 `json:"results"`
+	ErrorRate *float64           `json:"error_rate"` // null when there were no calls
+	// RateLimited counts calls our own limiter held back (rivolt_rivian_ratelimit_blocked_total), not Rivian's 429s,
+	// which are a class of Results.
+	RateLimited map[string]float64 `json:"rate_limited"`
+	// Breakers lists the pods whose breaker is not closed now (state 1 half open, 2 open), worst first, then by
+	// pod name. Empty when every pod's breaker is closed.
+	Breakers []PodBreaker `json:"breakers"`
+}
+
+// PodBreaker is one pod's breaker state.
+type PodBreaker struct {
+	Pod   string  `json:"pod"`
+	State float64 `json:"state"`
 }
 
 type Vehicles struct {
@@ -288,8 +313,15 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 		out.Section = unavailable("prometheus not configured")
 		return out
 	}
-	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total[24h]))`)
+	// The last 15 minutes run beside the 24 h queries, so the slow 24 h reads do not use up the shared deadline first.
+	nowCh := make(chan *RivianNow, 1)
+	go func() { nowCh <- s.rivianNow(ctx) }()
+	// One Prometheus scrapes every Rivolt namespace (prod, preview, demo, the admin sites): each query is held to this
+	// release's (Config.Namespace), or preview's card would show prod's calls and pods.
+	sel := s.nsSel()
+	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total`+sel+`[24h]))`)
 	if err != nil {
+		<-nowCh
 		out.Section = unavailable("prometheus unreachable")
 		return out
 	}
@@ -306,22 +338,71 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 		out.ErrorRate = &e
 	}
 	// The rest are best effort: a miss leaves the field empty, the section stays ok.
-	if r, err := s.query(ctx, `max(rivolt_rivian_breaker_state)`); err == nil && len(r) == 1 {
+	if r, err := s.query(ctx, `max(rivolt_rivian_breaker_state`+sel+`)`); err == nil && len(r) == 1 {
 		v := r[0].Value
 		out.BreakerState = &v
 	}
-	if r, err := s.query(ctx, `sum by (reason) (increase(rivolt_rivian_breaker_trips_total[24h]))`); err == nil {
+	if r, err := s.query(ctx, `sum by (reason) (increase(rivolt_rivian_breaker_trips_total`+sel+`[24h]))`); err == nil {
 		for _, x := range r {
 			out.BreakerTrips[x.Labels["reason"]] = round(x.Value)
 		}
 	}
-	if r, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total[24h]))`); err == nil {
+	if r, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total`+sel+`[24h]))`); err == nil {
 		for _, x := range r {
 			out.RateLimited[x.Labels["class"]] = round(x.Value)
 		}
 	}
+	out.Now = <-nowCh
 	out.Section = Section{Status: OK}
 	return out
+}
+
+// nsSel is the label selector that holds a query to this release's namespace.
+func (s *Service) nsSel() string { return fmt.Sprintf("{namespace=%q}", s.cfg.Namespace) }
+
+// rivianNow reads the last RivianNowWindow. A failed query leaves the whole part out rather than show a partial
+// "now" that reads as healthy.
+func (s *Service) rivianNow(ctx context.Context) *RivianNow {
+	w, sel := RivianNowWindow, s.nsSel()
+	now := &RivianNow{Window: w, Results: map[string]float64{}, RateLimited: map[string]float64{}, Breakers: []PodBreaker{}}
+	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total`+sel+`[`+w+`]))`)
+	if err != nil {
+		return nil
+	}
+	var total, ok float64
+	for _, r := range res {
+		now.Results[r.Labels["class"]] = round(r.Value)
+		total += r.Value
+		if r.Labels["class"] == "success" {
+			ok += r.Value
+		}
+	}
+	if total > 0 {
+		e := (total - ok) / total
+		now.ErrorRate = &e
+	}
+	rl, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total`+sel+`[`+w+`]))`)
+	if err != nil {
+		return nil
+	}
+	for _, x := range rl {
+		now.RateLimited[x.Labels["class"]] = round(x.Value)
+	}
+	br, err := s.query(ctx, `max by (pod) (rivolt_rivian_breaker_state`+sel+`) > 0`)
+	if err != nil {
+		return nil
+	}
+	for _, x := range br {
+		now.Breakers = append(now.Breakers, PodBreaker{Pod: x.Labels["pod"], State: x.Value})
+	}
+	sort.Slice(now.Breakers, func(i, j int) bool {
+		a, b := now.Breakers[i], now.Breakers[j]
+		if a.State != b.State {
+			return a.State > b.State
+		}
+		return a.Pod < b.Pod
+	})
+	return now
 }
 
 func (s *Service) disk(ctx context.Context) Disk {
