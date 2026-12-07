@@ -2859,6 +2859,7 @@ export type AdminUserVehicle = {
   power_state?: string; // the newest frame's: sleep, standby, ready or go
   driving?: boolean; // driving now (the recorder's open drive row, written in the last 15 minutes)
   charging?: boolean; // charging now (likewise, the open charge row)
+  streaming?: boolean; // a pod streams this vehicle now, so power_state is current
 };
 
 // AdminSignupSnapshot captures how a user joined the system. Nil

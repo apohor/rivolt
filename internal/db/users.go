@@ -197,6 +197,8 @@ type AdminUserVehicle struct {
 	// Driving / Charging: driving or charging now (admin_live.go).
 	Driving  bool `json:"driving"`
 	Charging bool `json:"charging"`
+	// Streaming: a pod holds a live subscription lease on this vehicle now, so PowerState says something about now.
+	Streaming bool `json:"streaming"`
 }
 
 // AdminSignupSnapshot captures how this user came to exist when the
@@ -314,7 +316,8 @@ func GetUserDetailForAdmin(ctx context.Context, d *sql.DB, uid uuid.UUID) (*Admi
 		       (SELECT MAX(at) FROM vehicle_state WHERE vehicle_id = v.id),
 		       COALESCE((SELECT power_state FROM vehicle_state WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1), ''),
 		       `+vehicleDriving("v.user_id", "v.id", liveAgeSQL)+`,
-		       `+vehicleCharging("v.user_id", "v.id", liveAgeSQL)+`
+		       `+vehicleCharging("v.user_id", "v.id", liveAgeSQL)+`,
+		       EXISTS (SELECT 1 FROM subscription_leases l WHERE l.vehicle_id = v.rivian_vehicle_id AND l.expires_at > now())
 		FROM vehicles v
 		WHERE v.user_id = $1
 		ORDER BY v.created_at ASC
@@ -331,7 +334,7 @@ func GetUserDetailForAdmin(ctx context.Context, d *sql.DB, uid uuid.UUID) (*Admi
 			&v.VIN, &v.DisplayName,
 			&v.Model, &v.ModelYear, &v.PackKWh,
 			&v.DriveCount, &v.ChargeCount, &lastSample,
-			&v.PowerState, &v.Driving, &v.Charging,
+			&v.PowerState, &v.Driving, &v.Charging, &v.Streaming,
 		); err != nil {
 			return nil, fmt.Errorf("admin user detail vehicles scan: %w", err)
 		}

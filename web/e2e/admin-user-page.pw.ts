@@ -131,6 +131,20 @@ test("390: tapping a card opens the user page; Back returns", async ({ browser }
   await ctx.close();
 });
 
+test("asleep shows only on a vehicle a pod streams now, not on the account's other sleeping vehicle", async ({ page }) => {
+  const truck = DETAIL.vehicles[0];
+  await open(page, "/admin/users/u2", async (p) => {
+    await p.route("**/api/admin/users/u2", (r) => r.fulfill({ json: { ...USERS.find((x) => x.id === "u2"), ...DETAIL, vehicles: [
+      { ...truck, id: "va", display_name: "Alpha R1T", power_state: "sleep", charging: false, streaming: true },
+      { ...truck, id: "vb", display_name: "Bravo R1S", power_state: "sleep", charging: false, streaming: false },
+    ] } }));
+  });
+  const pg = onPage(page, "u2");
+  await expect(pg.locator("li", { hasText: "Alpha R1T" }).locator("[data-now=asleep]")).toHaveText("asleep");
+  await expect(pg.locator("li", { hasText: "Bravo R1S" })).toBeVisible();
+  await expect(pg.locator("[data-now=asleep]")).toHaveCount(1);
+});
+
 test("an unknown user says so, with a way back", async ({ page }) => {
   await open(page, "/admin/users/nope");
   await expect(page.getByText("User not found")).toBeVisible();
