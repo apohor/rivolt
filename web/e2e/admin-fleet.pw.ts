@@ -201,6 +201,23 @@ test("vehicles: a failed next page keeps the loaded rows and says so", async ({ 
   await expect(list.locator("[data-vehicle]")).toHaveCount(2);
 });
 
+test("activity: a failed Load older keeps the loaded items and says so", async ({ page }) => {
+  await open(page, "/admin/activity", async (p) => {
+    await p.route("**/api/admin/fleet/activity**", (r) =>
+      new URL(r.request().url()).searchParams.get("before")
+        ? r.fulfill({ status: 400, json: { error: "bad cursor" } })
+        : r.fulfill({ json: { window_hours: 24, next_before: `2026-01-01T00:00:00Z~import~${CUR}`, items: [
+            { at: ago(H), key: "d1", kind: "drive", user_id: "u2", detail: { minutes: 23 } },
+            { at: ago(3 * H), key: "i1", kind: "import", user_id: "u3", detail: { source: "electrafi", failed: true } },
+          ] } }),
+    );
+  });
+  const feed = page.locator("[data-admin-activity]");
+  await feed.getByRole("button", { name: "Load older" }).click();
+  await expect(feed.getByRole("alert")).toContainText("bad cursor");
+  await expect(feed.locator("li")).toHaveCount(2);
+});
+
 test("activity: Refresh reloads once, even on a double click", async ({ page }) => {
   const calls = await open(page, "/admin/activity", async (p, c) => {
     await p.route("**/api/admin/fleet/activity**", async (r) => {
