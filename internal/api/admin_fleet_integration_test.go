@@ -347,3 +347,83 @@ func TestAdminFleetErrors(t *testing.T) {
 		t.Errorf("reasons long=%d short=%d, want 1 and at least 21: %+v", long, short, by["reauth_needed"].Reasons)
 	}
 }
+
+// Streaming by pod: each running pod (lease_pods seen in the last two minutes) with its vehicle and account leases,
+// how many it took in the last hour, a pod that holds leases without a lease_pods row, a pod long gone left out, the
+// vehicles whose lease ran out in the last hour and nobody took counted as unheld, and no vehicle or account id in
+// the body.
+func TestAdminFleetPods(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.ExecContext(ctx, q, args...); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	// pod-a: running, 3 vehicles (1 taken 10 min ago, 1 renewed late), 2 account groups. pod-b: running, draining, nothing held.
+	// pod-c: holds 1 vehicle but never registered. pod-gone: last seen 10 minutes ago, nothing held: not listed.
+	exec(`INSERT INTO lease_pods (pod_id, generation, started_at, seen_at, draining) VALUES
+	        ('pod-a', 'gen-7', now() - interval '2 hours', now() - interval '5 seconds', false),
+	        ('pod-b', 'gen-7', now() - interval '1 hour', now() - interval '20 seconds', true),
+	        ('pod-gone', 'gen-6', now() - interval '1 day', now() - interval '10 minutes', false)`)
+	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, acquired_at, renewed_at, expires_at) VALUES
+	        ('veh-secret-1', 'pod-a', now() - interval '3 hours', now() - interval '10 seconds', now() + interval '1 minute'),
+	        ('veh-secret-2', 'pod-a', now() - interval '3 hours', now() - interval '70 seconds', now() + interval '50 seconds'),
+	        ('veh-secret-3', 'pod-a', now() - interval '10 minutes', now() - interval '5 seconds', now() + interval '1 minute'),
+	        ('veh-secret-4', 'pod-c', now() - interval '5 hours', now() - interval '5 seconds', now() + interval '1 minute'),
+	        ('veh-secret-5', 'pod-gone', now() - interval '5 hours', now() - interval '20 minutes', now() - interval '15 minutes'),
+	        ('veh-secret-6', 'pod-gone', now() - interval '5 hours', now() - interval '3 hours', now() - interval '2 hours')`)
+	g1, g2 := uuid.New(), uuid.New()
+	exec(`INSERT INTO account_leases (group_id, pod_id, epoch, acquired_at, renewed_at, expires_at) VALUES
+	        ($1, 'pod-a', 1, now(), now(), now() + interval '1 minute'),
+	        ($2, 'pod-a', 2, now(), now(), now() + interval '1 minute'),
+	        (gen_random_uuid(), NULL, 3, now(), now(), now() + interval '1 minute')`, g1, g2)
+
+	w := httptest.NewRecorder()
+	handleAdminFleetPods(pool)(w, httptest.NewRequest(http.MethodGet, "/fleet/pods", nil))
+	if w.Code != 200 || w.Header().Get("Cache-Control") != "no-store" {
+		t.Fatalf("%d %v", w.Code, w.Header())
+	}
+	body := w.Body.String()
+	for _, leak := range []string{"veh-secret", g1.String(), g2.String()} {
+		if strings.Contains(body, leak) {
+			t.Fatalf("body holds %q: %s", leak, body)
+		}
+	}
+	var got struct {
+		Pods   []db.AdminPod `json:"pods"`
+		Unheld int           `json:"unheld"`
+		Seen   int           `json:"seen_within_seconds"`
+		Moved  int           `json:"moved_within_hours"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Unheld != 1 || got.Seen != 120 || got.Moved != 1 {
+		t.Fatalf("unheld %d seen %d moved %d", got.Unheld, got.Seen, got.Moved)
+	}
+	names := []string{}
+	for _, p := range got.Pods {
+		names = append(names, p.Pod)
+	}
+	if strings.Join(names, ",") != "pod-a,pod-c,pod-b" {
+		t.Fatalf("pods %v", names)
+	}
+	a, c, b := got.Pods[0], got.Pods[1], got.Pods[2]
+	// veh-secret-2 was renewed 70 s ago and expires in 50 s: past half its 120 s lifetime, so late.
+	if a.Vehicles != 3 || a.Accounts != 2 || a.MovedIn != 1 || a.Generation != "gen-7" || a.SeenAt == nil || a.StartedAt == nil || a.Draining || a.Late != 1 {
+		t.Fatalf("pod-a %+v", a)
+	}
+	if c.Vehicles != 1 || c.SeenAt != nil || c.Generation != "" || c.MovedIn != 0 {
+		t.Fatalf("pod-c %+v", c)
+	}
+	if b.Vehicles != 0 || b.Accounts != 0 || !b.Draining || b.SeenAt == nil || b.Late != 0 || c.Late != 0 {
+		t.Fatalf("pod-b %+v", b)
+	}
+}
