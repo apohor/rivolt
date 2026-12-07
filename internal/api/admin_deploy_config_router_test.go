@@ -11,12 +11,17 @@ import (
 	"github.com/apohor/rivolt/internal/db"
 )
 
-// GET /api/admin/config/deploy is behind every admin gate, through New(): 404
+// GET /api/admin/config/deploy and /api/admin/fleet/pods are behind every admin gate, through New(): 404
 // where the admin surface is off (the public host), 401 with no session, 403
 // for a signed-in user who isn't an admin, and on the admin host 403 without a
 // valid Access JWT (401 with one and no session: the route exists).
 func TestAdminDeployConfigIsAdminOnly(t *testing.T) {
-	const path = "/api/admin/config/deploy"
+	for _, path := range []string{"/api/admin/config/deploy", "/api/admin/fleet/pods"} {
+		t.Run(path, func(t *testing.T) { adminOnlyRoute(t, path) })
+	}
+}
+
+func adminOnlyRoute(t *testing.T, path string) {
 	get := func(h http.Handler, c *http.Cookie) int {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
 		if c != nil {

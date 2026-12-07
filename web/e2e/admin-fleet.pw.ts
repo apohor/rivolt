@@ -26,6 +26,17 @@ const PAGE1 = [
 ];
 const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true })];
 
+const PODS = {
+  seen_within_seconds: 120,
+  moved_within_hours: 1,
+  unheld: 2,
+  pods: [
+    { pod: "rivolt-api-7c9f6d8b5-x2kqz", generation: "7c9f6d8b5", started_at: ago(3 * H), seen_at: ago(5_000), draining: false, vehicles: 5, accounts: 4, moved_in: 2, late: 0 },
+    { pod: "rivolt-api-7c9f6d8b5-k8wq1", generation: "7c9f6d8b5", started_at: ago(3 * H), seen_at: ago(9_000), draining: false, vehicles: 3, accounts: 3, moved_in: 0, late: 1 },
+    { pod: "rivolt-api-5b2a1c9d7-old11", generation: "5b2a1c9d7", started_at: ago(30 * H), seen_at: ago(20_000), draining: true, vehicles: 0, accounts: 0, moved_in: 0, late: 0 },
+  ],
+};
+
 async function open(page: Page, url: string, setup?: (page: Page, calls: string[]) => Promise<void>) {
   const calls: string[] = [];
   await stubApi(page);
@@ -59,6 +70,7 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
       { kind: "receipts_failed", count: 1, user_ids: ["a1"] },
     ] } }),
   );
+  await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: PODS }));
   if (setup) await setup(page, calls); // registered last, so these routes win
   await page.goto(url);
   return calls;
@@ -279,4 +291,33 @@ test("vehicles: switching the filter shows it is loading", async ({ page }) => {
   await list.getByRole("button", { name: "Charging" }).click();
   await expect(list.getByRole("status")).toBeVisible();
   await expect(list.getByRole("status")).toHaveCount(0);
+});
+
+test("vehicles: streaming by pod shows each pod's share against the even split, and the vehicles that lost their pod", async ({ page }) => {
+  await open(page, "/admin/vehicles");
+  const card = page.locator("[data-admin-pods]");
+  await expect(card.locator("[data-pods-summary]")).toHaveText("8 vehicles on 2 running pods, even split 4 each");
+  await expect(card.getByRole("list", { name: "Pods" }).getByRole("listitem")).toHaveCount(3);
+  const first = card.locator("[data-pod=rivolt-api-7c9f6d8b5-x2kqz]");
+  await expect(first).toContainText("5 vehicles · 4 accounts");
+  await expect(first).toContainText("2 taken in the last hour");
+  await expect(card.locator("[data-pod=rivolt-api-7c9f6d8b5-k8wq1]")).toContainText("1 lease renewed late");
+  await expect(card.locator("[data-pod=rivolt-api-5b2a1c9d7-old11]")).toContainText("draining");
+  await expect(card.locator("[data-pods-unheld]")).toHaveText("2 vehicles lost their pod in the last hour and are not streamed now.");
+  await expect(page.locator("[data-admin-vehicles]")).toBeVisible(); // the list still follows
+  await axe(page);
+});
+
+test("vehicles: with no pod streaming and nothing lost, the pods card says so; a failed read says so", async ({ page }) => {
+  await open(page, "/admin/vehicles", async (p) => {
+    await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: { seen_within_seconds: 120, moved_within_hours: 1, unheld: 0, pods: [] } }));
+  });
+  const card = page.locator("[data-admin-pods]");
+  await expect(card).toContainText("No pod is streaming.");
+  await expect(card.locator("[data-pods-unheld]")).toHaveText("No vehicle lost its pod in the last hour.");
+  await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await page.reload();
+  await expect(card.getByRole("alert")).toContainText("Couldn't load the pods");
+  await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toBeVisible(); // the vehicles list does not depend on it
+  await axe(page);
 });

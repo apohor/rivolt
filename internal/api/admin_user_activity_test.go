@@ -65,7 +65,7 @@ func TestAdminUserActivityRoutesMounted(t *testing.T) {
 		return got
 	}
 	got := mounted(Deps{})
-	for _, want := range []string{"GET /api/admin/users/{id}/timeline", "GET /api/admin/users/{id}/sessions", "GET /api/admin/users/{id}/errors", "GET /api/admin/vehicles", "GET /api/admin/fleet/activity", "GET /api/admin/fleet/errors", "GET /api/admin/config/deploy"} {
+	for _, want := range []string{"GET /api/admin/users/{id}/timeline", "GET /api/admin/users/{id}/sessions", "GET /api/admin/users/{id}/errors", "GET /api/admin/vehicles", "GET /api/admin/fleet/activity", "GET /api/admin/fleet/errors", "GET /api/admin/fleet/pods", "GET /api/admin/config/deploy"} {
 		if !got[want] {
 			t.Errorf("%s not mounted", want)
 		}

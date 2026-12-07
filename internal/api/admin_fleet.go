@@ -13,6 +13,7 @@ import (
 //
 //	GET /api/admin/fleet/activity?before=&limit=   Live feed of the last 24 h, newest first; next_before pages
 //	GET /api/admin/fleet/errors                    failure counts by kind with the latest affected accounts
+//	GET /api/admin/fleet/pods                      how the streamed vehicles are split across the pods now
 //
 // Read only, no-store, on the system pool: they read every account's rows.
 
@@ -72,6 +73,25 @@ func handleAdminFleetErrors(d *sql.DB) http.HandlerFunc {
 			"sample":              db.FleetErrorSample,
 			"import_window_hours": int(db.FailedImportsWindow.Hours()),
 			"no_data_after_hours": int(db.NoDataAfter.Hours()),
+		})
+	}
+}
+
+func handleAdminFleetPods(d *sql.DB) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		if d == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "db unavailable"})
+			return
+		}
+		pods, err := db.AdminFleetPods(r.Context(), d)
+		if err != nil {
+			serverError(w, r, "admin fleet pods", err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{
+			"pods": pods.Pods, "unheld": pods.Unheld,
+			"seen_within_seconds": int(db.PodSeenWithin.Seconds()), "moved_within_hours": int(db.MovedWithin.Hours()),
 		})
 	}
 }
