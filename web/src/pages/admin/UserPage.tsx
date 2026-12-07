@@ -145,7 +145,12 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
                     {v.model_year ? ` · ${v.model_year}` : ""}
                     {v.pack_kwh ? ` · ${v.pack_kwh.toFixed(0)} kWh` : ""}
                   </span>
-                  <span className="text-xs text-neutral-400" title={v.last_sample_at ?? ""}>{v.last_sample_at ? `last frame ${agoFrom(v.last_sample_at)}` : "no telemetry"}</span>
+                  <span className="flex flex-wrap items-center gap-2 text-xs text-neutral-400">
+                    {v.driving && <span data-now="driving" className="rounded-full border border-sky-800 px-2 py-0.5 text-[11px] text-sky-300">driving now</span>}
+                    {v.charging && <span data-now="charging" className="rounded-full border border-sky-800 px-2 py-0.5 text-[11px] text-sky-300">charging now</span>}
+                    {v.power_state === "sleep" && !v.driving && !v.charging && <span>asleep</span>}
+                    <span title={v.last_sample_at ?? ""}>{v.last_sample_at ? `last frame ${agoFrom(v.last_sample_at)}` : "no telemetry"}</span>
+                  </span>
                 </div>
                 <div className="mt-1 flex flex-wrap gap-x-4 gap-y-0.5 text-xs text-neutral-400">
                   {v.vin && <span>VIN {v.vin}</span>}

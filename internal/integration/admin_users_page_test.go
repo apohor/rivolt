@@ -43,7 +43,7 @@ func TestAdminUsersPage(t *testing.T) {
 		exec(`UPDATE users SET created_at = now() - $2::interval, email = $3 WHERE id = $1`, id, pgSeconds(age), name+"@example.com")
 		return id
 	}
-	connect := func(u uuid.UUID, rv string, lastData time.Duration, leased bool) {
+	connect := func(u uuid.UUID, rv string, lastData time.Duration, leased bool) uuid.UUID {
 		t.Helper()
 		v := uuid.New()
 		exec(`INSERT INTO vehicles (id, user_id, rivian_vehicle_id) VALUES ($1,$2,$3)`, v, u, rv)
@@ -54,17 +54,27 @@ func TestAdminUsersPage(t *testing.T) {
 		if leased {
 			exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ($1,'pod-a', now() + interval '1 minute')`, rv)
 		}
+		return v
 	}
 	// Oldest first here; the list shows newest first.
 	admin := mk("pg-admin", 400*24*time.Hour)
 	exec(`UPDATE users SET role = 'admin' WHERE id = $1`, admin)
 	purgeable := mk("pg-purgeable", 100*24*time.Hour) // never connected, past day 90
 	quiet := mk("pg-quiet", 50*24*time.Hour)
-	connect(quiet, "rv-quiet", 3*time.Hour, true) // leased, nothing for 3 h
+	quietV := connect(quiet, "rv-quiet", 3*time.Hour, true) // leased, nothing for 3 h
 	fresh := mk("pg-fresh", 40*24*time.Hour)
-	connect(fresh, "rv-fresh", 10*time.Minute, true)
+	freshV := connect(fresh, "rv-fresh", 10*time.Minute, true)
 	reauth := mk("pg-reauth", 30*24*time.Hour)
-	connect(reauth, "rv-reauth", 5*time.Hour, true) // quiet too, but reauth is what it needs
+	reauthV := connect(reauth, "rv-reauth", 5*time.Hour, true) // quiet too, but reauth is what it needs
+	// Doing now (db/admin_live.go): fresh is driving (an open live drive written a minute ago), reauth is charging
+	// (an open live charge written a minute ago). quiet has an open charge and an open drive last written 3 h ago:
+	// a stalled feed, so neither counts.
+	exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source, metadata)
+	      VALUES ($1, $2, 'live-fresh', now() - interval '20 minutes', now() - interval '1 minute', 'live', '{"open": true}'),
+	             ($3, $4, 'live-quiet', now() - interval '4 hours', now() - interval '3 hours', 'live', '{"open": true}')`, fresh, freshV, quiet, quietV)
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state)
+	      VALUES ($1, $2, 'live-reauth', now() - interval '1 hour', now() - interval '1 minute', 'live', 'charging_active'),
+	             ($3, $4, 'live-quiet-c', now() - interval '5 hours', now() - interval '3 hours', 'live', 'charging_active')`, reauth, reauthV, quiet, quietV)
 	exec(`UPDATE users SET needs_reauth = TRUE, needs_reauth_at = now() WHERE id = $1`, reauth)
 	disabled := mk("pg-disabled", 20*24*time.Hour)
 	exec(`UPDATE users SET disabled = TRUE WHERE id = $1`, disabled)
@@ -103,6 +113,24 @@ func TestAdminUsersPage(t *testing.T) {
 	same("no data", ids(list(db.AdminUsersQuery{Filter: db.AdminUsersNoData})), quiet)
 	same("admins", ids(list(db.AdminUsersQuery{Filter: db.AdminUsersAdmins})), admin)
 	same("disabled", ids(list(db.AdminUsersQuery{Filter: db.AdminUsersDisabled})), disabled)
+	same("live", ids(list(db.AdminUsersQuery{Filter: db.AdminUsersLive})), reauth, fresh)
+	if db.ParseAdminUserFilter("live") != db.AdminUsersLive {
+		t.Fatal("live filter not parsed")
+	}
+	for _, u := range all.Users {
+		if u.Driving != (u.ID == fresh) || u.Charging != (u.ID == reauth) {
+			t.Fatalf("doing now %s: driving %v charging %v", u.Username, u.Driving, u.Charging)
+		}
+	}
+	for who, want := range map[uuid.UUID][2]bool{fresh: {true, false}, reauth: {false, true}, quiet: {false, false}} {
+		det, err := db.GetUserDetailForAdmin(ctx, pool, who)
+		if err != nil || det == nil || len(det.Vehicles) != 1 {
+			t.Fatalf("detail %v %+v", err, det)
+		}
+		if v := det.Vehicles[0]; v.Driving != want[0] || v.Charging != want[1] {
+			t.Fatalf("detail vehicle %s: driving %v charging %v, want %v", det.Username, v.Driving, v.Charging, want)
+		}
+	}
 	same("attention", ids(list(db.AdminUsersQuery{Filter: db.AdminUsersAttention})), reauth, quiet, purgeable)
 	same("search", ids(list(db.AdminUsersQuery{Q: "PG-QU"})), quiet)
 	same("search is literal", ids(list(db.AdminUsersQuery{Q: "_new%"})), newbie)
@@ -132,7 +160,7 @@ func TestAdminUsersPage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c != (db.AdminUserCounts{All: 7, Attention: 3, Reauth: 1, NoData: 1, Admins: 1, Disabled: 1, ActiveAdmins: 1}) {
+	if c != (db.AdminUserCounts{All: 7, Attention: 3, Reauth: 1, NoData: 1, Admins: 1, Disabled: 1, Live: 2, ActiveAdmins: 1}) {
 		t.Fatalf("counts %+v", c)
 	}
 	byID, err := db.AdminUsersByID(ctx, pool, []uuid.UUID{quiet, uuid.New(), admin})
@@ -169,6 +197,20 @@ func TestAdminUsersPage(t *testing.T) {
 	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at)
 	      SELECT rivian_vehicle_id, 'pod-load', now() + interval '1 minute' FROM vehicles
 	       WHERE rivian_vehicle_id LIKE 'rv-load-%' AND substr(rivian_vehicle_id, 9)::int <= $1`, leased)
+	// 20 closed drives per connected vehicle over the last year, and 300 driving now (every 7th connected vehicle, up to
+	// 300) plus 300 charging now: the live sets must come from an index range, not a scan of 200k drives.
+	exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source)
+	      SELECT v.user_id, v.id, v.rivian_vehicle_id || '-' || k, now() - (k * 17 || ' days')::interval - interval '1 hour',
+	             now() - (k * 17 || ' days')::interval, 'live'
+	        FROM vehicles v CROSS JOIN generate_series(1, 20) k WHERE v.rivian_vehicle_id LIKE 'rv-load-%'`)
+	exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source, metadata)
+	      SELECT v.user_id, v.id, v.rivian_vehicle_id || '-now', now() - interval '10 minutes', now() - interval '30 seconds', 'live', '{"open": true}'
+	        FROM vehicles v WHERE v.rivian_vehicle_id LIKE 'rv-load-%' AND substr(v.rivian_vehicle_id, 9)::int % 7 = 0
+	         AND substr(v.rivian_vehicle_id, 9)::int <= 2100`)
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state)
+	      SELECT v.user_id, v.id, v.rivian_vehicle_id || '-c', now() - interval '1 hour', now() - interval '30 seconds', 'live', 'charging_active'
+	        FROM vehicles v WHERE v.rivian_vehicle_id LIKE 'rv-load-%' AND substr(v.rivian_vehicle_id, 9)::int % 7 = 1
+	         AND substr(v.rivian_vehicle_id, 9)::int <= 2100`)
 	exec(`ANALYZE`)
 	t.Logf("seeded %d users in %s", N, time.Since(start).Round(time.Millisecond))
 
@@ -193,6 +235,11 @@ func TestAdminUsersPage(t *testing.T) {
 	if len(quietPage.Users) != 41 { // 40 seeded (every 50th of 2,000) plus pg-quiet
 		t.Fatalf("no data: %d", len(quietPage.Users))
 	}
+	var livePage db.AdminUsersPage
+	timed("live filter", time.Second, func() { livePage = list(db.AdminUsersQuery{Limit: 200, Filter: db.AdminUsersLive}) })
+	if len(livePage.Users) != 200 || livePage.NextCursor == "" {
+		t.Fatalf("live: %d rows, cursor %q", len(livePage.Users), livePage.NextCursor)
+	}
 	timed("attention filter", 2*time.Second, func() { list(db.AdminUsersQuery{Limit: 50, Filter: db.AdminUsersAttention}) })
 	var hit db.AdminUsersPage
 	timed("search", time.Second, func() { hit = list(db.AdminUsersQuery{Limit: 50, Q: "load-77777@"}) })
@@ -205,6 +252,9 @@ func TestAdminUsersPage(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
+	if cs.All != N+7 || cs.NoData != 41 || cs.Live != 602 { // 300 driving + 300 charging + fresh + reauth
+		t.Fatalf("counts at scale %+v", cs)
+	}
 	if cs.All != N+7 || cs.NoData != 41 {
 		t.Fatalf("counts at scale %+v", cs)
 	}

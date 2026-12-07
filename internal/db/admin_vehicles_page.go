@@ -14,8 +14,8 @@ import (
 // The admin Vehicles list: every vehicle, newest first, paged by (created_at,
 // id) on vehicles_created_at_id_idx (migration 0134). Per-row columns are
 // read for the page's rows only. No VIN, no location, no money: the owner,
-// the model, how fresh its data is, whether a pod streams it, and whether a
-// live charge is open.
+// the model, how fresh its data is, whether a pod streams it, whether it is
+// driving or charging now (admin_live.go) and its last reported power state.
 
 // AdminVehicleFilter is one of the list's filter chips.
 type AdminVehicleFilter string
@@ -24,7 +24,8 @@ const (
 	AdminVehiclesAll       AdminVehicleFilter = "all"
 	AdminVehiclesStreaming AdminVehicleFilter = "streaming" // a pod holds a live subscription lease
 	AdminVehiclesQuiet     AdminVehicleFilter = "quiet"     // streaming, but no data for NoDataAfter
-	AdminVehiclesCharging  AdminVehicleFilter = "charging"  // a live charge is open
+	AdminVehiclesCharging  AdminVehicleFilter = "charging"  // charging now (admin_live.go)
+	AdminVehiclesDriving   AdminVehicleFilter = "driving"   // driving now (admin_live.go)
 )
 
 // ErrBadFilter is a filter the list doesn't have.
@@ -44,15 +45,19 @@ type AdminVehicleRow struct {
 	LastDataAt *time.Time `json:"last_data_at,omitempty"`
 	Pod        string     `json:"pod,omitempty"` // the pod streaming it (a live lease)
 	Streaming  bool       `json:"streaming"`
-	OpenCharge bool       `json:"open_charge"`
-	SleepSafe  bool       `json:"sleep_safe"`
-	Quiet      bool       `json:"quiet"` // streaming with no data for NoDataAfter
+	OpenCharge bool       `json:"open_charge"` // charging now: an open live charge written within LiveMaxAge
+	Driving    bool       `json:"driving"`     // driving now: an open live drive written within LiveMaxAge
+	// PowerState is the newest frame's power state (sleep, standby, ready, go; "" when the frame has none).
+	PowerState string `json:"power_state,omitempty"`
+	SleepSafe  bool   `json:"sleep_safe"`
+	Quiet      bool   `json:"quiet"` // streaming with no data for NoDataAfter
 }
 
 // AdminVehiclesPage is one page; Next is the cursor for the following one ("" at the end).
 type AdminVehiclesPage struct {
 	Vehicles []AdminVehicleRow `json:"vehicles"`
 	Next     string            `json:"next,omitempty"`
+	Now      *AdminFleetNow    `json:"now,omitempty"` // the header counts, on the first page only
 }
 
 // ListVehiclesPageForAdmin returns one page. after is a Next cursor or "".
@@ -75,7 +80,7 @@ func ListVehiclesPageForAdmin(ctx context.Context, d *sql.DB, f AdminVehicleFilt
 		var r AdminVehicleRow
 		var last sql.NullTime
 		var pod sql.NullString
-		if err := rows.Scan(&r.ID, &r.RivianID, &r.UserID, &r.Model, &r.ModelYear, &r.CreatedAt, &last, &pod, &r.OpenCharge, &r.Quiet); err != nil {
+		if err := rows.Scan(&r.ID, &r.RivianID, &r.UserID, &r.Model, &r.ModelYear, &r.CreatedAt, &last, &r.PowerState, &pod, &r.OpenCharge, &r.Driving, &r.Quiet); err != nil {
 			return AdminVehiclesPage{}, fmt.Errorf("admin vehicles: %w", err)
 		}
 		if last.Valid {
@@ -104,7 +109,7 @@ func ListVehiclesPageForAdmin(ctx context.Context, d *sql.DB, f AdminVehicleFilt
 // extra row says whether there is a next page); the per-row reads join only
 // those rows.
 func adminVehiclesQuery(f AdminVehicleFilter, after string, limit int) (string, []any, error) {
-	args := []any{limit + 1, pgInterval(NoDataAfter)}
+	args := []any{limit + 1, pgInterval(NoDataAfter), pgInterval(LiveMaxAge)}
 	where := []string{"TRUE"}
 	if after != "" {
 		at, id, err := decodeCursor(after)
@@ -121,8 +126,10 @@ func adminVehiclesQuery(f AdminVehicleFilter, after string, limit int) (string, 
 		where = append(where, `v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())
 			AND COALESCE((SELECT at FROM vehicle_state WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1), '-infinity') < now() - $2::interval`)
 	case AdminVehiclesCharging:
-		where = append(where, `EXISTS (SELECT 1 FROM charges c WHERE c.user_id = v.user_id AND c.vehicle_id = v.id AND c.source = 'live'
-			AND c.final_state IN ('charging_active', 'charging_ready', 'charging_connecting', 'waiting_on_charger'))`)
+		// From the open rows (a partial index), not a probe per vehicle: the set is a few rows however many vehicles there are.
+		where = append(where, `(v.user_id, v.id) IN (`+liveCharges("$3")+`)`)
+	case AdminVehiclesDriving:
+		where = append(where, `(v.user_id, v.id) IN (`+liveDrives("$3")+`)`)
 	case AdminVehiclesAll, "":
 	default:
 		return "", nil, ErrBadFilter
@@ -137,13 +144,36 @@ WITH page AS (
 )
 SELECT p.*,
        s.at,
+       COALESCE(s.power_state, ''),
        l.pod_id,
-       EXISTS (SELECT 1 FROM charges c WHERE c.user_id = p.user_id AND c.vehicle_id = p.id AND c.source = 'live'
-               AND c.final_state IN ('charging_active', 'charging_ready', 'charging_connecting', 'waiting_on_charger')),
+       ` + vehicleCharging("p.user_id", "p.id", "$3") + `,
+       ` + vehicleDriving("p.user_id", "p.id", "$3") + `,
        (l.pod_id IS NOT NULL AND COALESCE(s.at, '-infinity') < now() - $2::interval)
   FROM page p
-  LEFT JOIN LATERAL (SELECT at FROM vehicle_state WHERE vehicle_id = p.id ORDER BY at DESC LIMIT 1) s ON TRUE
+  LEFT JOIN LATERAL (SELECT at, power_state FROM vehicle_state WHERE vehicle_id = p.id ORDER BY at DESC LIMIT 1) s ON TRUE
   LEFT JOIN subscription_leases l ON l.vehicle_id = p.rivian_vehicle_id AND l.expires_at > now()
  ORDER BY p.created_at DESC, p.id DESC`
 	return q, args, nil
+}
+
+// AdminFleetNow is how many vehicles are streaming, driving and charging now: the Vehicles page's header. Each count
+// reads only the open rows or the live leases, never every vehicle.
+type AdminFleetNow struct {
+	Streaming int `json:"streaming"`
+	Driving   int `json:"driving"`
+	Charging  int `json:"charging"`
+}
+
+// CountFleetNowForAdmin returns the header counts.
+func CountFleetNowForAdmin(ctx context.Context, d *sql.DB) (AdminFleetNow, error) {
+	var c AdminFleetNow
+	err := d.QueryRowContext(ctx, `
+SELECT (SELECT count(DISTINCT vehicle_id) FROM subscription_leases WHERE expires_at > now()),
+       (SELECT count(*) FROM (SELECT DISTINCT user_id, vehicle_id FROM (`+liveDrives("$1")+`) d) dd),
+       (SELECT count(*) FROM (SELECT DISTINCT user_id, vehicle_id FROM (`+liveCharges("$1")+`) c) cc)`,
+		pgInterval(LiveMaxAge)).Scan(&c.Streaming, &c.Driving, &c.Charging)
+	if err != nil {
+		return c, fmt.Errorf("admin fleet now: %w", err)
+	}
+	return c, nil
 }

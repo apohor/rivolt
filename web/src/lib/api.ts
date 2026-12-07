@@ -2815,7 +2815,7 @@ export type IdpDeleteFailure = {
 
 // AdminUserRow is one entry from GET /api/admin/users.
 // GET /api/admin/users: a page of rows; next_cursor when there are more; counts on the first page.
-export type AdminUserCounts = { all: number; attention: number; reauth: number; nodata: number; admins: number; disabled: number; active_admins: number };
+export type AdminUserCounts = { all: number; attention: number; reauth: number; nodata: number; admins: number; disabled: number; live: number; active_admins: number };
 export type AdminUsersPage = { users: AdminUserRow[]; next_cursor?: string; counts?: AdminUserCounts; purge_enabled?: boolean };
 
 export type AdminUserRow = {
@@ -2839,6 +2839,9 @@ export type AdminUserRow = {
   leased?: boolean; // a vehicle is leased to a pod for streaming (an unexpired subscription lease)
   receipts_opt_in?: boolean;
   purge_warned_at?: string | null; // inactive-account purge warning sent
+  // A vehicle is driving or charging now: the recorder's open drive or charge row, written in the last 15 minutes.
+  driving?: boolean;
+  charging?: boolean;
 };
 
 // AdminUserVehicle is one vehicle inside an AdminUserDetail bundle.
@@ -2853,6 +2856,9 @@ export type AdminUserVehicle = {
   drive_count: number;
   charge_count: number;
   last_sample_at?: string | null;
+  power_state?: string; // the newest frame's: sleep, standby, ready or go
+  driving?: boolean; // driving now (the recorder's open drive row, written in the last 15 minutes)
+  charging?: boolean; // charging now (likewise, the open charge row)
 };
 
 // AdminSignupSnapshot captures how a user joined the system. Nil

@@ -16,7 +16,7 @@ const ago = (ms: number) => new Date(e2eNow() - ms).toISOString();
 const base = { disabled: false, vehicle_count: 1, drive_count: 4, import_count: 0, rivian_connected: true, needs_reauth: false };
 const USERS = [
   { ...base, id: "a1", username: "admin@example.com", email: "admin@example.com", display_name: "Owner", role: "admin", created_at: ago(200 * D), last_seen_at: ago(60_000), last_data_at: ago(5 * 60_000), leased: true, receipts_opt_in: true },
-  { ...base, id: "u1", username: "ok@example.com", email: "ok@example.com", role: "user", created_at: ago(40 * D), last_seen_at: ago(3 * H), last_data_at: ago(10 * 60_000), leased: true, receipts_opt_in: true },
+  { ...base, id: "u1", username: "ok@example.com", email: "ok@example.com", role: "user", created_at: ago(40 * D), last_seen_at: ago(3 * H), last_data_at: ago(10 * 60_000), leased: true, receipts_opt_in: true, driving: true },
   { ...base, id: "u2", username: "quiet@example.com", email: "quiet@example.com", role: "user", created_at: ago(30 * D), last_seen_at: ago(2 * D), last_data_at: ago(5 * H), leased: true, receipts_opt_in: false },
   { ...base, id: "u3", username: "reauth@example.com", email: "reauth@example.com", role: "user", needs_reauth: true, needs_reauth_at: ago(26 * H), created_at: ago(70 * D), last_seen_at: ago(9 * D), last_data_at: ago(26 * H), leased: false, receipts_opt_in: false },
   { ...base, id: "u4", username: "idle@example.com", email: "idle@example.com", role: "user", vehicle_count: 0, rivian_connected: false, created_at: ago(105 * D), last_seen_at: null, last_data_at: null, leased: false, receipts_opt_in: false },
@@ -113,7 +113,13 @@ test("filter chips and search", async ({ page }) => {
   await expect.poll(() => ids()).toEqual(["u3"]);
   await page.getByRole("button", { name: /^No data/ }).click();
   await expect.poll(() => ids()).toEqual(["u2"]);
+  await page.getByRole("button", { name: /^Driving or charging/ }).click();
+  await expect(page).toHaveURL(/f=live/);
+  await expect.poll(() => ids()).toEqual(["u1"]);
+  await expect(rowOf(page, "u1").locator("[data-now=driving]")).toHaveText("driving now");
+  await expect(page.getByRole("button", { name: /^Driving or charging/ })).toContainText("1");
   await page.getByRole("button", { name: /^All/ }).click();
+  await expect(rowOf(page, "u2").locator("[data-now]")).toHaveCount(0);
   await page.getByRole("searchbox", { name: "Search users" }).fill("WARNED");
   await expect.poll(() => ids()).toEqual(["u5"]);
   await page.getByRole("searchbox", { name: "Search users" }).fill("nobody");

@@ -23,7 +23,7 @@ const USERS = [
 const DETAIL = {
   onboarding_completed: true, updated_at: ago(H), rivian_session_at: ago(3 * H), active_sessions: 2, drive_miles_total: 812, charge_count: 11, charge_kwh_total: 402,
   sample_count: 12345, oldest_sample_at: ago(60 * D), newest_sample_at: ago(5 * H), needs_reauth_reason: "Rivian rejected the stored session",
-  vehicles: [{ id: "v1", rivian_vehicle_id: "01-1", vin: "7FCTGAAA1PN000001", display_name: "Quiet's R1S", model: "R1S", model_year: 2024, pack_kwh: 135, drive_count: 4, charge_count: 2, last_sample_at: ago(5 * H) }],
+  vehicles: [{ id: "v1", rivian_vehicle_id: "01-1", vin: "7FCTGAAA1PN000001", display_name: "Quiet's R1S", model: "R1S", model_year: 2024, pack_kwh: 135, drive_count: 4, charge_count: 2, last_sample_at: ago(5 * H), power_state: "ready", charging: true, driving: false }],
   signup_request: { requested_at: ago(31 * D), decided_at: ago(30 * D), status: "approved", message: "I have an R1S" },
 };
 
@@ -80,6 +80,9 @@ for (const theme of ["dark", "light"] as const) {
       await expect(pg).toContainText("5h ago");
       await expect(pg).toContainText("Vehicles (1)");
       await expect(pg).toContainText("Quiet's R1S");
+      await expect(pg.locator("[data-now=charging]")).toHaveText("charging now");
+      await expect(pg.locator("[data-now=driving]")).toHaveCount(0);
+      await expect(pg).not.toContainText("asleep");
       await expect(pg).toContainText("812 mi");
       await expect(pg.locator("[data-purge]")).toContainText("Not in scope");
       await expect(pg).toContainText("Signup origin");

@@ -84,3 +84,71 @@ func TestAdminVehiclesPagePlan(t *testing.T) {
 		}
 	}
 }
+
+// "Driving now" and "charging now" read a small index range, never every drive or charge: with many old drives and
+// charges on file, the driving and charging filters' plans hold no sequential scan of drives or charges, and drives
+// is read through the partial index of open rows, drives_open_live_idx.
+func TestAdminVehiclesLivePlan(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer pool.Close()
+	uid, err := db.EnsureUser(ctx, pool, "vehicles-live-plan")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO vehicles (user_id, rivian_vehicle_id, created_at) SELECT $1, 'live-plan-' || g, now() - g * interval '1 minute' FROM generate_series(1, 500) g`,
+		`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source)
+		   SELECT $1, v.id, v.rivian_vehicle_id || '-' || k, now() - k * interval '1 day' - interval '1 hour', now() - k * interval '1 day', 'live'
+		     FROM vehicles v CROSS JOIN generate_series(1, 40) k WHERE v.user_id = $1`,
+		`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state)
+		   SELECT $1, v.id, v.rivian_vehicle_id || '-c' || k, now() - k * interval '1 day' - interval '1 hour', now() - k * interval '1 day', 'live', 'charging_complete'
+		     FROM vehicles v CROSS JOIN generate_series(1, 40) k WHERE v.user_id = $1`,
+	} {
+		if _, err := pool.ExecContext(ctx, q, uid); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.ExecContext(ctx, `ANALYZE vehicles; ANALYZE drives; ANALYZE charges`); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []db.AdminVehicleFilter{db.AdminVehiclesDriving, db.AdminVehiclesCharging, db.AdminVehiclesAll} {
+		q, args, err := db.AdminVehiclesFilterQueryForTest(f, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw []byte
+		if err := pool.QueryRowContext(ctx, "EXPLAIN (FORMAT JSON) "+q, args...).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var plan []struct {
+			Plan map[string]any `json:"Plan"`
+		}
+		if err := json.Unmarshal(raw, &plan); err != nil {
+			t.Fatal(err)
+		}
+		drivesIdx := false
+		var walk func(n map[string]any)
+		walk = func(n map[string]any) {
+			rel, _ := n["Relation Name"].(string)
+			if (rel == "drives" || rel == "charges") && n["Node Type"] == "Seq Scan" {
+				t.Fatalf("filter %s: sequential scan of %s: %s", f, rel, raw)
+			}
+			if rel == "drives" && n["Index Name"] == "drives_open_live_idx" {
+				drivesIdx = true
+			}
+			kids, _ := n["Plans"].([]any)
+			for _, k := range kids {
+				walk(k.(map[string]any))
+			}
+		}
+		walk(plan[0].Plan)
+		if !drivesIdx {
+			t.Fatalf("filter %s: drives not read through drives_open_live_idx: %s", f, raw)
+		}
+	}
+}

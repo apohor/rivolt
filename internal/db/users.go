@@ -49,6 +49,9 @@ type AdminUserRow struct {
 	// account is out of the job's scope (admin, disabled, connected Rivian).
 	// An account with no verified address has no warning and is due signup+120 days. It does not say whether the flag is on: see purge_enabled.
 	PurgeAt *time.Time `json:"purge_at"`
+	// Driving / Charging: one of the user's vehicles is driving or charging now (admin_live.go).
+	Driving  bool `json:"driving"`
+	Charging bool `json:"charging"`
 }
 
 // adminUserCols is the select list of one admin list row (AdminUserRow),
@@ -81,7 +84,10 @@ var adminUserCols = `
 		                   COALESCE(u.inactive_warned_at, GREATEST(u.created_at + $2::interval, now())) + $3::interval)
 		     -- no verified address to warn: deleted at day 120, no warning
 		     WHEN ` + unwarnableScope + ` THEN ` + unwarnableClock("$4") + ` + $1::interval
-		END`
+		END,
+		-- doing now: each set is built once per query (uncorrelated), from a small index range (admin_live.go)
+		u.id IN (SELECT user_id FROM (` + liveDrives(liveAgeSQL) + `) ld),
+		u.id IN (SELECT user_id FROM (` + liveCharges(liveAgeSQL) + `) lc)`
 
 func adminUserArgs() []any {
 	return []any{pgInterval(InactiveDeleteAfter), pgInterval(InactiveWarnAfter), pgInterval(InactiveWarnGrace), UnwarnablePolicyStart}
@@ -97,6 +103,7 @@ func scanAdminUsers(rows *sql.Rows) ([]AdminUserRow, error) {
 			&r.ID, &r.Username, &r.Email, &r.DisplayName, &r.Role, &r.Disabled, &r.CreatedAt,
 			&r.VehicleCount, &r.DriveCount, &r.ImportCount, &r.RivianConnected,
 			&r.NeedsReauth, &reauthAt, &lastSeen, &lastData, &r.Leased, &r.ReceiptsOptIn, &warned, &purgeAt,
+			&r.Driving, &r.Charging,
 		); err != nil {
 			return nil, fmt.Errorf("list users for admin scan: %w", err)
 		}
@@ -185,6 +192,11 @@ type AdminUserVehicle struct {
 	DriveCount      int        `json:"drive_count"`
 	ChargeCount     int        `json:"charge_count"`
 	LastSampleAt    *time.Time `json:"last_sample_at,omitempty"`
+	// PowerState is the newest frame's power state (sleep, standby, ready, go; "" when it has none).
+	PowerState string `json:"power_state,omitempty"`
+	// Driving / Charging: driving or charging now (admin_live.go).
+	Driving  bool `json:"driving"`
+	Charging bool `json:"charging"`
 }
 
 // AdminSignupSnapshot captures how this user came to exist when the
@@ -299,7 +311,10 @@ func GetUserDetailForAdmin(ctx context.Context, d *sql.DB, uid uuid.UUID) (*Admi
 		       COALESCE(v.pack_kwh, 0),
 		       (SELECT COUNT(*) FROM drives WHERE vehicle_id = v.id),
 		       (SELECT COUNT(*) FROM charges WHERE vehicle_id = v.id),
-		       (SELECT MAX(at) FROM vehicle_state WHERE vehicle_id = v.id)
+		       (SELECT MAX(at) FROM vehicle_state WHERE vehicle_id = v.id),
+		       COALESCE((SELECT power_state FROM vehicle_state WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1), ''),
+		       `+vehicleDriving("v.user_id", "v.id", liveAgeSQL)+`,
+		       `+vehicleCharging("v.user_id", "v.id", liveAgeSQL)+`
 		FROM vehicles v
 		WHERE v.user_id = $1
 		ORDER BY v.created_at ASC
@@ -316,6 +331,7 @@ func GetUserDetailForAdmin(ctx context.Context, d *sql.DB, uid uuid.UUID) (*Admi
 			&v.VIN, &v.DisplayName,
 			&v.Model, &v.ModelYear, &v.PackKWh,
 			&v.DriveCount, &v.ChargeCount, &lastSample,
+			&v.PowerState, &v.Driving, &v.Charging,
 		); err != nil {
 			return nil, fmt.Errorf("admin user detail vehicles scan: %w", err)
 		}

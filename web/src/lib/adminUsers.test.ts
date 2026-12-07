@@ -68,9 +68,9 @@ describe("purge countdown", () => {
 
 describe("filterUsers", () => {
   const rows = [
-    row({ id: "1", username: "ann@example.com", display_name: "Ann" }),
-    row({ id: "2", username: "bob@example.com", needs_reauth: true }),
-    row({ id: "3", username: "cy@example.com", role: "admin" }),
+    row({ id: "1", username: "ann@example.com", display_name: "Ann", driving: true }),
+    row({ id: "2", username: "bob@example.com", needs_reauth: true, charging: true }),
+    row({ id: "3", username: "cy@example.com", role: "admin", driving: false, charging: false }),
     row({ id: "4", username: "di@example.com", disabled: true }),
     row({ id: "5", username: "ed@example.com", leased: true, last_data_at: ago(5 * H) }),
   ];
@@ -85,6 +85,7 @@ describe("filterUsers", () => {
     expect(ids(filterUsers(rows, "", "attention", NOW))).toEqual(["2", "5"]);
     expect(ids(filterUsers(rows, "", "admins", NOW))).toEqual(["3"]);
     expect(ids(filterUsers(rows, "", "disabled", NOW))).toEqual(["4"]);
+    expect(ids(filterUsers(rows, "", "live", NOW))).toEqual(["1", "2"]);
     expect(needsAttention(rows[0], NOW)).toBe(false);
   });
 });

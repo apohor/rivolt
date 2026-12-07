@@ -25,6 +25,7 @@ export const USER_CHIPS: { id: UserFilter; label: string }[] = [
   { id: "nodata", label: "No data" },
   { id: "admins", label: "Admins" },
   { id: "disabled", label: "Disabled" },
+  { id: "live", label: "Driving or charging" },
 ];
 
 function ago(iso: string | null | undefined, now: number): string {
@@ -239,6 +240,8 @@ function UserBlock({ u, from }: { u: AdminUserRow; from: string }) {
       <div className="mt-0.5 flex gap-1">
         {u.role === "admin" && <span className="rounded-full border border-emerald-700 px-1.5 text-[11px] text-emerald-300">admin</span>}
         {u.disabled && <span className="rounded-full border border-amber-700 px-1.5 text-[11px] text-amber-300">disabled</span>}
+        {u.driving && <span data-now="driving" className="rounded-full border border-sky-800 px-1.5 text-[11px] text-sky-300">driving now</span>}
+        {u.charging && <span data-now="charging" className="rounded-full border border-sky-800 px-1.5 text-[11px] text-sky-300">charging now</span>}
       </div>
     </>
   );

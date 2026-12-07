@@ -18,6 +18,7 @@ describe("the admin fleet pages' text", () => {
   it("reads the vehicle filter from the URL, defaulting to all", () => {
     expect(vehicleFilter("quiet")).toBe("quiet");
     expect(vehicleFilter("charging")).toBe("charging");
+    expect(vehicleFilter("driving")).toBe("driving");
     expect(vehicleFilter("moon")).toBe("all");
     expect(vehicleFilter(null)).toBe("all");
   });

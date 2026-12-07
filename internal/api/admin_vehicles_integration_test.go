@@ -16,8 +16,9 @@ import (
 )
 
 // The fleet Vehicles list: newest first, paged without gaps, each filter picks the right vehicles, the
-// columns say who streams it, how fresh its data is, whether a live charge is open and whether it is
-// sleep-safe, and no VIN or location is in the body.
+// columns say who streams it, how fresh its data is, whether it is driving or charging now, its power state
+// and whether it is sleep-safe, and no VIN or location is in the body. The first page carries the fleet's
+// streaming / driving / charging counts.
 func TestAdminVehiclesList(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	defer cancel()
@@ -46,11 +47,27 @@ func TestAdminVehiclesList(t *testing.T) {
 		}
 		ids[rid] = id
 	}
-	// a: streamed, fresh data. b: streamed, data 2 days old (quiet). c: an open live charge. d: sleep-safe.
+	// a: streamed, fresh data, driving now (an open live drive written a minute ago). b: streamed, data 2 days
+	// old (quiet), asleep, and an open live charge last written 30 minutes ago (a stalled feed: not charging now).
+	// c: charging now (an open live charge written a minute ago), and a fresh drive that is closed (not driving).
+	// d: sleep-safe, and an open live drive last written 20 minutes ago (not driving now).
 	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ('fl-a', 'pod-1', now() + interval '1 minute'), ('fl-b', 'pod-2', now() + interval '1 minute')`)
-	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source, lat, lon) VALUES ($1, $2, $3, 'live', 40.123456, -105.654321)`, ids["fl-a"], owner, now.Add(-time.Minute))
-	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source) VALUES ($1, $2, $3, 'live')`, ids["fl-b"], owner, now.Add(-48*time.Hour))
-	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, 'fl-c1', $3, $3, 'live', 'charging_active')`, owner, ids["fl-c"], now.Add(-time.Hour))
+	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source, lat, lon, power_state) VALUES ($1, $2, $3, 'live', 40.123456, -105.654321, 'go')`, ids["fl-a"], owner, now.Add(-time.Minute))
+	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source, power_state) VALUES ($1, $2, $3, 'live', 'sleep')`, ids["fl-b"], owner, now.Add(-48*time.Hour))
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, 'fl-c1', $3, $4, 'live', 'charging_active')`, owner, ids["fl-c"], now.Add(-time.Hour), now.Add(-time.Minute))
+	exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, 'fl-b1', $3, $4, 'live', 'charging_active')`, owner, ids["fl-b"], now.Add(-time.Hour), now.Add(-30*time.Minute))
+	drive := func(vid, ext string, ended time.Time, open bool) {
+		t.Helper()
+		meta := `{}`
+		if open {
+			meta = `{"open": true}`
+		}
+		exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source, metadata) VALUES ($1, $2, $3, $4, $5, 'live', $6::jsonb)`,
+			owner, vid, ext, ended.Add(-10*time.Minute), ended, meta)
+	}
+	drive(ids["fl-a"], "fl-a1", now.Add(-time.Minute), true)
+	drive(ids["fl-c"], "fl-c2", now.Add(-time.Minute), false)
+	drive(ids["fl-d"], "fl-d1", now.Add(-20*time.Minute), true)
 	// e: its lease expired, and a charge in a charging state that came from an import, not live: neither
 	// streaming nor an open charge.
 	var ve string
@@ -120,26 +137,49 @@ func TestAdminVehiclesList(t *testing.T) {
 	if strings.Join(got, ",") != "fl-d,fl-c,fl-b,fl-a,fl-e" {
 		t.Fatalf("order %v", got)
 	}
-	if a := byID["fl-a"]; !a.Streaming || a.Pod != "pod-1" || a.Quiet || a.LastDataAt == nil || a.OpenCharge || a.SleepSafe {
+	if a := byID["fl-a"]; !a.Streaming || a.Pod != "pod-1" || a.Quiet || a.LastDataAt == nil || a.OpenCharge || !a.Driving || a.PowerState != "go" || a.SleepSafe {
 		t.Fatalf("a %+v", a)
 	}
-	if b := byID["fl-b"]; !b.Streaming || !b.Quiet {
+	if b := byID["fl-b"]; !b.Streaming || !b.Quiet || b.OpenCharge || b.Driving || b.PowerState != "sleep" {
 		t.Fatalf("b %+v", b)
 	}
-	if c := byID["fl-c"]; c.Streaming || !c.OpenCharge || c.LastDataAt != nil {
+	if c := byID["fl-c"]; c.Streaming || !c.OpenCharge || c.Driving || c.LastDataAt != nil || c.PowerState != "" {
 		t.Fatalf("c %+v", c)
 	}
-	if d := byID["fl-d"]; !d.SleepSafe || d.Streaming {
+	if d := byID["fl-d"]; !d.SleepSafe || d.Streaming || d.Driving || d.OpenCharge {
 		t.Fatalf("d %+v", d)
 	}
-	if e := byID["fl-e"]; e.Streaming || e.Pod != "" || e.OpenCharge || e.Quiet {
+	if e := byID["fl-e"]; e.Streaming || e.Pod != "" || e.OpenCharge || e.Driving || e.Quiet {
 		t.Fatalf("e %+v", e)
 	}
-	for filter, want := range map[string]string{"streaming": "fl-b,fl-a", "quiet": "fl-b", "charging": "fl-c", "all": "fl-d,fl-c,fl-b,fl-a,fl-e"} {
+	for filter, want := range map[string]string{"streaming": "fl-b,fl-a", "quiet": "fl-b", "charging": "fl-c", "driving": "fl-a", "all": "fl-d,fl-c,fl-b,fl-a,fl-e"} {
 		_, p, _ := list("filter=" + filter)
 		if g := strings.Join(mine(p), ","); g != want {
 			t.Fatalf("filter %s: %s, want %s", filter, g, want)
 		}
+	}
+	// The header counts: on the first page only, and equal to what each filter lists across every owner.
+	_, first, _ := list("limit=1")
+	if first.Now == nil || first.Next == "" {
+		t.Fatalf("first page: now %+v next %q", first.Now, first.Next)
+	}
+	if _, second, _ := list("limit=1&after=" + first.Next); second.Now != nil {
+		t.Fatalf("second page carries counts %+v", second.Now)
+	}
+	fleetCount := func(filter string) int {
+		n := 0
+		q := "limit=100&filter=" + filter
+		for {
+			_, p, _ := list(q)
+			n += len(p.Vehicles)
+			if p.Next == "" {
+				return n
+			}
+			q = "limit=100&filter=" + filter + "&after=" + p.Next
+		}
+	}
+	if g := (db.AdminFleetNow{Streaming: fleetCount("streaming"), Driving: fleetCount("driving"), Charging: fleetCount("charging")}); *first.Now != g || g.Driving < 1 || g.Charging < 1 {
+		t.Fatalf("counts %+v, filters list %+v", *first.Now, g)
 	}
 	for _, bad := range []string{"filter=moon", "after=not-a-cursor"} {
 		if code, _, _ := list(bad); code != 400 {

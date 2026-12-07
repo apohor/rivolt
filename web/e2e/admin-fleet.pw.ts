@@ -18,12 +18,13 @@ const USERS = [
   { ...base, id: "u2", username: "quiet@example.com", email: "quiet@example.com", display_name: "Quiet" },
   { ...base, id: "u3", username: "reauth@example.com", email: "reauth@example.com", display_name: "Reauth" },
 ];
-const V = (rid: string, user: string, more: object) => ({ id: `id-${rid}`, rivian_id: rid, user_id: user, model: "R1S", model_year: 2025, created_at: ago(200 * H), streaming: false, open_charge: false, sleep_safe: false, quiet: false, ...more });
+const V = (rid: string, user: string, more: object) => ({ id: `id-${rid}`, rivian_id: rid, user_id: user, model: "R1S", model_year: 2025, created_at: ago(200 * H), streaming: false, open_charge: false, driving: false, sleep_safe: false, quiet: false, ...more });
 const CUR = "a+b&c#d%e"; // a cursor with characters a URL must escape
 const PAGE1 = [
-  V("v1", "a1", { last_data_at: ago(60_000), streaming: true, pod: "rivolt-api-7c9" }),
-  V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-api-2b1", quiet: true }),
+  V("v1", "a1", { last_data_at: ago(60_000), streaming: true, pod: "rivolt-api-7c9", driving: true, power_state: "go" }),
+  V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-api-2b1", quiet: true, power_state: "sleep" }),
 ];
+const NOW = { streaming: 2, driving: 1, charging: 1 };
 const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true })];
 
 async function open(page: Page, url: string, setup?: (page: Page, calls: string[]) => Promise<void>) {
@@ -35,8 +36,9 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
     const f = u.searchParams.get("filter");
     const after = u.searchParams.get("after");
     calls.push(`vehicles ${f}${after ? ` after ${after}` : ""}`);
-    if (f === "quiet") return r.fulfill({ json: { vehicles: [PAGE1[1]] } });
-    return r.fulfill({ json: after ? { vehicles: PAGE2 } : { vehicles: PAGE1, next: CUR } });
+    if (f === "quiet") return r.fulfill({ json: { vehicles: [PAGE1[1]], now: NOW } });
+    if (f === "driving") return r.fulfill({ json: { vehicles: [PAGE1[0]], now: NOW } });
+    return r.fulfill({ json: after ? { vehicles: PAGE2 } : { vehicles: PAGE1, next: CUR, now: NOW } });
   });
   await page.route("**/api/admin/fleet/activity**", (r) => {
     const before = new URL(r.request().url()).searchParams.get("before");
@@ -90,6 +92,10 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   const list = page.locator("[data-admin-vehicles]");
   await expect(list.locator("[data-vehicle=v1]")).toContainText("streaming · rivolt-api-7c9");
   await expect(list.locator("[data-vehicle=v2]")).toContainText("no data 2h+");
+  await expect(list.locator("[data-fleet-now]")).toHaveText("Now: 2 streaming · 1 driving · 1 charging");
+  await expect(list.locator("[data-vehicle=v1]")).toContainText("driving");
+  await expect(list.locator("[data-vehicle=v1]")).not.toContainText("asleep");
+  await expect(list.locator("[data-vehicle=v2]")).toContainText("asleep");
   await list.getByRole("button", { name: "Load more" }).click();
   await expect(list.locator("[data-vehicle=v3]")).toContainText("R1T 2025");
   await expect(list.locator("[data-vehicle=v3]")).toContainText("charging");
@@ -102,6 +108,11 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   await expect(list.locator("[data-vehicle]")).toHaveCount(1);
   await page.reload();
   await expect(list.getByRole("button", { name: "No data" })).toHaveAttribute("aria-pressed", "true");
+  await list.getByRole("button", { name: "Driving" }).click();
+  await expect(page).toHaveURL(/\/admin\/vehicles\?f=driving$/);
+  await expect(list.locator("[data-vehicle]")).toHaveCount(1);
+  await expect(list.locator("[data-vehicle=v1]")).toBeVisible();
+  await list.getByRole("button", { name: "No data" }).click();
   await list.getByRole("link", { name: "Quiet" }).click();
   await expect(page).toHaveURL(/\/admin\/users\/u2$/);
 });
