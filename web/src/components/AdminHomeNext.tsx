@@ -3,7 +3,7 @@ import { useAdminOnly } from "../lib/config";
 import { drBadge, fetchDRStatus } from "../lib/drStatus";
 import { backend } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
-import { checks, formatAge, funnelReturned, pctOf, verdict, type Check, type FunnelWeek, type HealthSummary, type Tone } from "../lib/adminHealth";
+import { checks, formatAge, funnelReturned, pctOf, rivianBreakerLines, rivianNowLine, verdict, type Check, type FunnelWeek, type HealthSummary, type Tone } from "../lib/adminHealth";
 import { Card, ErrorBox, Spinner } from "./ui";
 
 // Admin Home (new look): "Is everything OK?". One verdict up top, then the checks it is made of,
@@ -140,6 +140,15 @@ function RivianCard({ s, goTo }: { s: HealthSummary; goTo: (t: "operations" | "u
             <Stat label="Breaker trips" value={String(Math.round(sumOf(r.breaker_trips)))} />
             <Stat label="Rate limited" value={String(Math.round(sumOf(r.rate_limited)))} />
           </dl>
+          {r.now && (
+            <div data-rivian-now className="rounded-md border border-neutral-800 px-3 py-2">
+              <div className="text-xs text-neutral-400">Last {r.now.window === "15m" ? "15 min" : r.now.window}</div>
+              <div className={`tabular-nums ${r.now.error_rate != null && r.now.error_rate >= 0.2 ? "text-rose-300" : "text-neutral-100"}`}>{rivianNowLine(r.now)}</div>
+              {rivianBreakerLines(r.now).map((l) => (
+                <div key={l} data-rivian-breaker className="text-xs text-rose-300 [overflow-wrap:anywhere]">{l}</div>
+              ))}
+            </div>
+          )}
           {classes.length > 0 && (
             <ul className="space-y-1 text-xs text-neutral-300">
               {classes.map(([k, c]) => (

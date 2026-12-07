@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checks, formatAge, verdict, type HealthSummary } from "./adminHealth";
+import { checks, formatAge, rivianBreakerLines, rivianNowLine, verdict, type HealthSummary, type RivianNow } from "./adminHealth";
 
 const ok = { status: "ok" as const };
 const base = (): HealthSummary => ({
@@ -111,5 +111,22 @@ describe("formatAge", () => {
     expect(formatAge(600)).toBe("10m");
     expect(formatAge(5 * 3600)).toBe("5h");
     expect(formatAge(72 * 3600)).toBe("3d");
+  });
+});
+
+describe("rivian now", () => {
+  const n = (more: Partial<RivianNow>): RivianNow => ({ window: "15m", results: {}, error_rate: null, rate_limited: {}, breakers: [], ...more });
+  it("sums calls and rate limits, and leaves the error rate out when there were no calls", () => {
+    expect(rivianNowLine(n({ results: { success: 3, outage: 9 }, error_rate: 0.75, rate_limited: { poll: 2, sync: 1 } }))).toBe("12 calls · 75.0% errors · 3 rate limited");
+    expect(rivianNowLine(n({}))).toBe("0 calls · 0 rate limited");
+    expect(rivianNowLine(n({ results: { success: 1 }, error_rate: 0 }))).toBe("1 call · 0.0% errors · 0 rate limited");
+  });
+  it("names the pods with an open breaker, then half open, and nothing when all are closed", () => {
+    expect(rivianBreakerLines(n({ breakers: [{ pod: "api-a", state: 2 }, { pod: "api-c", state: 2 }, { pod: "api-b", state: 1 }] }))).toEqual([
+      "Breaker open on api-a, api-c",
+      "Breaker half open on api-b",
+    ]);
+    expect(rivianBreakerLines(n({}))).toEqual([]);
+    expect(rivianBreakerLines(n({ breakers: [{ pod: "", state: 1 }] }))).toEqual(["Breaker half open on unnamed pod"]);
   });
 });

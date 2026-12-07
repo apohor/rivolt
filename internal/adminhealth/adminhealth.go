@@ -114,6 +114,29 @@ type Rivian struct {
 	BreakerState *float64           `json:"breaker_state"`
 	BreakerTrips map[string]float64 `json:"breaker_trips"`
 	RateLimited  map[string]float64 `json:"rate_limited"`
+	// Now is the same picture over the last RivianNowWindow, and which pods have their breaker open now: the
+	// 24 h totals hide an outage that started minutes ago. Nil when its queries failed (the 24 h part still shows).
+	Now *RivianNow `json:"now,omitempty"`
+}
+
+// RivianNowWindow is the "now" part's window.
+const RivianNowWindow = "15m"
+
+// RivianNow is the Rivian section over the last RivianNowWindow.
+type RivianNow struct {
+	Window      string             `json:"window"`
+	Results     map[string]float64 `json:"results"`
+	ErrorRate   *float64           `json:"error_rate"` // null when there were no calls
+	RateLimited map[string]float64 `json:"rate_limited"`
+	// Breakers lists the pods whose breaker is not closed now (state 1 half open, 2 open), worst first, then by
+	// pod name. Empty when every pod's breaker is closed.
+	Breakers []PodBreaker `json:"breakers"`
+}
+
+// PodBreaker is one pod's breaker state.
+type PodBreaker struct {
+	Pod   string  `json:"pod"`
+	State float64 `json:"state"`
 }
 
 type Vehicles struct {
@@ -320,8 +343,54 @@ func (s *Service) rivian(ctx context.Context) Rivian {
 			out.RateLimited[x.Labels["class"]] = round(x.Value)
 		}
 	}
+	out.Now = s.rivianNow(ctx)
 	out.Section = Section{Status: OK}
 	return out
+}
+
+// rivianNow reads the last RivianNowWindow. A failed query leaves the whole part out rather than show a partial
+// "now" that reads as healthy.
+func (s *Service) rivianNow(ctx context.Context) *RivianNow {
+	w := RivianNowWindow
+	now := &RivianNow{Window: w, Results: map[string]float64{}, RateLimited: map[string]float64{}, Breakers: []PodBreaker{}}
+	res, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_results_total[`+w+`]))`)
+	if err != nil {
+		return nil
+	}
+	var total, ok float64
+	for _, r := range res {
+		now.Results[r.Labels["class"]] = round(r.Value)
+		total += r.Value
+		if r.Labels["class"] == "success" {
+			ok += r.Value
+		}
+	}
+	if total > 0 {
+		e := (total - ok) / total
+		now.ErrorRate = &e
+	}
+	rl, err := s.query(ctx, `sum by (class) (increase(rivolt_rivian_ratelimit_blocked_total[`+w+`]))`)
+	if err != nil {
+		return nil
+	}
+	for _, x := range rl {
+		now.RateLimited[x.Labels["class"]] = round(x.Value)
+	}
+	br, err := s.query(ctx, `max by (pod) (rivolt_rivian_breaker_state) > 0`)
+	if err != nil {
+		return nil
+	}
+	for _, x := range br {
+		now.Breakers = append(now.Breakers, PodBreaker{Pod: x.Labels["pod"], State: x.Value})
+	}
+	sort.Slice(now.Breakers, func(i, j int) bool {
+		a, b := now.Breakers[i], now.Breakers[j]
+		if a.State != b.State {
+			return a.State > b.State
+		}
+		return a.Pod < b.Pod
+	})
+	return now
 }
 
 func (s *Service) disk(ctx context.Context) Disk {
