@@ -120,6 +120,11 @@ func TestDecodeOperatorFlags(t *testing.T) {
 		{SignupCapName, `{"limit":"40"}`, SignupCapState{}, true},
 		{AICallCapName, `{"daily_limit":25}`, AICallCapState{DailyLimit: 25}, false},
 		{AICallCapName, `[1]`, AICallCapState{}, true},
+		// A good field before the bad one must not survive the error.
+		{KillSwitchName, `{"paused":true,"actor":1}`, KillSwitchState{}, true},
+		{TripPlannerEnabledName, `{"enabled":true,"actor":1}`, TripPlannerState{}, true},
+		{SignupCapName, `{"limit":40,"actor":1}`, SignupCapState{}, true},
+		{AICallCapName, `{"daily_limit":25,"actor":1}`, AICallCapState{}, true},
 	}
 	for _, c := range cases {
 		got, err := Decode(c.name, []byte(c.raw))
