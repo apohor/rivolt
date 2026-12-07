@@ -73,6 +73,7 @@ func handleAdminFleetErrors(d *sql.DB) http.HandlerFunc {
 			"sample":              db.FleetErrorSample,
 			"import_window_hours": int(db.FailedImportsWindow.Hours()),
 			"no_data_after_hours": int(db.NoDataAfter.Hours()),
+			"stuck_after_minutes": int(db.StuckSessionAfter.Minutes()),
 		})
 	}
 }

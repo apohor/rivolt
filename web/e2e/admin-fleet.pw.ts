@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
@@ -69,11 +69,12 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
     ] } });
   });
   await page.route("**/api/admin/fleet/errors", (r) =>
-    r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [
+    r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, stuck_after_minutes: 90, kinds: [
       { kind: "reauth_needed", count: 31, user_ids: ["u3"], reasons: [{ reason: "refresh token rejected", count: 29 }, { reason: "", count: 2 }] },
       { kind: "no_data", count: 1, user_ids: ["u2"] },
       { kind: "import_failed", count: 0, user_ids: [] },
       { kind: "receipts_failed", count: 1, user_ids: ["a1"] },
+      { kind: "stuck_session", count: 2, user_ids: ["u2", "u3"] },
     ] } }),
   );
   await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: PODS }));
@@ -149,12 +150,18 @@ test("activity: newest first with owners, a failed import marked, Load older pas
 test("errors: counts, reauth reasons, the accounts, and the full list in Users", async ({ page }) => {
   await open(page, "/admin/errors");
   const reauth = page.locator("[data-error-kind=reauth_needed]");
-  await expect(page.getByText("Rivian sign-in needed (31)")).toBeVisible();
+  const title = (kind: Locator) => page.locator("section").filter({ has: kind }).getByRole("heading");
+  await expect(title(reauth)).toHaveText("Rivian sign-in needed (31)");
   await expect(reauth).toContainText("29× refresh token rejected");
   await expect(reauth).toContainText("2× no reason recorded");
   await expect(reauth).toContainText("1 of 31 shown.");
   await expect(page.locator("[data-error-kind=import_failed]")).toContainText("None.");
   await expect(page.locator("[data-error-kind=receipts_failed]").getByRole("link", { name: "Owner" })).toBeVisible();
+  const stuck = page.locator("[data-error-kind=stuck_session]");
+  await expect(title(stuck)).toHaveText("Stuck drives or charges (2)");
+  await expect(stuck).toContainText("not updated for 1 h 30 min or more");
+  await expect(stuck.getByRole("link", { name: "Quiet" })).toBeVisible();
+  await expect(stuck.getByRole("link", { name: "See all in Users" })).toHaveCount(0);
   await reauth.getByRole("link", { name: "See all in Users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?f=reauth$/);
 });

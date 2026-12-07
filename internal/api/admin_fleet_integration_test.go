@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -233,7 +234,7 @@ func TestAdminFleetErrors(t *testing.T) {
 		for _, k := range resp.Kinds {
 			by[k.Kind] = k
 		}
-		for _, want := range []string{"reauth_needed", "no_data", "import_failed", "receipts_failed"} {
+		for _, want := range []string{"reauth_needed", "no_data", "import_failed", "receipts_failed", "stuck_session"} {
 			if _, ok := by[want]; !ok {
 				t.Fatalf("kind %s missing: %s", want, w.Body.String())
 			}
@@ -284,6 +285,37 @@ func TestAdminFleetErrors(t *testing.T) {
 	exec(`INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2)`, fresh, fid)
 	exec(`INSERT INTO subscription_leases (vehicle_id, pod_id, expires_at) VALUES ($1, 'pod-f', now() + interval '5 minutes')`, fid)
 	exec(`INSERT INTO vehicle_state (vehicle_id, user_id, at, source) VALUES ((SELECT id FROM vehicles WHERE rivian_vehicle_id = $1), $2, now() - interval '10 minutes', 'live')`, fid, fresh)
+	// Stuck sessions: an open live drive last written 3 h ago (stuckDrive), an open live charge last written 2 h ago
+	// and a second one 5 h ago on the same account (stuckCharge: listed once, by its newest), all most recent first.
+	// Not stuck: an open drive written 10 minutes ago, a closed drive and a closed charge 3 h old, an imported charge
+	// in an open state.
+	stuckDrive, stuckCharge, notStuck := user("fe-stuck-drive"), user("fe-stuck-charge"), user("fe-stuck-not")
+	vehicleOf := func(u uuid.UUID, rid string) uuid.UUID {
+		t.Helper()
+		var id uuid.UUID
+		if err := pool.QueryRowContext(ctx, `INSERT INTO vehicles (user_id, rivian_vehicle_id) VALUES ($1, $2) RETURNING id`, u, rid).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		return id
+	}
+	vd, vc, vn := vehicleOf(stuckDrive, "fe-sd"), vehicleOf(stuckCharge, "fe-sc"), vehicleOf(notStuck, "fe-sn")
+	drive := func(u, v uuid.UUID, ext string, ended time.Duration, meta string) {
+		t.Helper()
+		exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source, metadata) VALUES ($1, $2, $3, now() - $4::interval - interval '20 minutes', now() - $4::interval, 'live', $5::jsonb)`,
+			u, v, ext, fmt.Sprintf("%d seconds", int(ended.Seconds())), meta)
+	}
+	charge := func(u, v uuid.UUID, ext string, ended time.Duration, source, state string) {
+		t.Helper()
+		exec(`INSERT INTO charges (user_id, vehicle_id, external_id, started_at, ended_at, source, final_state) VALUES ($1, $2, $3, now() - $4::interval - interval '1 hour', now() - $4::interval, $5, $6)`,
+			u, v, ext, fmt.Sprintf("%d seconds", int(ended.Seconds())), source, state)
+	}
+	drive(stuckDrive, vd, "fe-sd1", 3*time.Hour, `{"open": true}`)
+	charge(stuckCharge, vc, "fe-sc1", 2*time.Hour, "live", "charging_active")
+	charge(stuckCharge, vc, "fe-sc2", 5*time.Hour, "live", "waiting_on_charger")
+	drive(notStuck, vn, "fe-sn1", 10*time.Minute, `{"open": true}`)
+	drive(notStuck, vn, "fe-sn2", 3*time.Hour+time.Minute, `{}`)
+	charge(notStuck, vn, "fe-sn3", 4*time.Hour, "live", "charging_complete")
+	charge(notStuck, vn, "fe-sn4", 6*time.Hour, "rivian", "charging_active")
 
 	by, body := read()
 	for _, leak := range []string{"private-file", "row 7", "upstream 503", "x.csv"} {
@@ -291,7 +323,7 @@ func TestAdminFleetErrors(t *testing.T) {
 			t.Fatalf("body leaks %q: %s", leak, body)
 		}
 	}
-	for kind, want := range map[string]int{"reauth_needed": 22, "import_failed": 2, "receipts_failed": 3, "no_data": 1} {
+	for kind, want := range map[string]int{"reauth_needed": 22, "import_failed": 2, "receipts_failed": 3, "no_data": 1, "stuck_session": 2} {
 		if got := by[kind].Count - before[kind].Count; got != want {
 			t.Errorf("%s count grew by %d, want %d", kind, got, want)
 		}
@@ -330,6 +362,12 @@ func TestAdminFleetErrors(t *testing.T) {
 	}
 	if slices.Contains(by["no_data"].UserIDs, fresh) {
 		t.Error("no_data lists an account whose data is 10 minutes old")
+	}
+	if !strings.Contains(body, `"stuck_after_minutes":90`) {
+		t.Errorf("no stuck_after_minutes: %s", body)
+	}
+	if want := join([]uuid.UUID{stuckCharge, stuckDrive}); ids("stuck_session") != want {
+		t.Errorf("stuck_session ids %s, want most recent first, each once: %s", ids("stuck_session"), want)
 	}
 	var long, short int
 	for _, r := range by["reauth_needed"].Reasons {

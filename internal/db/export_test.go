@@ -67,3 +67,7 @@ func ActivityQueryForTest() string { return activityQuery() }
 func AdminVehiclesFilterQueryForTest(f AdminVehicleFilter, limit int) (string, []any, error) {
 	return adminVehiclesQuery(f, "", limit)
 }
+
+// StuckSessionsQueriesForTest are the Errors page's stuck-session count and account list, the strings
+// AdminFleetErrors runs, for their EXPLAIN check.
+func StuckSessionsQueriesForTest() (count, users string) { return stuckCountQuery, stuckUsersQuery }
