@@ -363,21 +363,21 @@ func Render(in Input) Rendered {
 	if len(unpriced) > 0 {
 		h.WriteString(`<p style="margin:20px 0 4px"><strong>` + e(strings.Join(unpriced, " ")) + `</strong>`)
 		if in.Links.Unpriced != "" {
-			h.WriteString(` <a href="` + e(in.Links.Unpriced) + `">Price them</a>`)
+			h.WriteString(` <a style="color:`+emailshell.Link+`" href="` + e(in.Links.Unpriced) + `">Price them</a>`)
 		}
 		h.WriteString(`</p>`)
 	}
 	for _, q := range quality {
 		fmt.Fprintf(&h, `<p class="rv-muted" style="margin:8px 0;color:`+emailshell.Muted+`">%s</p>`, e(q))
 	}
-	fmt.Fprintf(&h, `<p style="margin:20px 0 4px"><a href="%s">See the full statement</a>`, e(in.Links.Statement))
+	fmt.Fprintf(&h, `<p style="margin:20px 0 4px"><a style="color:`+emailshell.Link+`" href="%s">See the full statement</a>`, e(in.Links.Statement))
 	if in.Links.Share != "" {
-		fmt.Fprintf(&h, ` · <a href="%s">Share it</a>`, e(in.Links.Share))
+		fmt.Fprintf(&h, ` · <a style="color:`+emailshell.Link+`" href="%s">Share it</a>`, e(in.Links.Share))
 	}
 	if in.Links.IOSApp != "" {
-		fmt.Fprintf(&h, `</p><p class="rv-muted" style="margin:12px 0 0;color:`+emailshell.Muted+`">%s<a href="%s">%s</a>`, e(strings.TrimSpace(iosapp.Line)+" "), e(in.Links.IOSApp), e(in.Links.IOSApp))
+		fmt.Fprintf(&h, `</p><p class="rv-muted" style="margin:12px 0 0;color:`+emailshell.Muted+`">%s<a style="color:`+emailshell.Link+`" href="%s">%s</a>`, e(strings.TrimSpace(iosapp.Line)+" "), e(in.Links.IOSApp), e(in.Links.IOSApp))
 	}
-	fmt.Fprintf(&h, `</p><hr class="rv-rule" style="border:0;border-top:1px solid `+emailshell.Rule+`;margin:20px 0"><p class="rv-muted" style="margin:0 0 6px;color:`+emailshell.Muted+`;font-size:13px">%s</p><p class="rv-muted" style="margin:0 0 6px;color:`+emailshell.Muted+`;font-size:13px"><a href="%s">Change or stop it</a> · <a href="%s">Unsubscribe</a></p><p class="rv-muted" style="margin:0;color:`+emailshell.Muted+`;font-size:13px">%s</p>`,
+	fmt.Fprintf(&h, `</p><hr class="rv-rule" style="border:0;border-top:1px solid `+emailshell.Rule+`;margin:20px 0"><p class="rv-muted" style="margin:0 0 6px;color:`+emailshell.Muted+`;font-size:13px">%s</p><p class="rv-muted" style="margin:0 0 6px;color:`+emailshell.Muted+`;font-size:13px"><a style="color:`+emailshell.Link+`" href="%s">Change or stop it</a> · <a style="color:`+emailshell.Link+`" href="%s">Unsubscribe</a></p><p class="rv-muted" style="margin:0;color:`+emailshell.Muted+`;font-size:13px">%s</p>`,
 		e(foot), e(in.Links.Settings), e(in.Links.Unsubscribe), e(indep))
 
 	return Rendered{Subject: subject, Text: t.String(), HTML: emailshell.Wrap(subject, h.String())}

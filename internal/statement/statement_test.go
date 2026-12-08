@@ -3,6 +3,7 @@ package statement
 import (
 	"context"
 	"errors"
+	"github.com/apohor/rivolt/internal/emailshell"
 	"regexp"
 	"strings"
 	"sync"
@@ -632,7 +633,7 @@ func TestRender_IOSAppLine(t *testing.T) {
 	if !strings.Contains(r.Text, "Rivolt is also an iPhone app: "+link+"\n") {
 		t.Errorf("text:\n%s", r.Text)
 	}
-	if !strings.Contains(r.HTML, `Rivolt is also an iPhone app: <a href="`+link+`">`+link+`</a>`) {
+	if !strings.Contains(r.HTML, `Rivolt is also an iPhone app: <a style="color:`+emailshell.Link+`" href="`+link+`">`+link+`</a>`) {
 		t.Errorf("html:\n%s", r.HTML)
 	}
 }
@@ -650,13 +651,26 @@ func TestRenderCarriesTheNote(t *testing.T) {
 	}
 }
 
-// The shell's dark mode recolours .rv-muted and .rv-rule only, so any inline grey text or rule without them stays dark-on-dark.
-func TestRender_GreyTextAndRuleFollowDarkMode(t *testing.T) {
-	r := Render(baseInput())
+// The shell is dark in every client, and some clients drop <style>: every link carries the shell's link colour inline, and no light-theme
+// grey (text or rule) is left to show dark-on-dark.
+func TestRender_LinksAndGreysAreDarkInline(t *testing.T) {
+	in := baseInput()
+	in.Links.Share, in.Links.IOSApp, in.Links.Unpriced = "https://rivolt.dev/s/x", "https://apps.apple.com/app/id1", "https://rivolt.dev/charges"
+	r := Render(in)
+	links := 0
 	for _, tag := range regexp.MustCompile(`<[^>]+>`).FindAllString(r.HTML, -1) {
-		if regexp.MustCompile(`color:#(555|666|777|888|999|ddd)|border-top:1px solid #ddd`).MatchString(tag) && !strings.Contains(tag, "rv-muted") && !strings.Contains(tag, "rv-rule") {
-			t.Errorf("grey inline style without rv-muted/rv-rule: %s", tag)
+		if strings.HasPrefix(tag, "<a ") {
+			links++
+			if !strings.Contains(tag, "color:"+emailshell.Link) {
+				t.Errorf("link without the inline link colour: %s", tag)
+			}
 		}
+		if regexp.MustCompile(`color:#(111|222|333|444|555|666|777|888|999)\b|solid #ddd`).MatchString(tag) {
+			t.Errorf("light-theme grey left on the dark card: %s", tag)
+		}
+	}
+	if links < 4 {
+		t.Errorf("want the statement, share, app, settings and unsubscribe links; saw %d", links)
 	}
 	if !strings.Contains(r.HTML, `<hr class="rv-rule"`) || strings.Count(r.HTML, `class="rv-muted"`) < 8 {
 		t.Errorf("rule or muted lines not classed")

@@ -20,7 +20,8 @@ const (
 	// Muted and Rule are for senders that build their own HTML (the statement): secondary text, and the line above the sign-off.
 	Muted = "#9aa6a0"
 	Rule  = "#26302b"
-	link  = "#34d399"
+	// Link is the link colour; a sender that writes its own <a> sets it inline, since some clients drop <style>.
+	Link = "#34d399"
 )
 
 // marker is the class on the card; Branded looks for it.
@@ -37,7 +38,7 @@ func Wrap(title, bodyHTML string) string {
 	b.WriteString(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"><title>`)
 	b.WriteString(html.EscapeString(title))
 	b.WriteString(`</title><style>`)
-	b.WriteString(`:root{color-scheme:dark}body,.rv-page{background:` + page + `;color:` + ink + `}a{color:` + link + `}a.rv-btn{color:#fff}`)
+	b.WriteString(`:root{color-scheme:dark}body,.rv-page{background:` + page + `;color:` + ink + `}a{color:` + Link + `}a.rv-btn{color:#fff}`)
 	// Gmail drops the body's style, so the page colour is also on a wrapper.
 	b.WriteString(`</style></head><body style="margin:0;padding:0;background:` + page + `;color:` + ink + `">`)
 	b.WriteString(`<div class="rv-page" style="margin:0;padding:24px;background:` + page + `;color:` + ink + `;font:16px/1.5 -apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif">`)
@@ -92,7 +93,7 @@ func linkify(s string) string {
 		}
 		b.WriteString(escapeLines(s[last:start]))
 		u := s[start:end]
-		b.WriteString(`<a href="` + html.EscapeString(u) + `" style="color:` + link + `">` + html.EscapeString(u) + `</a>`)
+		b.WriteString(`<a href="` + html.EscapeString(u) + `" style="color:` + Link + `">` + html.EscapeString(u) + `</a>`)
 		last = end
 	}
 	b.WriteString(escapeLines(s[last:]))
