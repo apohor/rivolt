@@ -131,10 +131,10 @@ costs, trips, efficiency and lease mileage. Free tier and Pro tier; self-hostabl
 
 ## 8. Social bios and directory tagline (replace "free during beta" on launch day)
 
-- TikTok (≤80): "Open-source Rivian app, free tier and Pro tier. Not affiliated with Rivian. Sample truck shown." (79)
+- TikTok (≤80): "Open-source Rivian app. Free tier and Pro tier. Not affiliated with Rivian." (75)
 - Instagram (≤150): "Open-source Rivian companion: charging cost, trips, lease
   miles. Free tier and Pro tier. Not affiliated with Rivian. Sample truck
-  shown." (148)
+  shown." (136)
 - Directory tagline (≤80): "Rivian tracker, free tier and Pro tier: charging cost, trips, lease miles." (74)
 
 ## 9. Statement email, last month of the free year (one line, existing send)
