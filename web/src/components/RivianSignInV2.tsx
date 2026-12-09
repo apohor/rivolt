@@ -157,7 +157,7 @@ export function RivianLoginV2({ email, setEmail, password, setPassword, pending,
         </a>
       </p>
       <p className="text-xs text-neutral-400">
-        Unofficial, not affiliated with Rivian.{" "}
+        Not affiliated with Rivian.{" "}
         <Link to="/safe-to-connect" target="_blank" className={link}>
           Is it safe?
         </Link>

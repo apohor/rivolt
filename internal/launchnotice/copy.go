@@ -134,5 +134,5 @@ The Terms and the Privacy Policy change with this. The updated Terms (section 5,
 Nothing to do today. Questions: support@rivolt.dev.
 
 The Rivolt team
-Rivolt is unofficial and not affiliated with Rivian.
+Rivolt is not affiliated with Rivian.
 `

@@ -61,7 +61,7 @@ describe("signup_v2 Rivian sign-in", () => {
     expect(text).toContain("Use your Rivian app login. Read-only, and your password is never stored.");
     expect(text).toContain("Rivolt records your truck's location and vehicle data.");
     expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
-    expect(text).toContain("Unofficial, not affiliated with Rivian.");
+    expect(text).toContain("Not affiliated with Rivian.");
     expect(screen.getByRole("link", { name: "Is it safe?" }).getAttribute("href")).toBe("/safe-to-connect");
     expect(screen.getAllByRole("link", { name: "Try a sample truck" })).toHaveLength(1);
     // Gone from the card: the trust paragraph, the bullets and box, the context line, the checkbox and radios, per-field hints.

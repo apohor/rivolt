@@ -26,7 +26,7 @@ describe("buildReceiptModel", () => {
     expect(t).toContain("Pasadena area → Las Vegas area");
     expect(t).toContain("R1S");
     expect(t).toContain("Stop · Baker area");
-    expect(t).toContain("Unofficial, not affiliated with Rivian.");
+    expect(t).toContain("Not affiliated with Rivian.");
     for (const bad of ["Home", "Sample destination", "Motel", "@", "http", "QR"]) expect(t).not.toContain(bad);
   });
   it("marks rounded figures and keeps the file name free of place and date", () => {

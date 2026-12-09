@@ -53,7 +53,7 @@ describe("/charging-networks", () => {
     // A network with no figure reads the plain line, never a number.
     expect(prices.getByText(PRICE_AT_CHARGER)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /DCFC Tracker \(terms\)/ })).toHaveAttribute("href", "https://dcfctracker.com/terms");
-    expect(screen.getByText(/Unofficial, not affiliated with Rivian or with any charging network/)).toBeInTheDocument();
+    expect(screen.getByText(/Not affiliated with Rivian or with any charging network/)).toBeInTheDocument();
   });
 
   it("reads 'Price shown at the charger' throughout when the tracker's terms are not linked (DA's condition)", async () => {

@@ -28,7 +28,7 @@ export type ShareCardModel = {
   map?: { segments: string[] };
 };
 
-export const SHARE_FOOTER = ["Made with Rivolt · rivolt.dev", "Unofficial. Not affiliated with Rivian."] as const;
+export const SHARE_FOOTER = ["Made with Rivolt · rivolt.dev", "Not affiliated with Rivian."] as const;
 
 // The footer as drawn: the first line gains "· iPhone app on the App Store" once the app is listed on the App Store (never TestFlight).
 export const shareFooter = (): readonly string[] => [shareFooterLine(getConfig().features.iosAppUrl), SHARE_FOOTER[1]];

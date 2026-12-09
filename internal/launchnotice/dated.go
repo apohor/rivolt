@@ -88,7 +88,7 @@ func FoundingSubject(p FoundingParams) string {
 const ExportURL = "https://rivolt.dev/settings#export"
 
 // emailFooter is the footer of the transactional billing emails (internal/billingmail), so a notice reads like the rest of them.
-const emailFooter = "\nTerms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy\n\nThe Rivolt team\nsupport@rivolt.dev\nRivolt is unofficial and not affiliated with Rivian.\n"
+const emailFooter = "\nTerms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy\n\nThe Rivolt team\nsupport@rivolt.dev\nRivolt is not affiliated with Rivian.\n"
 
 // RenderFoundingEmail is the plain-text founding-year-end email (copy section 4). Paragraphs are single lines, for the mail client to wrap.
 // A subscribed account gets a short note that its subscription continues, with no list of what a free account loses and no offer; a free

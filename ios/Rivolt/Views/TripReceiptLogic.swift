@@ -48,7 +48,7 @@ enum TripReceiptLogic {
     static let sketchSays = "A line only. The start, the destination and any stops you added are cut off."
     /// No place, date or name: the file name says the kind and nothing else (DA R9).
     static let fileName = "rivolt-trip-plan.png"
-    static let footer = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Unofficial, not affiliated with Rivian."]
+    static let footer = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Not affiliated with Rivian."]
 
     /// Whole minutes: "1 h 27 min", "18 min".
     static func hmin(_ seconds: Double) -> String {

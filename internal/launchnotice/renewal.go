@@ -57,7 +57,7 @@ func RenewalSubject(p RenewalParams) string {
 func RenderRenewalEmail(p RenewalParams) string {
 	return "Hi,\n\nYour Rivolt Pro subscription renews automatically on " + long(p.RenewsOn) + " at " + p.PriceLabel + ".\n\n" +
 		"To cancel, in one step (sign in first): " + PlanURL + "\nCancelling keeps Pro until the end of the period you have paid for; nothing is deleted when a plan ends, and the full export is always free.\n\n" +
-		"Nothing to do if you want to keep Pro.\n\nTerms: https://rivolt.dev/terms\n\nThe Rivolt team\nsupport@rivolt.dev\nRivolt is unofficial and not affiliated with Rivian.\n"
+		"Nothing to do if you want to keep Pro.\n\nTerms: https://rivolt.dev/terms\n\nThe Rivolt team\nsupport@rivolt.dev\nRivolt is not affiliated with Rivian.\n"
 }
 
 // RenewalJob sends the reminders.

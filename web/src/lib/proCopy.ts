@@ -41,7 +41,7 @@ export const PRO = {
   manageStripe: "Manage subscription",
   manageStripeHelp: "Opens Stripe's portal, where you change the plan, update the card or cancel in one step. Cancelling keeps Pro until the paid period ends.",
   manageApple: "Opens your Apple subscriptions, where you change or cancel the plan. Cancelling keeps Pro until the paid period ends. On your iPhone: Settings → your name → Subscriptions.",
-  unofficial: "Unofficial, not affiliated with Rivian.",
+  notAffiliated: "Not affiliated with Rivian.",
   billingUnavailable: "Billing isn't available yet. Nothing was charged.",
 } as const;
 

@@ -122,7 +122,7 @@ struct LoginView: View {
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 3 * Theme.unit) {
-            Text("For a self-hosted Rivolt, use Other server. Rivolt is unofficial and not affiliated with Rivian.")
+            Text("For a self-hosted Rivolt, use Other server. Rivolt is not affiliated with Rivian.")
                 .themeText(.caption)
                 .fixedSize(horizontal: false, vertical: true)
             // Only the links are underlined, as on the web; the dot between them isn't.

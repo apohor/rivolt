@@ -34,7 +34,7 @@ describe("ProSheet", () => {
     expect(screen.getByText("$3.99")).toBeInTheDocument();
     for (const r of screen.getAllByRole("radio")) expect(r).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Choose a plan" })).toBeDisabled();
-    expect(screen.getByText(PRO.unofficial)).toBeInTheDocument();
+    expect(screen.getByText(PRO.notAffiliated)).toBeInTheDocument();
   });
 
   it("keeps the button off until a plan is chosen and the unticked renewal consent is ticked, and names price, period and the first charge", () => {

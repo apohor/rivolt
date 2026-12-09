@@ -135,7 +135,7 @@ func Render(s Summary, appURL, unsubURL string) (subject, text string) {
 		}
 	}
 	b.WriteString("\nCost figures use your own rates where you set them and estimates elsewhere; each charge shows its source in the app.\n\n")
-	fmt.Fprintf(&b, "Open Rivolt: %s\n\n--\nStop the weekly recap: %s\n(or in Settings, under Notifications.) Rivolt is unofficial and not affiliated with Rivian.\n", appURL, unsubURL)
+	fmt.Fprintf(&b, "Open Rivolt: %s\n\n--\nStop the weekly recap: %s\n(or in Settings, under Notifications.) Rivolt is not affiliated with Rivian.\n", appURL, unsubURL)
 	return subject, b.String()
 }
 

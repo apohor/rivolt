@@ -32,9 +32,9 @@ describe("the R2 guide matches the Truck card's checked list", () => {
     for (const item of not) expect(text, item).toContain(item.toLowerCase());
   });
 
-  it("calls the countdown an estimate and says it is unofficial", () => {
+  it("calls the countdown an estimate and says it is not affiliated", () => {
     expect(text).toContain("estimate");
-    expect(text).toContain("unofficial and not affiliated with rivian");
+    expect(text).toContain("not affiliated with rivian");
   });
 
   it("has the five-step pre-delivery checklist before Day 1, and does not promise emails that wait", () => {

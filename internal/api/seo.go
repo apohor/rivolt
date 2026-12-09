@@ -42,7 +42,7 @@ type seoPage struct {
 	title, desc, summary string
 }
 
-const notAffiliated = "Unofficial, not affiliated with Rivian."
+const notAffiliated = "Rivolt is not affiliated with Rivian."
 
 var seoPages = map[string]map[string]seoPage{
 	hostApp: {
@@ -82,7 +82,7 @@ var seoPages = map[string]map[string]seoPage{
 			title: "Is it safe to connect my Rivian account to Rivolt?",
 			desc:  "What Rivolt keeps, what it does, how to undo it, and why to connect a separate Authorized Driver account. " + notAffiliated,
 			summary: "Connect a separate Authorized Driver account if you can. Rivolt keeps your Rivian email and an encrypted session token, never your password. " +
-				"It is read-only and can't control your truck; sign out in Settings or remove the driver in the Rivian app to undo it. It is unofficial and can break. " + notAffiliated,
+				"It is read-only and can't control your truck; sign out in Settings or remove the driver in the Rivian app to undo it. It is independent of Rivian and can break. " + notAffiliated,
 		},
 		pathNetworks: {
 			title: "Rivian fast-charging networks: plans and typical prices",
@@ -98,7 +98,7 @@ var seoPages = map[string]map[string]seoPage{
 		},
 		pathSupport: {
 			title:   "Rivolt support",
-			desc:    "Help for Rivolt, the unofficial open-source companion for Rivian owners: how to connect, export or delete your data, what it does, and how to reach us.",
+			desc:    "Help for Rivolt, the independent open-source companion for Rivian owners: how to connect, export or delete your data, what it does, and how to reach us.",
 			summary: "Rivolt support: email support@rivolt.dev or open an issue on GitHub; answers on connecting, exporting and deleting your data. " + notAffiliated,
 		},
 		pathChangelog: {
@@ -216,7 +216,7 @@ func llmsTxt(host string) (string, bool) {
 	b.WriteString("\n## Source\n\n")
 	b.WriteString("- [GitHub](" + repoURL + "): source code and self-hosting\n")
 	b.WriteString("- [Sign-up and import guide](" + repoURL + "/blob/main/docs/SIGNUP.md)\n\n")
-	b.WriteString("Rivolt is unofficial and not affiliated with, endorsed by or sponsored by Rivian. Rivian is a trademark of Rivian Automotive, LLC.\n")
+	b.WriteString("Rivolt is not affiliated with, endorsed by or sponsored by Rivian. Rivian is a trademark of Rivian Automotive, LLC.\n")
 	return b.String(), true
 }
 

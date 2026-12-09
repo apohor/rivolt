@@ -181,7 +181,7 @@ export default function LandingPage() {
                     {demo && " Try a sample truck: generated data, no account, no Rivian sign-in."}
                   </p>
                   <p className="fine">
-                    Rivolt is unofficial and not affiliated with Rivian. <Link to="/safe-to-connect">Is it safe to connect?</Link>
+                    Rivolt is not affiliated with Rivian. <Link to="/safe-to-connect">Is it safe to connect?</Link>
                   </p>
                 </>
               ) : (
@@ -289,7 +289,7 @@ export default function LandingPage() {
             </Claim>
           </div>
           <p className="fine">
-            Subscribe on the web or in the iPhone app. Web payments through Stripe; Rivolt never sees your card. Web purchases need a US billing address for now. Self-hosting is complete and free. Unofficial, not affiliated with Rivian.
+            Subscribe on the web or in the iPhone app. Web payments through Stripe; Rivolt never sees your card. Web purchases need a US billing address for now. Self-hosting is complete and free. Not affiliated with Rivian.
           </p>
           </div>
         </section>

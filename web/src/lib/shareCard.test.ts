@@ -88,7 +88,7 @@ describe("share card models", () => {
     expect(shareFileName("month", "garbage")).toBe("rivolt-month-card.png");
   });
   it("the footer is the approved plain text", () => {
-    expect(SHARE_FOOTER).toEqual(["Made with Rivolt · rivolt.dev", "Unofficial. Not affiliated with Rivian."]);
+    expect(SHARE_FOOTER).toEqual(["Made with Rivolt · rivolt.dev", "Not affiliated with Rivian."]);
   });
 });
 
@@ -130,9 +130,9 @@ describe("the share card footer names the app only once it is on the App Store",
     expect(shareFooter()).toEqual(SHARE_FOOTER);
     vi.restoreAllMocks();
   });
-  it("adds the clause for an App Store link, keeping the unofficial line", () => {
+  it("adds the clause for an App Store link, keeping the non-affiliation line", () => {
     withUrl("https://apps.apple.com/us/app/rivolt/id1234567890");
-    expect(shareFooter()).toEqual(["Made with Rivolt · rivolt.dev · iPhone app on the App Store", "Unofficial. Not affiliated with Rivian."]);
+    expect(shareFooter()).toEqual(["Made with Rivolt · rivolt.dev · iPhone app on the App Store", "Not affiliated with Rivian."]);
     vi.restoreAllMocks();
   });
 });

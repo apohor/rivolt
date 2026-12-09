@@ -2,7 +2,7 @@
 
 If you've tracked your Rivian with ElectraFi, you don't have to start over. Rivolt can import your ElectraFi drives and charges and keep them alongside what it records going forward.
 
-Rivolt is an open-source companion for Rivian owners. Importing is free on every plan. It is unofficial and not affiliated with Rivian or ElectraFi. This page isn't about which app is better. It is the steps for moving your data if you decide to try Rivolt.
+Rivolt is an open-source companion for Rivian owners. Importing is free on every plan. It is not affiliated with Rivian or ElectraFi. This page isn't about which app is better. It is the steps for moving your data if you decide to try Rivolt.
 
 ## Before you start
 
@@ -26,7 +26,7 @@ Rivolt is an open-source companion for Rivian owners. Importing is free on every
 ## What to expect
 
 - ABRP and TezLab imports aren't available yet.
-- Rivolt uses Rivian's unofficial API, so it can break.
+- Rivolt uses Rivian's undocumented API, so it can break.
 - Questions or problems: open an issue on [GitHub](https://github.com/apohor/rivolt), or see the [Privacy](/privacy) and [Terms](/terms) pages.
 
 Rivian is a trademark of Rivian Automotive, LLC. ElectraFi is a product of its own makers. Rivolt is an independent project and is not affiliated with, endorsed by or sponsored by either.

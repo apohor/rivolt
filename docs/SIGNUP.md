@@ -132,7 +132,7 @@ Trade-offs, honestly:
   your primary account holds (for example charges started by the
   owner). Live data from the moment you connect is complete.
   <!-- VERIFY: exact visibility limits for Authorized Drivers -->
-- Rivolt is unofficial and Rivian can change or block access at any
+- Rivolt is independent of Rivian, and Rivian can change or block access at any
   time, with either kind of account.
 
 To set it up:

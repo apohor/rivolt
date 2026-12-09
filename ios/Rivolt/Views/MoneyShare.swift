@@ -12,7 +12,7 @@ struct MoneyShareCard: Equatable {
         let value: String
     }
 
-    static let footer = ["Made with Rivolt · rivolt.dev", "Unofficial. Not affiliated with Rivian."]
+    static let footer = ["Made with Rivolt · rivolt.dev", "Not affiliated with Rivian."]
 
     let eyebrow: String
     let title: String

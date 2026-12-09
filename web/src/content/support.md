@@ -10,7 +10,7 @@ Bug reports and feature requests are also welcome on [GitHub](https://github.com
 An open-source companion for Rivian owners with a free tier and a Pro tier. It records your truck's drives and charges, prices each charge, using what Rivian billed where it billed, otherwise your rate or a labelled estimate, and shows where each figure came from. It works on the web at rivolt.dev and as an iPhone app.
 
 **Is it official?**
-No. Rivolt is independent and is not affiliated with, endorsed by or sponsored by Rivian. It reads data through Rivian's unofficial API, which Rivian can change or block at any time, so Rivolt can break.
+No. Rivolt is independent and is not affiliated with, endorsed by or sponsored by Rivian. It reads data through Rivian's undocumented API, which Rivian can change or block at any time, so Rivolt can break.
 
 **How do I connect my truck?**
 Sign in to rivolt.dev and add your Rivian account on the Connect step. We recommend adding a second Rivian account as an Authorized Driver and connecting that one, so you can remove Rivolt from the Rivian app at any time. Your Rivian password is used once to sign in and is never stored; what we keep is your Rivian email and an encrypted session token. Details: [Is it safe to connect?](/safe-to-connect)
@@ -47,4 +47,4 @@ Your data is stored on servers we run in the United States. On rivolt.dev, open 
 
 [Privacy Policy](/privacy) · [Terms](/terms) · [Source code (MIT)](https://github.com/apohor/rivolt)
 
-Rivolt is unofficial, not affiliated with Rivian.
+Rivolt is not affiliated with Rivian.

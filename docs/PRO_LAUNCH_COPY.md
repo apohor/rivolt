@@ -7,7 +7,7 @@ themselves are in this same pull request. Dates: `November 17, 2026`,
 `November 17, 2027` (launch + 1 year), `December 17, 2026` (launch + 30
 days). Nothing here is sent or posted by CI; the owner sends and posts.
 
-Rules that apply to every line: "Unofficial, not affiliated with Rivian" on every
+Rules that apply to every line: "Not affiliated with Rivian" on every
 pricing surface; never "free forever", "always free" (except the export, which
 is), "limited beta", "invite-only" or "early access"; one price everywhere; no
 figures that are not on the support page.
@@ -37,7 +37,7 @@ The Terms and the Privacy Policy change with this. The updated Terms (section 5,
 Nothing to do today. Questions: support@rivolt.dev.
 
 The Rivolt team
-Rivolt is unofficial and not affiliated with Rivian.
+Rivolt is not affiliated with Rivian.
 
 ## 2. In-app notice (banner on Now and a row in Settings, dismissable; shown until December 17, 2026)
 
@@ -84,7 +84,7 @@ Terms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy
 
 The Rivolt team
 support@rivolt.dev
-Rivolt is unofficial and not affiliated with Rivian.
+Rivolt is not affiliated with Rivian.
 
 In-app (free variant): title "Your free year of Rivolt Pro ends on November 17, 2027"; body "Nothing is charged and nothing is deleted; the full export stays free."; links "What changes" (/support#free-and-pro), "Plan" (/settings#plan), "Export" (/settings#export).
 
@@ -105,14 +105,14 @@ Terms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy
 
 The Rivolt team
 support@rivolt.dev
-Rivolt is unofficial and not affiliated with Rivian.
+Rivolt is not affiliated with Rivian.
 
 In-app (subscribed): title as the subject's first clause; body "Your free founding year ends on November 17, 2027. Your subscription continues; next charge on {next charge date}."; links "Plan" (/settings#plan), "Export" (/settings#export). No list of what free loses, no prices, no "do nothing".
 
 ## 5. Demo clip end cards (re-encode on launch day)
 
 Last frame of every clip: "rivolt.dev · open source · free tier and Pro tier.
-Unofficial, not affiliated with Rivian. Sample truck, generated data."
+Not affiliated with Rivian. Sample truck, generated data."
 
 Trip clip only, under the first caption: "Shown with Rivolt Pro (multi-day
 plans). The single-day planner is free."
@@ -126,15 +126,15 @@ posted.
 
 ## 7. GitHub About (repository description; the owner sets it)
 
-"Unofficial, open-source companion app for Rivian owners: drives, charging
+"Independent, open-source companion app for Rivian owners: drives, charging
 costs, trips, efficiency and lease mileage. Free tier and Pro tier; self-hostable."
 
 ## 8. Social bios and directory tagline (replace "free during beta" on launch day)
 
-- TikTok (≤80): "Open-source Rivian app, free tier and Pro tier. Unofficial. Sample truck shown." (79)
+- TikTok (≤80): "Open-source Rivian app. Free tier and Pro tier. Not affiliated with Rivian." (75)
 - Instagram (≤150): "Open-source Rivian companion: charging cost, trips, lease
-  miles. Free tier and Pro tier. Unofficial, not affiliated with Rivian. Sample truck
-  shown." (148)
+  miles. Free tier and Pro tier. Not affiliated with Rivian. Sample truck
+  shown." (136)
 - Directory tagline (≤80): "Rivian tracker, free tier and Pro tier: charging cost, trips, lease miles." (74)
 
 ## 9. Statement email, last month of the free year (one line, existing send)
@@ -190,4 +190,4 @@ Settings plan card states (title, line, action):
 - Grace: "Rivolt Pro, payment failed" · "Update your card by {grace_end} to keep Pro. Nothing is deleted either way." · "Update card"
 - Self-hosted (billing off): "Rivolt Pro" · "Everything is on; this server has billing off." · none
 
-Every sheet ends with: "Unofficial, not affiliated with Rivian."
+Every sheet ends with: "Not affiliated with Rivian."

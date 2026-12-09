@@ -10,7 +10,7 @@ import (
 // THE COPY BELOW IS A DRAFT for growth's wording and DA's review. What it must keep: the price and period, when the next charge is, that it
 // renews until cancelled, how to cancel in one step (the Plan card, never a portal URL), what cancelling does, and no card data.
 
-const footer = "\nTerms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy\n\nThe Rivolt team\nsupport@rivolt.dev\nRivolt is unofficial and not affiliated with Rivian.\n"
+const footer = "\nTerms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy\n\nThe Rivolt team\nsupport@rivolt.dev\nRivolt is not affiliated with Rivian.\n"
 
 func longDate(iso string) string {
 	t, err := time.Parse("2006-01-02", iso)

@@ -192,7 +192,7 @@ func BuildMessage(to string, month time.Time, baseURL, token string) email.Messa
 		"3. Drive or charge once; it shows up in Activity once it ends.\n\n" +
 		"If the truck is still a way off, change the month in Settings; if you'd rather not hear from us, delete the reminder there. " +
 		"Drives, charges and plug-in are recorded on the first R2s on Rivolt; a few fields aren't in yet, and the Truck tab says which.\n\n" +
-		"The Rivolt team\nsupport@rivolt.dev\nRivolt is unofficial and not affiliated with Rivian.\n\n" +
+		"The Rivolt team\nsupport@rivolt.dev\nRivolt is not affiliated with Rivian.\n\n" +
 		"Delete this reminder: " + unsub + "\n"
 	return email.Message{
 		To:      to,

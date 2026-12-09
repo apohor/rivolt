@@ -1,6 +1,6 @@
 # Set up an Authorized Driver account for Rivolt
 
-Rivolt reads your truck's data through a Rivian sign-in. Instead of giving it your own login, you can create a second, free Rivian account, add it to your vehicle as an Authorized Driver, and connect that one. Rivolt then holds that account's session, not yours, and you can cut Rivolt off at any time by removing the driver in the Rivian app. It takes a few minutes. Rivolt is unofficial and not affiliated with Rivian.
+Rivolt reads your truck's data through a Rivian sign-in. Instead of giving it your own login, you can create a second, free Rivian account, add it to your vehicle as an Authorized Driver, and connect that one. Rivolt then holds that account's session, not yours, and you can cut Rivolt off at any time by removing the driver in the Rivian app. It takes a few minutes. Rivolt is not affiliated with Rivian.
 
 ## Why bother
 

@@ -67,7 +67,7 @@ func TestRender(t *testing.T) {
 	for _, want := range []string{
 		"Last week in your R1S:", "312.5 mi (9 drives)", "118.2 kWh, 2.64 mi/kWh", "131.5 kWh, $24.18 (82% at home)",
 		"84.1 mi at 3.10 mi/kWh", "41 mi over pace for your allowance", "Open Rivolt: https://rivolt.dev/?src=weekly",
-		"Stop the weekly recap: https://rivolt.dev/api/weekly-recap/unsubscribe?t=x", "unofficial and not affiliated with Rivian",
+		"Stop the weekly recap: https://rivolt.dev/api/weekly-recap/unsubscribe?t=x", "not affiliated with Rivian",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
