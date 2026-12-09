@@ -84,7 +84,8 @@ func ownFixOf(curr, prev *State) *motionFix {
 }
 
 // noteMotionReadings keeps the open-side readings current for every recorded frame: the last odometer reading and when it was seen,
-// the last fix with its own speed, and the time the gear last turned P on a frame. Must be called with m.sessMu held.
+// the last fix whose own speed was over driveCloseSpeedMph (a push with a fix but no speed reads 0 and must not hide it), and the time
+// the gear last turned P on a frame. Must be called with m.sessMu held.
 func (s *liveSessions) noteMotionReadings(curr, prev *State, fix *motionFix) {
 	if curr == nil {
 		return
@@ -92,7 +93,7 @@ func (s *liveSessions) noteMotionReadings(curr, prev *State, fix *motionFix) {
 	if curr.OdometerKm > 0 {
 		s.motionOdoKm, s.motionOdoAt = curr.OdometerKm, curr.At
 	}
-	if fix != nil {
+	if fix != nil && fix.mph > driveCloseSpeedMph {
 		s.motionFix = fix
 	}
 	if prev != nil && isDrivingGear(prev.Gear) && strings.EqualFold(strings.TrimSpace(curr.Gear), "P") {
@@ -149,13 +150,11 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 	if pxGear == "P" && !pxAt.IsZero() && m.since(pxAt) < motionPxParkFresh {
 		return curr
 	}
-	// The latest fix at speed, newer than any park, and recent.
-	latest := fix
-	if latest == nil {
-		latest = fixBefore
-	}
-	if latest == nil || latest.mph <= driveCloseSpeedMph || (!parkAt.IsZero() && !latest.at.After(parkAt)) ||
-		curr.At.Sub(latest.at) > motionPrevMaxAge {
+	// The latest fix at speed: newer than any park and than the end of the last drive (a gearless drive closed by leaving go reports
+	// no park), and recent.
+	latest := s.motionFix
+	if latest == nil || (!parkAt.IsZero() && !latest.at.After(parkAt)) ||
+		(s.lastClosed != nil && !latest.at.After(s.lastClosed.endAt)) || curr.At.Sub(latest.at) > motionPrevMaxAge {
 		return curr
 	}
 	var startOdoKm float64
@@ -163,13 +162,13 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 	switch {
 	case odoRose:
 		startOdoKm = odoBeforeKm
-	case fix == nil || fixBefore == nil:
+	case !fixMoving || fixBefore == nil:
 		return curr
 	default:
 		// Two fixes in a row at speed, far enough apart that it is not a parked truck's fix wandering.
 		age := fix.at.Sub(fixBefore.at)
 		if age <= 0 || age > motionPrevMaxAge || fix.mph < motionOpenSpeedMph || fixBefore.mph < motionOpenSpeedMph ||
-			(!parkAt.IsZero() && !fixBefore.at.After(parkAt)) ||
+			(!parkAt.IsZero() && !fixBefore.at.After(parkAt)) || (s.lastClosed != nil && !fixBefore.at.After(s.lastClosed.endAt)) ||
 			haversineM(fixBefore.lat, fixBefore.lon, fix.lat, fix.lon) < motionOpenMinM {
 			return curr
 		}
