@@ -228,6 +228,12 @@ type State struct {
 	WindowFrontRightClosed string `json:"window_front_right_closed"`
 	WindowRearLeftClosed   string `json:"window_rear_left_closed"`
 	WindowRearRightClosed  string `json:"window_rear_right_closed"`
+
+	// motion is set only on the recorder's lifecycle view (motionView): the gear is a driving gear because the truck is moving in
+	// power state go while its gear reads park or nothing, not because the truck reported one. motionStartOdoKm is the odometer of the
+	// frame before the motion was seen (0 when unknown), so a drive opened by motion starts where the truck stood.
+	motion           bool
+	motionStartOdoKm float64
 }
 
 // LiveSession is the snapshot of an in-progress charging session,

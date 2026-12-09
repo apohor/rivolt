@@ -211,6 +211,12 @@ type liveDrive struct {
 	// a newer Parallax fix has landed.
 	lastFixTS time.Time
 
+	// gearless: the drive's last driving frame was a motion view (motionView), not a reported driving gear, so a park reading does
+	// not end it; power state leaving go, a fresh Parallax P or motionIdleClose without moving does. lastMovedAt is the last frame
+	// that moved (speed over driveCloseSpeedMph or the odometer rising): a gearless drive ends there, not at the frame that closed it.
+	gearless    bool
+	lastMovedAt time.Time
+
 	// pendingCloseAt is when the first uncorroborated P frame arrived.
 	// Zero while driving; the close branch only commits once the stop
 	// is corroborated or P has persisted past driveCloseDebounce.
@@ -595,7 +601,7 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// them, so a stale gear or stuck charger fields can't close and
 		// reopen both sessions on every frame. The sample row keeps the
 		// raw frame.
-		lc := sess.lifecycleView(curr, m)
+		lc := sess.lifecycleView(sess.motionView(curr, prev, m), m)
 		sess.applyMutualExclusion(lc, m, wctx)
 		driveBefore, chargeBefore := sess.drive, sess.charge
 
@@ -964,6 +970,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 				"id", s.drive.id,
 				"gap", gap.Round(time.Second))
 			s.drive.final = true // closed for good: no longer an open drive anyone may resume
+			s.drive.trimIdleTail()
 			m.upsertLiveDrive(ctx, curr.VehicleID, s.drive)
 			m.noteLocationUnavailable(curr.VehicleID, s.drive)
 			s.drive = nil
@@ -1019,6 +1026,15 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			endLat:     curr.Latitude,
 			endLon:     curr.Longitude,
 		}
+		if curr.motion && curr.motionStartOdoKm > 0 {
+			// Opened on motion: the truck was already moving, so it started where the frame before stood.
+			s.drive.startOdoMi = curr.motionStartOdoKm * kmToMi
+		}
+		s.drive.noteMotion(curr, 0)
+		if curr.motion {
+			m.logger.Info("drive opened on motion with no driving gear",
+				"vehicle", shortVehicle(curr.VehicleID), "id", s.drive.id, "gear", curr.Gear, "speed_mph", math.Round(curr.SpeedKph*kphToMi))
+		}
 		s.drive.trailer.observe(curr.At, curr.TrailerState)
 		s.drive.observeFix(curr)
 		if curr.Latitude != 0 || curr.Longitude != 0 {
@@ -1051,6 +1067,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 		}
 		s.drive.endSoC = curr.BatteryLevelPct
 		s.drive.trailer.observe(curr.At, curr.TrailerState)
+		odoBefore := s.drive.endOdoMi
 		if odoMi := curr.OdometerKm * kmToMi; odoMi > 0 {
 			// The opening frame can lack an odometer (a failed REST seed after a
 			// restart); the first frame that has one is then the start, or the
@@ -1060,6 +1077,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			}
 			s.drive.endOdoMi = odoMi
 		}
+		s.drive.noteMotion(curr, odoBefore)
 		// A driving frame cancels any pending (uncorroborated) close —
 		// the P that started it was a phantom blip.
 		s.drive.pendingCloseAt = time.Time{}
@@ -1116,6 +1134,8 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			// debounce expires on a later P frame.
 			return s.drive.number
 		}
+		// A gearless drive ends at its last moving frame (motion_drive.go).
+		s.drive.trimIdleTail()
 		// The parking frame carries the drive's true final odometer.
 		// The ongoing-drive block above only advances end state while
 		// the gear reads driving, so if a telemetry gap swallowed the

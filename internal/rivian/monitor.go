@@ -2927,6 +2927,7 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 					m.lastPxPower = map[string]string{}
 				}
 				m.lastPxPower[vehicleID] = ps
+				var leftGo, nextGo *State
 				if base := m.cache[vehicleID]; base != nil && base.PowerState != ps {
 					next := *base
 					next.At = m.clock()
@@ -2936,8 +2937,16 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 						next.PowerStateAt = time.UnixMilli(f.TimestampMs).UTC()
 					}
 					m.putCacheLocked(vehicleID, &next)
+					if isPowerGo(base.PowerState) {
+						leftGo, nextGo = base, &next
+					}
 				}
 				m.mu.Unlock()
+				// Leaving go is what ends a drive opened on motion (motion_drive.go): the truck may send nothing else before it
+				// sleeps, so the lifecycle has to see this frame.
+				if leftGo != nil && m.gearlessDriveOpen(vehicleID) {
+					m.record(ctx, vehicleID, leftGo, nextGo)
+				}
 			}
 		}
 	case rvmRange:

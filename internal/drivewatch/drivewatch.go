@@ -10,7 +10,11 @@
 //
 // Only rises between frames at most maxGap apart count. A truck that was out of reach (or a stream that was down) for hours comes back with
 // the whole trip in one jump; that is a different failure, and a jump also comes from a truck parked out of coverage that we cannot fix. A rise
-// faster than maxMilesPerMinute is an odometer glitch (a one-frame jump far beyond any speed has been seen) and is skipped.
+// faster than maxMilesPerMinute is an odometer glitch (a one-frame jump far beyond any speed has been seen) and is skipped. The speed of a rise
+// is measured over the time the odometer held its previous reading (at most maxGap), not over the gap to the frame before: an R2's odometer
+// can move in whole-kilometre steps (0.62 mi) while frames come every few seconds, so each step lands a few seconds after the frame before it.
+// Measured frame to frame, a step at highway speed read as several miles a minute and was skipped as a glitch, so in Dec 2026 a whole drive
+// with no drive row was counted as a small fraction of its miles.
 package drivewatch
 
 import (
@@ -59,14 +63,24 @@ func Measure(ctx context.Context, db *sql.DB, now time.Time) (Summary, error) {
 	// The frames of the window plus maxGap before it, so the window's first frame has the frame before it. lag() runs before the WHERE of
 	// the outer select, so the extra frames only serve as the first rise's starting point.
 	rows, err := db.QueryContext(ctx, `
-		WITH f AS (
-			SELECT vehicle_id, at,
-			       odometer_mi - lag(odometer_mi) OVER w AS d,
-			       extract(epoch FROM at - lag(at) OVER w) AS gap_s,
-			       (coalesce(shift_state, '') = '' OR coalesce(power_state, '') = '') AS blind
+		WITH f0 AS (
+			SELECT vehicle_id, at, odometer_mi,
+			       (coalesce(shift_state, '') = '' OR coalesce(power_state, '') = '') AS blind,
+			       CASE WHEN lag(odometer_mi) OVER w IS DISTINCT FROM odometer_mi THEN 1 ELSE 0 END AS chg
 			  FROM vehicle_state
 			 WHERE at > $1::timestamptz - make_interval(secs => $2::float8 + $3::float8) AND at <= $1::timestamptz
 			   AND odometer_mi IS NOT NULL
+			WINDOW w AS (PARTITION BY vehicle_id ORDER BY at)
+		), f1 AS (
+			SELECT *, sum(chg) OVER (PARTITION BY vehicle_id ORDER BY at) AS reading FROM f0
+		), f2 AS (
+			SELECT *, min(at) OVER (PARTITION BY vehicle_id, reading) AS reading_since FROM f1
+		), f AS (
+			SELECT vehicle_id, at, blind,
+			       odometer_mi - lag(odometer_mi) OVER w AS d,
+			       extract(epoch FROM at - lag(at) OVER w) AS gap_s,
+			       least(extract(epoch FROM at - lag(reading_since) OVER w), $3::float8) AS held_s
+			  FROM f2
 			WINDOW w AS (PARTITION BY vehicle_id ORDER BY at)
 		), moved AS (
 			SELECT f.vehicle_id, f.d, f.blind,
@@ -77,7 +91,7 @@ func Measure(ctx context.Context, db *sql.DB, now time.Time) (Summary, error) {
 			                  AND dr.ended_at >= f.at - make_interval(secs => $6::float8)) AS covered
 			  FROM f
 			 WHERE f.at > $1::timestamptz - make_interval(secs => $2::float8)
-			   AND f.d > 0 AND f.gap_s <= $3::float8 AND f.d <= $4::float8 * f.gap_s / 60
+			   AND f.d > 0 AND f.gap_s <= $3::float8 AND f.d <= $4::float8 * f.held_s / 60
 		)
 		SELECT vehicle_id::text, sum(d),
 		       coalesce(sum(d) FILTER (WHERE NOT covered), 0),
