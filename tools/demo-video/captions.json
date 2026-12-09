@@ -46,20 +46,17 @@
  ],
  "clip-trip-1day": [
   [
-   "Planning a Rivian road trip?"
+   "LA to Vegas in a Rivian. Where do you charge?"
   ],
   [
-   "A sample plan: Los Angeles to Las Vegas, with a charging stop on the way."
+   "One stop on the way: the charge time and the battery on arrival and departure."
   ],
   [
-   "The itinerary shows the stop, the charge time, and the battery on arrival and departure."
-  ],
-  [
-   "Miles, total time, charging time and an estimated cost for the whole trip."
+   "Miles, drive time, charging time and an estimated cost for the trip."
   ],
   {
    "end": [
-    "rivolt.dev · open source · free tier and Pro tier",
+    "Plan yours at rivolt.dev · free tier and Pro tier",
     "Unofficial, not affiliated with Rivian.",
     "Sample truck, generated data."
    ],
@@ -68,20 +65,17 @@
  ],
  "clip-trip-1day@mobile": [
   [
-   "Planning a Rivian road trip?"
+   "LA to Vegas in a Rivian. Where do you charge?"
   ],
   [
-   "A sample plan: Los Angeles to Las Vegas, with a charging stop on the way."
+   "One stop on the way: how long it takes and what it costs."
   ],
   [
-   "The itinerary shows the charging stop, how long it takes and what it costs."
-  ],
-  [
-   "Miles, total time, charging time and an estimated cost for the whole trip."
+   "Miles, drive time, charging time and an estimated cost for the trip."
   ],
   {
    "end": [
-    "rivolt.dev · open source · free tier and Pro tier",
+    "Plan yours at rivolt.dev · free tier and Pro tier",
     "Unofficial, not affiliated with Rivian.",
     "Sample truck, generated data."
    ],
