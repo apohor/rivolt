@@ -1,6 +1,7 @@
 package rivian
 
 import (
+	"math"
 	"strings"
 	"time"
 )
@@ -14,9 +15,9 @@ import (
 //     cached speed is not that: frames without a fix repeat it, and a push's speed 0 is dropped by the merge, so a stopped truck's
 //     fresh vehicleState fix would carry its last moving speed.
 //   - open: no drive is open, the gear does not read driving, the power state is go, not plugged in and charging, and either the
-//     odometer rose since the last recorded reading with a fix at speed in the last motionPrevMaxAge, or two fixes in a row (at most
-//     motionPrevMaxAge apart) read motionOpenSpeedMph or more and lie motionOpenMinM or more apart. A GPS speed can jump on a parked
-//     truck; the odometer does not move. A park reported after the fix at speed vetoes it (a fresh Parallax P, or the gear turning P
+//     odometer rose since the last recorded reading with a fix at speed in the last motionPrevMaxAge, or two fixes at speed (at most
+//     motionPrevMaxAge apart) read motionOpenSpeedMph or more and lie motionOpenMinM or more apart, and at least motionOpenTrackShare
+//     of what their speeds would cover between them. A GPS speed can jump on a parked truck; the odometer does not move. A park reported after the fix at speed vetoes it (a fresh Parallax P, or the gear turning P
 //     on a frame), so a drive just parked is not resumed by its last speed and a late odometer step after a park opens nothing.
 //   - hold: a drive opened (or last continued) this way stays open while the power state is go, no fresh Parallax P arrived after it
 //     opened, and the truck moved within motionIdleClose: a red light or a queue doesn't end it, as a gear D would not.
@@ -38,6 +39,10 @@ const (
 	// motionOpenMinM is how far apart two fixes must lie to open a drive without the odometer rising: past the metres a parked
 	// truck's fix wanders.
 	motionOpenMinM = 50.0
+	// motionOpenTrackShare is the share of the distance the two fixes' speeds would cover between them that must lie between them: two
+	// drift spikes far apart in time on a parked truck lie metres apart, a truck driving them lies most of that way.
+	motionOpenTrackShare = 0.5
+	mphToMS              = 0.44704
 	// motionPrevMaxAge is how far apart two fixes (or two odometer readings) may be to count as one movement.
 	motionPrevMaxAge = 2 * time.Minute
 	// motionPxParkFresh is how recent a Parallax P must be to veto opening a drive on motion.
@@ -70,7 +75,8 @@ func freshFix(curr, prev *State) bool {
 
 // motionFix is one GPS fix with the speed measured with it.
 type motionFix struct {
-	at       time.Time // fix time
+	at       time.Time // fix time (the truck's clock)
+	seen     time.Time // when the frame carrying it was recorded (this server's clock, as park and close times are)
 	lat, lon float64
 	mph      float64
 }
@@ -80,7 +86,7 @@ func ownFixOf(curr, prev *State) *motionFix {
 	if !curr.ownFix || !freshFix(curr, prev) {
 		return nil
 	}
-	return &motionFix{at: fixTime(curr), lat: curr.Latitude, lon: curr.Longitude, mph: curr.ownFixKph * kphToMi}
+	return &motionFix{at: fixTime(curr), seen: curr.At, lat: curr.Latitude, lon: curr.Longitude, mph: curr.ownFixKph * kphToMi}
 }
 
 // noteMotionReadings keeps the open-side readings current for every recorded frame: the last odometer reading and when it was seen,
@@ -153,8 +159,8 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 	// The latest fix at speed: newer than any park and than the end of the last drive (a gearless drive closed by leaving go reports
 	// no park), and recent.
 	latest := s.motionFix
-	if latest == nil || (!parkAt.IsZero() && !latest.at.After(parkAt)) ||
-		(s.lastClosed != nil && !latest.at.After(s.lastClosed.endAt)) || curr.At.Sub(latest.at) > motionPrevMaxAge {
+	if latest == nil || (!parkAt.IsZero() && !latest.seen.After(parkAt)) ||
+		(s.lastClosed != nil && !latest.seen.After(s.lastClosed.endAt)) || curr.At.Sub(latest.seen) > motionPrevMaxAge {
 		return curr
 	}
 	var startOdoKm float64
@@ -168,8 +174,8 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 		// Two fixes in a row at speed, far enough apart that it is not a parked truck's fix wandering.
 		age := fix.at.Sub(fixBefore.at)
 		if age <= 0 || age > motionPrevMaxAge || fix.mph < motionOpenSpeedMph || fixBefore.mph < motionOpenSpeedMph ||
-			(!parkAt.IsZero() && !fixBefore.at.After(parkAt)) || (s.lastClosed != nil && !fixBefore.at.After(s.lastClosed.endAt)) ||
-			haversineM(fixBefore.lat, fixBefore.lon, fix.lat, fix.lon) < motionOpenMinM {
+			(!parkAt.IsZero() && !fixBefore.seen.After(parkAt)) || (s.lastClosed != nil && !fixBefore.seen.After(s.lastClosed.endAt)) ||
+			haversineM(fixBefore.lat, fixBefore.lon, fix.lat, fix.lon) < math.Max(motionOpenMinM, motionOpenTrackShare*math.Min(fix.mph, fixBefore.mph)*mphToMS*age.Seconds()) {
 			return curr
 		}
 		if odoBeforeKm > 0 && odoBeforeKm <= curr.OdometerKm {

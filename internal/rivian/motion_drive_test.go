@@ -915,3 +915,29 @@ func TestParkVetoWithoutAClosedDrive(t *testing.T) {
 		})
 	}
 }
+
+// Two drift spikes at speed on a parked truck in go, 90 s and 60 m apart, with still fixes between them: not two fixes of one movement
+// (a truck driving 90 s at that speed covers far more), so no drive and no live drive shown.
+func TestDriftSpikesAcrossStillFixesOpenNothing(t *testing.T) {
+	ev := append(parkedInGo(), evFix(100, 9, 0))
+	for tt := 103.0; tt < 190; tt += 3 {
+		ev = append(ev, evFix(tt, 0, float64(int(tt)%3)))
+	}
+	ev = append(ev, evFix(190, 9, 60))
+	for tt := 205.0; tt < 800; tt += 15 {
+		ev = append(ev, evOdo(tt, 0))
+	}
+	r := hookedRun("R2")
+	active := 0.0
+	for _, e := range ev {
+		r.run(t, []corpusEvent{e})
+		if r.m.ActiveDrive(replayVehicle) != nil {
+			active = e.T
+		}
+	}
+	s := r.m.sessions[replayVehicle]
+	t.Logf("driveCounter=%d hooks=%d open=%v lastActiveAt=%v", s.driveCounter, drivesHooked(r.m), s.drive != nil, active)
+	if s.driveCounter != 0 {
+		t.Errorf("want no drive, got %d (active drive shown until t=%v)", s.driveCounter, active)
+	}
+}
