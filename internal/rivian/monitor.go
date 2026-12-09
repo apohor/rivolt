@@ -2725,7 +2725,7 @@ func (m *StateMonitor) batteryStateSubscriber(ctx context.Context, vehicleID str
 // so a point still updates the drive's speed aggregates and end
 // state. Gear/SoC/charger carry over from the cached vehicleState frame,
 // so a gnss frame never opens or closes a session on its own; only a
-// real gear change does. Deliberately does NOT
+// real gear change does, or motion in power state go (motion_drive.go). Deliberately does NOT
 // advance m.stamp: that cursor gates the vehicleState WS watchdog, and
 // Parallax keeping it warm would mask a dead vehicleState feed.
 func (m *StateMonitor) dynamicsGNSSSubscriber(ctx context.Context, vehicleID string) {
@@ -2733,65 +2733,68 @@ func (m *StateMonitor) dynamicsGNSSSubscriber(ctx context.Context, vehicleID str
 	if !ok {
 		return
 	}
-	err := m.client.SubscribeDynamicsGNSS(ctx, vehicleID, func(g *DynamicsGNSS) {
-		var gnssTs int64
-		if g != nil {
-			gnssTs = g.TimestampMs
-		}
-		m.noteParallaxFrame(vehicleID, "dynamics.vehicle.gnss", gnssTs)
-		if g == nil {
-			return
-		}
-		m.mu.Lock()
-		prev := m.cache[vehicleID]
-		if prev == nil {
-			// No base frame yet — wait for the vehicleState seed so the
-			// recorded row carries gear/SoC/odometer, not a bare fix.
-			m.mu.Unlock()
-			return
-		}
-		// Parallax gnss is the primary GPS backbone: every frame applies
-		// unconditionally (steady ~60s cadence, no multi-minute stalls —
-		// unlike vehicleState, whose dense ~3s fixes stall for minutes
-		// and die in connectivity blackouts). vehicleState's fixes still
-		// flow through the normal frame path and fill fine-grained
-		// detail *between* gnss ticks; the recorder's fix-timestamp
-		// monotonicity guard (liveDrive.lastFixTS) demotes them to that
-		// filler role by rejecting any fix older than the newest one
-		// already applied, so a stale vehicleState replay can't drag
-		// the path backwards.
-		//
-		// Skip only exact-duplicate parked frames (same fix replayed) to
-		// avoid pointless recorder passes while stationary.
-		if prev.Latitude == g.Latitude && prev.Longitude == g.Longitude && g.SpeedMS <= 0 {
-			m.mu.Unlock()
-			return
-		}
-		lastVeh := m.lastVehStateGPS[vehicleID]
-		next := *prev
-		next.At = m.clock()
-		next.Latitude = g.Latitude
-		next.Longitude = g.Longitude
-		next.SpeedKph = g.SpeedMS * 3.6
-		next.HeadingDeg = g.HeadingDeg
-		next.AltitudeM = g.AltitudeM
-		if g.TimestampMs > 0 {
-			next.LocationFixAt = time.UnixMilli(g.TimestampMs)
-		}
-		m.putCacheLocked(vehicleID, &next)
-		m.mu.Unlock()
-		// Informational: how stale the vehicleState feed was when this
-		// gnss frame landed — the old "gap-fill" signal, now just a
-		// health metric for the demoted filler feed.
-		if !lastVeh.IsZero() && m.since(lastVeh) > parallaxGPSStallThreshold {
-			m.logger.Info("parallax gps covering vehicleState stall", "vehicle", vehicleID,
-				"vehicleState_gap_s", m.since(lastVeh).Round(time.Second).Seconds())
-		}
-		m.record(ctx, vehicleID, prev, &next)
-	})
+	err := m.client.SubscribeDynamicsGNSS(ctx, vehicleID, func(g *DynamicsGNSS) { m.applyDynamicsGNSS(ctx, vehicleID, g) })
 	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
 		m.logger.Warn("dynamics gnss subscription ended", "vehicle", vehicleID, "err", err.Error())
 	}
+}
+
+// applyDynamicsGNSS applies one Parallax dynamics.vehicle.gnss frame to the cache and records it.
+func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, g *DynamicsGNSS) {
+	var gnssTs int64
+	if g != nil {
+		gnssTs = g.TimestampMs
+	}
+	m.noteParallaxFrame(vehicleID, "dynamics.vehicle.gnss", gnssTs)
+	if g == nil {
+		return
+	}
+	m.mu.Lock()
+	prev := m.cache[vehicleID]
+	if prev == nil {
+		// No base frame yet — wait for the vehicleState seed so the
+		// recorded row carries gear/SoC/odometer, not a bare fix.
+		m.mu.Unlock()
+		return
+	}
+	// Parallax gnss is the primary GPS backbone: every frame applies
+	// unconditionally (steady ~60s cadence, no multi-minute stalls —
+	// unlike vehicleState, whose dense ~3s fixes stall for minutes
+	// and die in connectivity blackouts). vehicleState's fixes still
+	// flow through the normal frame path and fill fine-grained
+	// detail *between* gnss ticks; the recorder's fix-timestamp
+	// monotonicity guard (liveDrive.lastFixTS) demotes them to that
+	// filler role by rejecting any fix older than the newest one
+	// already applied, so a stale vehicleState replay can't drag
+	// the path backwards.
+	//
+	// Skip only exact-duplicate parked frames (same fix replayed) to
+	// avoid pointless recorder passes while stationary.
+	if prev.Latitude == g.Latitude && prev.Longitude == g.Longitude && g.SpeedMS <= 0 {
+		m.mu.Unlock()
+		return
+	}
+	lastVeh := m.lastVehStateGPS[vehicleID]
+	next := *prev
+	next.At = m.clock()
+	next.Latitude = g.Latitude
+	next.Longitude = g.Longitude
+	next.SpeedKph = g.SpeedMS * 3.6
+	next.HeadingDeg = g.HeadingDeg
+	next.AltitudeM = g.AltitudeM
+	if g.TimestampMs > 0 {
+		next.LocationFixAt = time.UnixMilli(g.TimestampMs)
+	}
+	m.putCacheLocked(vehicleID, &next)
+	m.mu.Unlock()
+	// Informational: how stale the vehicleState feed was when this
+	// gnss frame landed — the old "gap-fill" signal, now just a
+	// health metric for the demoted filler feed.
+	if !lastVeh.IsZero() && m.since(lastVeh) > parallaxGPSStallThreshold {
+		m.logger.Info("parallax gps covering vehicleState stall", "vehicle", vehicleID,
+			"vehicleState_gap_s", m.since(lastVeh).Round(time.Second).Seconds())
+	}
+	m.record(ctx, vehicleID, prev, &next)
 }
 
 // driveDynamicsSubscriber streams the Parallax dynamics.vehicle.{gear,
@@ -2943,8 +2946,9 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 				}
 				m.mu.Unlock()
 				// Leaving go is what ends a drive opened on motion (motion_drive.go): the truck may send nothing else before it
-				// sleeps, so the lifecycle has to see this frame.
-				if leftGo != nil && m.gearlessDriveOpen(vehicleID) {
+				// sleeps, so the lifecycle has to see this frame, and so do this vehicle's followers (shared_feed.go), whose own
+				// gearless drive may still be open when this monitor's closed on a Parallax P they never see.
+				if leftGo != nil && (m.gearlessDriveOpen(vehicleID) || m.feeds.followers(vehicleID) > 0) {
 					m.record(ctx, vehicleID, leftGo, nextGo)
 				}
 			}

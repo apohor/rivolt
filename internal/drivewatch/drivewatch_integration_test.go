@@ -204,6 +204,12 @@ func TestMeasureCountsKilometreSteps(t *testing.T) {
 	}
 	f.frame(parkedGlitch, now.Add(-5*time.Minute), 300, "P", "sleep")
 
+	awakeGlitch := f.vehicle("awake-glitch") // parked and awake, frames every 30 s, then a 10 mi one-frame jump after a 20-minute hold
+	for i := 0; i < 40; i++ {
+		f.frame(awakeGlitch, now.Add(-30*time.Minute).Add(time.Duration(i*30)*time.Second), 500, "P", "go")
+	}
+	f.frame(awakeGlitch, now.Add(-30*time.Minute).Add(40*30*time.Second), 510, "P", "go")
+
 	got, err := drivewatch.Measure(f.ctx, f.pool, now)
 	if err != nil {
 		t.Fatal(err)
@@ -215,5 +221,8 @@ func TestMeasureCountsKilometreSteps(t *testing.T) {
 	}
 	if v, ok := vs[parkedGlitch]; ok {
 		t.Errorf("parked-glitch = %+v, want the jump skipped", v)
+	}
+	if v, ok := vs[awakeGlitch]; ok {
+		t.Errorf("awake-glitch = %+v, want the jump skipped", v)
 	}
 }

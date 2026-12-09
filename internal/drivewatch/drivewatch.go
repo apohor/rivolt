@@ -11,7 +11,8 @@
 // Only rises between frames at most maxGap apart count. A truck that was out of reach (or a stream that was down) for hours comes back with
 // the whole trip in one jump; that is a different failure, and a jump also comes from a truck parked out of coverage that we cannot fix. A rise
 // faster than maxMilesPerMinute is an odometer glitch (a one-frame jump far beyond any speed has been seen) and is skipped. The speed of a rise
-// is measured over the time the odometer held its previous reading (at most maxGap), not over the gap to the frame before: an R2's odometer
+// up to one odometer step (maxStepMi) is measured over the time the odometer held its previous reading (at most maxGap), not over the
+// gap to the frame before: an R2's odometer
 // can move in whole-kilometre steps (0.62 mi) while frames come every few seconds, so each step lands a few seconds after the frame before it.
 // Measured frame to frame, a step at highway speed read as several miles a minute and was skipped as a glitch, so in Dec 2026 a whole drive
 // with no drive row was counted as a small fraction of its miles.
@@ -33,6 +34,10 @@ const (
 	maxGap = 15 * time.Minute
 	// maxMilesPerMinute (120 mph) caps a plausible rise between two frames.
 	maxMilesPerMinute = 2.0
+	// maxStepMi is one whole-kilometre odometer step (0.62 mi) with room for rounding. A rise up to it is rated over how long the
+	// odometer held its previous reading; a bigger one over the time since the frame before, so a one-frame jump on a parked, awake truck
+	// is still skipped.
+	maxStepMi = 0.65
 	// A drive row covers a frame from coverBefore before it started (the first moving frames come before the recorder opens the row) to
 	// coverAfter after it ended (the last odometer tick can land after the close).
 	coverBefore = 10 * time.Minute
@@ -91,13 +96,13 @@ func Measure(ctx context.Context, db *sql.DB, now time.Time) (Summary, error) {
 			                  AND dr.ended_at >= f.at - make_interval(secs => $6::float8)) AS covered
 			  FROM f
 			 WHERE f.at > $1::timestamptz - make_interval(secs => $2::float8)
-			   AND f.d > 0 AND f.gap_s <= $3::float8 AND f.d <= $4::float8 * f.held_s / 60
+			   AND f.d > 0 AND f.gap_s <= $3::float8 AND f.d <= $4::float8 * (CASE WHEN f.d <= $8::float8 THEN f.held_s ELSE f.gap_s END) / 60
 		)
 		SELECT vehicle_id::text, sum(d),
 		       coalesce(sum(d) FILTER (WHERE NOT covered), 0),
 		       coalesce(sum(d) FILTER (WHERE blind), 0)
 		  FROM moved GROUP BY vehicle_id`,
-		now, Window.Seconds(), maxGap.Seconds(), maxMilesPerMinute, coverBefore.Seconds(), coverAfter.Seconds(), driveLookback.Seconds())
+		now, Window.Seconds(), maxGap.Seconds(), maxMilesPerMinute, coverBefore.Seconds(), coverAfter.Seconds(), driveLookback.Seconds(), maxStepMi)
 	if err != nil {
 		return Summary{}, err
 	}

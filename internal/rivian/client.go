@@ -233,6 +233,7 @@ type State struct {
 	// power state go while its gear reads park or nothing, not because the truck reported one. motionStartOdoKm is the odometer of the
 	// frame before the motion was seen (0 when unknown), so a drive opened by motion starts where the truck stood.
 	motion           bool
+	motionMoved      bool // this frame moved (an odometer rise or a new fix at speed)
 	motionStartOdoKm float64
 }
 

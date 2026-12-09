@@ -3,6 +3,7 @@ package rivian
 import (
 	"context"
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,11 +24,19 @@ func evVS(t, mph, odoMi float64) corpusEvent {
 	return corpusEvent{T: t, Kind: "vs", MPH: &mph, Odo: &odoMi}
 }
 
+func evFix(t, mph, along float64) corpusEvent {
+	return corpusEvent{T: t, Kind: "fix", MPH: &mph, Along: &along}
+}
+
+func evOdo(t, odoMi float64) corpusEvent {
+	return corpusEvent{T: t, Kind: "vs", Odo: &odoMi}
+}
+
 // gearlessCorpus is a generated R2 drive with no gear frame at all (the Dec 2026 shape): parked in P since t=1, woken to go at 60,
-// then frames every 7 s from t=100 with the speed rising to cruise and the odometer moving in whole-kilometre steps, as an R2's does.
-// A red light of stopMin minutes (speed 0, still in go) sits half way. Every 180 s the cloud replays the old P and the go (a
-// resubscribe). The truck stops at the end and leaves go (ready, then standby, then sleep). It returns the events, the miles the
-// odometer rose, and the offsets of the first and last moving frames.
+// then from t=100 a vehicleState frame every 7 s carrying the odometer, which moves in whole-kilometre steps as an R2's does, and a
+// gnss fix every 14 s with the speed rising to cruise. A red light of stopMin minutes (speed 0, still in go) sits half way. Every
+// 180 s the cloud replays the old P and the go (a resubscribe). The truck stops at the end and leaves go (ready, then standby, then
+// sleep). It returns the events, the miles the odometer rose, and the offsets of the first and last moving frames.
 func gearlessCorpus(km int, stopMin float64) (ev []corpusEvent, miles, firstMove, lastMove float64) {
 	ev = []corpusEvent{
 		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
@@ -35,20 +44,22 @@ func gearlessCorpus(km int, stopMin float64) (ev []corpusEvent, miles, firstMove
 		evPx(30, rvmPowerState, pxReady, 30),
 		evPx(60, rvmPowerState, pxPowerGo, 60),
 	}
-	t, distKm, step := 100.0, 0.0, 0
-	stopAt := float64(km) / 2
+	t, along, step := 100.0, 0.0, 0
+	odo := func() float64 { return float64(int(along/1000)) * kmToMi }
+	stopAt := float64(km) * 1000 / 2
 	stopped := false
 	nextReplay := 280.0
-	for int(distKm) < km {
+	for int(along/1000) < km {
 		mph := math.Min(5+float64(step)*3, 40)
-		if !stopped && distKm >= stopAt {
+		if !stopped && along >= stopAt {
 			// Brake to a stop, wait, go on.
-			for _, s := range []float64{20, 8, 0} {
-				ev = append(ev, evVS(t, s, float64(int(distKm))*kmToMi))
+			for _, sp := range []float64{20, 8, 0} {
+				ev = append(ev, evFix(t, sp, along), evOdo(t+1, odo()))
+				along += sp * 0.44704 * 7
 				t += 7
 			}
 			for w := 0.0; w < stopMin*60; w += 7 {
-				ev = append(ev, evVS(t, 0, float64(int(distKm))*kmToMi))
+				ev = append(ev, evOdo(t, odo()))
 				t += 7
 			}
 			stopped, step = true, 0
@@ -57,9 +68,11 @@ func gearlessCorpus(km int, stopMin float64) (ev []corpusEvent, miles, firstMove
 		if firstMove == 0 {
 			firstMove = t
 		}
-		lastMove = t
-		ev = append(ev, evVS(t, mph, float64(int(distKm))*kmToMi))
-		distKm += mph / kphToMi * 7 / 3600
+		if step%2 == 0 {
+			ev = append(ev, evFix(t, mph, along))
+		}
+		ev = append(ev, evOdo(t+1, odo()))
+		along += mph * 0.44704 * 7
 		t += 7
 		step++
 		if t >= nextReplay {
@@ -68,9 +81,9 @@ func gearlessCorpus(km int, stopMin float64) (ev []corpusEvent, miles, firstMove
 		}
 	}
 	miles = float64(km) * kmToMi
-	ev = append(ev, evVS(t, 3, miles))
-	lastMove = t
-	ev = append(ev, evVS(t+7, 0, miles), evVS(t+14, 0, miles))
+	ev = append(ev, evFix(t, 3, along), evOdo(t+1, miles))
+	lastMove = t + 1 // the last odometer step
+	ev = append(ev, evOdo(t+8, miles), evOdo(t+15, miles))
 	ev = append(ev, evPx(t+40, rvmPowerState, pxReady, t+40), evPx(t+100, rvmPowerState, pxStandby, t+100), evPx(t+200, rvmPowerState, pxSleep, t+200))
 	return ev, miles, firstMove, lastMove
 }
@@ -121,8 +134,8 @@ func TestGearlessDriveRecordedOnce(t *testing.T) {
 		t.Errorf("distance = %.3f mi, want %.3f (the odometer's rise)", d.DistanceMi, miles)
 	}
 	off := func(at time.Time) float64 { return at.Sub(corpusEpoch).Seconds() }
-	if s := off(d.StartedAt); s < firstMove || s > firstMove+7 {
-		t.Errorf("started at t=%v, want the first moving frame (%v)", s, firstMove)
+	if s := off(d.StartedAt); s < firstMove || s > firstMove+30 {
+		t.Errorf("started at t=%v, want the second fix at speed after the first moving frame (%v)", s, firstMove)
 	}
 	if e := off(d.EndedAt); e != lastMove {
 		t.Errorf("ended at t=%v, want the last moving frame (%v), not the close", e, lastMove)
@@ -155,7 +168,7 @@ func TestGearlessDriveMeetsTheGearPath(t *testing.T) {
 	var cut []corpusEvent
 	var lastT, lastOdo float64
 	for _, e := range events {
-		if e.Kind == "vs" && e.MPH != nil && *e.MPH == 3 {
+		if e.Kind == "fix" && *e.MPH == 3 {
 			break
 		}
 		cut = append(cut, e)
@@ -166,8 +179,8 @@ func TestGearlessDriveMeetsTheGearPath(t *testing.T) {
 	}
 	cut = append(cut,
 		evPx(lastT+1, rvmDriveGear, pxD, lastT+1),
-		evVS(lastT+7, 30, lastOdo+kmToMi),
-		evVS(lastT+14, 0, lastOdo+kmToMi),
+		evFix(lastT+7, 30, 1e5), evOdo(lastT+8, lastOdo+kmToMi),
+		evFix(lastT+14, 0, 1e5+50), evOdo(lastT+15, lastOdo+kmToMi),
 		evPx(lastT+20, rvmDriveGear, pxP, lastT+20),
 	)
 	rows, open, tr := closedDrives(t, gearlessRun("R2"), cut)
@@ -253,20 +266,189 @@ func TestMotionNoiseOpensNothing(t *testing.T) {
 	}
 }
 
-// A parked truck in go whose GPS speed wanders, frame by frame as the gnss feed delivers it (each frame's prev is the one before):
-// single jumps, and pairs under motionOpenSpeedMph, with the odometer still. No drive.
-func TestGPSDriftInGoOpensNothing(t *testing.T) {
-	m := NewStateMonitor(nil, nil)
-	ctx := context.Background()
-	t0 := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
-	var prev *State
-	for i, mph := range []float64{0, 1.5, 9, 0, 4, 5, 2.5, 12, 0.5, 3, 0, 15, 1, 5.5, 5.9, 0} {
-		f := &State{VehicleID: "v", At: t0.Add(time.Duration(i*7) * time.Second), Gear: "P", PowerState: "go", SpeedKph: mph / kphToMi, OdometerKm: 100}
-		m.recordFrame(ctx, "v", prev, f, true)
-		prev = f
+// drivesHooked is how many drive close hooks the monitor fired (hookOnce records each synchronously).
+func drivesHooked(m *StateMonitor) int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := 0
+	for k := range m.hooksFired {
+		if strings.HasPrefix(k, "d|") {
+			n++
+		}
 	}
-	if s := m.sessions["v"]; s.drive != nil || s.driveCounter != 0 {
-		t.Fatalf("GPS drift opened a drive (counter %d)", s.driveCounter)
+	return n
+}
+
+func hookedRun(model string) *replayRun {
+	r := gearlessRun(model)
+	r.m.driveCloseHook = func(context.Context, drives.Drive) {}
+	return r
+}
+
+func parkedInGo() []corpusEvent {
+	return []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		evPx(1, rvmDriveGear, pxP, 1),
+		evPx(5, rvmPowerState, pxPowerGo, 5),
+	}
+}
+
+// A parked truck in go whose GPS wanders, through the gnss feed and the vehicleState frames in between that repeat the cached speed:
+// single jumps, pairs at speed a few metres apart, pairs under motionOpenSpeedMph, one vehicleState reading at speed followed by still
+// frames; the odometer never moves. No drive, no close hook.
+func TestGPSDriftInGoOpensNothing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		ev   []corpusEvent
+	}{
+		{"one gnss jump", []corpusEvent{evFix(100, 9, 3)}},
+		{"gnss pairs a few metres apart", []corpusEvent{
+			evFix(100, 9, 3), evFix(114, 12, -4), evFix(128, 15, 6), evFix(142, 8, 0), evFix(156, 20, 30), evFix(170, 7, 2)}},
+		{"slow gnss pairs", []corpusEvent{evFix(100, 4, 0), evFix(114, 5, 60), evFix(128, 5.9, 130), evFix(142, 3, 160)}},
+		{"one vehicleState speed", []corpusEvent{evVS(100, 9, 0)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := append(parkedInGo(), tc.ev...)
+			for tt := 107.0; tt < 800; tt += 15 {
+				if tt > ev[len(ev)-1].T {
+					ev = append(ev, evOdo(tt, 0))
+				}
+			}
+			ev = append(ev, evPx(810, rvmPowerState, pxReady, 810), evOdo(820, 0))
+			r := hookedRun("R2")
+			rows, open, tr := closedDrives(t, r, ev)
+			if len(tr.Drives) != 0 || open != nil || len(rows) != 0 {
+				t.Errorf("drives %v: GPS drift opened a drive", tr.Drives)
+			}
+			if n := drivesHooked(r.m); n != 0 {
+				t.Errorf("%d drive close hooks fired", n)
+			}
+		})
+	}
+}
+
+// Motion the odometer never confirms (two fixes far enough apart, then nothing) may open a drive, but it writes no row and fires no
+// close hook.
+func TestGearlessDriveWithoutOdometerIsPhantom(t *testing.T) {
+	ev := append(parkedInGo(), evFix(100, 10, 0), evOdo(101, 0), evFix(114, 10, 70), evOdo(115, 0), evFix(128, 4, 120), evOdo(129, 0),
+		evPx(140, rvmPowerState, pxReady, 140), evOdo(150, 0))
+	r := hookedRun("R2")
+	var phantom bool
+	r.onStep = func(int, corpusEvent) {
+		if d, _ := r.session(); d != nil {
+			phantom = d.motionPhantom()
+		}
+	}
+	_, open, tr := closedDrives(t, r, ev)
+	if open != nil || len(tr.Drives) != 1 {
+		t.Fatalf("drives %v, open %v; want the motion drive opened and closed", tr.Drives, open != nil)
+	}
+	if !phantom {
+		t.Error("a gearless drive with no odometer rise is not a phantom: it would write a row")
+	}
+	if n := drivesHooked(r.m); n != 0 {
+		t.Errorf("%d drive close hooks fired for motion the odometer never confirmed", n)
+	}
+}
+
+// R2 gear drive parked by a fresh Parallax P while the cache still holds the last gnss speed and the truck stays in go; frames
+// without a speed (doors, climate) follow for minutes. The drive closes once at the P and is never resumed.
+func TestStaleSpeedAfterParallaxParkOpensNothing(t *testing.T) {
+	ev := []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		evPx(10, rvmPowerState, pxPowerGo, 10),
+		evPx(20, rvmDriveGear, pxD, 20),
+		evFix(27, 20, 0), evOdo(27, 0),
+		evFix(34, 30, 90), evOdo(34, kmToMi),
+		evFix(41, 12, 180), evOdo(41, 2*kmToMi),
+		evPx(45, rvmDriveGear, pxP, 45),
+	}
+	for tt := 55.0; tt < 1200; tt += 15 {
+		ev = append(ev, corpusEvent{T: tt, Kind: "vs", SoC: 60})
+	}
+	ev = append(ev, evPx(1210, rvmPowerState, pxReady, 1210), corpusEvent{T: 1230, Kind: "vs", SoC: 60})
+	r := hookedRun("R2")
+	rows, open, tr := closedDrives(t, r, ev)
+	if open != nil || len(tr.Drives) != 1 || tr.Drives[0] != [2]float64{20, 45} {
+		t.Fatalf("drives %v, open %v; want one, 20 to 45", tr.Drives, open != nil)
+	}
+	if end := rows[len(rows)-1].EndedAt.Sub(corpusEpoch).Seconds(); end > 45 {
+		t.Errorf("ended at t=%v, want by the P (45)", end)
+	}
+	if n := drivesHooked(r.m); n != 1 {
+		t.Errorf("%d drive close hooks, want 1", n)
+	}
+}
+
+// R1, gear from vehicleState: the parking frame carries a stale speed (the blackout case) and later frames carry none. The drive
+// closes once at the P (after the close debounce) and is not resumed by the stale speed.
+func TestR1StaleSpeedParkOpensNothing(t *testing.T) {
+	ev := []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), Gear: "P", Power: "go", CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		{T: 20, Kind: "vs", Gear: "D", MPH: ptrF(10), Odo: ptrF(0.1), SoC: 60},
+		{T: 30, Kind: "vs", Gear: "D", MPH: ptrF(30), Odo: ptrF(0.5), SoC: 60},
+		{T: 40, Kind: "vs", Gear: "P", MPH: ptrF(12), Odo: ptrF(1.0), SoC: 59},
+	}
+	for tt := 52.0; tt < 600; tt += 12 {
+		ev = append(ev, corpusEvent{T: tt, Kind: "vs", Gear: "P", SoC: 59})
+	}
+	ev = append(ev, corpusEvent{T: 610, Kind: "vs", Gear: "P", Power: "ready", SoC: 59}, corpusEvent{T: 625, Kind: "vs", Gear: "P", Power: "ready", SoC: 59})
+	r := hookedRun("R1T")
+	_, open, tr := closedDrives(t, r, ev)
+	if open != nil || len(tr.Drives) != 1 || tr.Drives[0][1] > 52 {
+		t.Fatalf("drives %v, open %v; want one, closed by t=52", tr.Drives, open != nil)
+	}
+	if n := drivesHooked(r.m); n != 1 {
+		t.Errorf("%d drive close hooks, want 1", n)
+	}
+}
+
+// Leaving go closes a gearless drive on that frame, even while the cached speed still reads driving.
+func TestGearlessDriveClosesOnLeavingGo(t *testing.T) {
+	events, _, _, _ := gearlessCorpus(4, 0)
+	var cut []corpusEvent
+	var lastT float64
+	for _, e := range events {
+		if e.Kind == "fix" && *e.MPH == 3 {
+			break
+		}
+		cut = append(cut, e)
+		lastT = e.T
+	}
+	cut = append(cut, evPx(lastT+2, rvmPowerState, pxReady, lastT+2))
+	_, open, tr := closedDrives(t, gearlessRun("R2"), cut)
+	if open != nil || len(tr.Drives) != 1 || tr.Drives[0][1] != lastT+2 {
+		t.Fatalf("drives %v, open %v; want one closed by leaving go at t=%v", tr.Drives, open != nil, lastT+2)
+	}
+}
+
+// Plugging in after a stop closes a gearless drive at its last movement, not at the plug-in.
+func TestGearlessDriveClosedByChargingEndsAtLastMove(t *testing.T) {
+	events, _, _, _ := gearlessCorpus(4, 0)
+	var cut []corpusEvent
+	var lastT, lastMove float64
+	for _, e := range events {
+		if e.Kind == "fix" && *e.MPH == 3 {
+			break
+		}
+		cut = append(cut, e)
+		lastT = e.T
+		if e.Kind == "fix" {
+			lastMove = e.T
+		}
+	}
+	cut = append(cut, evFix(lastT+7, 0, 1e5))
+	for tt := lastT + 14; tt < lastT+180; tt += 7 {
+		cut = append(cut, corpusEvent{T: tt, Kind: "vs", SoC: 59})
+	}
+	cut = append(cut, corpusEvent{T: lastT + 180, Kind: "vs", CS: "charging_active", Status: "chrgr_sts_connected_charging", KW: ptrF(7), SoC: 59},
+		corpusEvent{T: lastT + 187, Kind: "vs", CS: "charging_active", Status: "chrgr_sts_connected_charging", KW: ptrF(7), SoC: 59})
+	rows, open, tr := closedDrives(t, gearlessRun("R2"), cut)
+	if open != nil || len(rows) != 1 {
+		t.Fatalf("drives %v, open %v; want one closed by the plug-in", tr.Drives, open != nil)
+	}
+	if end := rows[0].EndedAt.Sub(corpusEpoch).Seconds(); end > lastMove+7 {
+		t.Errorf("ended at t=%v, want the last movement (t=%v), not the plug-in (t=%v)", end, lastMove, lastT+180)
 	}
 }
 
@@ -311,4 +493,57 @@ func TestGearlessStateSurvivesSnapshot(t *testing.T) {
 	if got.drive == nil || !got.drive.gearless || !got.drive.lastMovedAt.Equal(at.Add(50*time.Second)) {
 		t.Fatalf("restored drive = %+v, want gearless with its last movement", got.drive)
 	}
+}
+
+// A follower (shared_feed.go) records the streaming monitor's frames but never sees its Parallax gear. When the streaming monitor's
+// gearless drive closes on a fresh Parallax P, the follower's is still open; the power frame leaving go must reach it and close it.
+func TestFollowerGearlessDriveClosesOnLeavingGo(t *testing.T) {
+	src, fol, srcRun, _ := sharedPair(t)
+	src.parallaxDriveDynamics = true
+	listed(fol, "v1")
+	if !fol.EnsureFed("v1", src, srcRun) {
+		t.Fatal("no fed run started")
+	}
+	waitFor(t, "the follower to subscribe to the feed", func() bool { return src.feeds.followers("v1") == 1 })
+	ctx := context.Background()
+	t0 := time.Now().UTC().Add(-time.Minute).Truncate(time.Second)
+	var prev *State
+	for i, km := range []float64{100, 100, 100.4, 101} {
+		at := t0.Add(time.Duration(i*14) * time.Second)
+		f := &State{VehicleID: "v1", At: at, Gear: "P", PowerState: "go", SpeedKph: 30 / kphToMi, OdometerKm: km,
+			Latitude: float64(i) * 200 / 111320, Longitude: 1, LocationFixAt: at, ChargerState: "sna"}
+		src.mu.Lock()
+		src.cache["v1"] = f
+		src.mu.Unlock()
+		src.recordFrame(ctx, "v1", prev, f, true)
+		prev = f
+	}
+	open := func(m *StateMonitor) bool {
+		m.sessMu.Lock()
+		defer m.sessMu.Unlock()
+		s := m.sessions["v1"]
+		return s != nil && s.drive != nil && s.drive.gearless
+	}
+	if !open(src) {
+		t.Fatal("the streaming monitor opened no gearless drive")
+	}
+	waitFor(t, "the follower to open its gearless drive", func() bool { return open(fol) })
+
+	// A fresh Parallax P closes the streaming monitor's drive on its next frame; the follower only gets the frame.
+	src.onDriveDynamicsFrame(ctx, "v1", DriveDynamicsFrame{RVM: rvmDriveGear, Value: pxP, ValueOK: true, TimestampMs: time.Now().UnixMilli()})
+	still := *prev
+	still.At, still.SpeedKph = time.Now().UTC(), 0
+	src.mu.Lock()
+	src.cache["v1"] = &still
+	src.mu.Unlock()
+	src.recordFrame(ctx, "v1", prev, &still, true)
+	if open(src) {
+		t.Fatal("the fresh P did not close the streaming monitor's drive")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if !open(fol) {
+		t.Fatal("the follower closed without the power frame: this test no longer covers the gap")
+	}
+	src.onDriveDynamicsFrame(ctx, "v1", DriveDynamicsFrame{RVM: rvmPowerState, Value: pxReady, ValueOK: true, TimestampMs: time.Now().UnixMilli()})
+	waitFor(t, "the follower to close its drive on leaving go", func() bool { return !open(fol) })
 }

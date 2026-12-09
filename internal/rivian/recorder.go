@@ -144,6 +144,12 @@ type liveSessions struct {
 
 	// takeover tracks how this ownership's sessions came back after a takeover (rollout_obs.go); nil without a shared store, or once decided.
 	takeover *takeoverTrack
+
+	// Open-side readings for drives opened on motion (motion_drive.go): the last odometer reading and when it was seen, and when the
+	// gear last turned P on a frame. Per frame; after a takeover they fill again from the next frames.
+	motionOdoKm  float64
+	motionOdoAt  time.Time
+	motionParkAt time.Time
 }
 
 type stuckCharge struct {
@@ -807,10 +813,11 @@ func (s *liveSessions) applyMutualExclusion(curr *State, m *StateMonitor, ctx co
 		m.logger.Info("closing live drive: car is charging",
 			"vehicle", curr.VehicleID, "id", s.drive.id, "charger_state", curr.ChargerState)
 		s.drive.final = true
+		s.drive.trimIdleTail()
 		m.upsertLiveDrive(ctx, curr.VehicleID, s.drive)
 		closedRow := m.liveDriveRow(curr.VehicleID, s.drive)
 		m.noteLocationUnavailable(curr.VehicleID, s.drive)
-		phantom := !s.drive.endAt.After(s.drive.startedAt) && s.drive.endSoC == s.drive.startSoC && s.drive.endOdoMi == s.drive.startOdoMi
+		phantom := s.drive.motionPhantom() || (!s.drive.endAt.After(s.drive.startedAt) && s.drive.endSoC == s.drive.startSoC && s.drive.endOdoMi == s.drive.startOdoMi)
 		rejected := s.drive.rejected
 		s.drive = nil
 		// A drive that ran straight into charging only gets the hook
@@ -1030,7 +1037,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			// Opened on motion: the truck was already moving, so it started where the frame before stood.
 			s.drive.startOdoMi = curr.motionStartOdoKm * kmToMi
 		}
-		s.drive.noteMotion(curr, 0)
+		s.drive.noteMotion(curr)
 		if curr.motion {
 			m.logger.Info("drive opened on motion with no driving gear",
 				"vehicle", shortVehicle(curr.VehicleID), "id", s.drive.id, "gear", curr.Gear, "speed_mph", math.Round(curr.SpeedKph*kphToMi))
@@ -1067,7 +1074,6 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 		}
 		s.drive.endSoC = curr.BatteryLevelPct
 		s.drive.trailer.observe(curr.At, curr.TrailerState)
-		odoBefore := s.drive.endOdoMi
 		if odoMi := curr.OdometerKm * kmToMi; odoMi > 0 {
 			// The opening frame can lack an odometer (a failed REST seed after a
 			// restart); the first frame that has one is then the start, or the
@@ -1077,7 +1083,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			}
 			s.drive.endOdoMi = odoMi
 		}
-		s.drive.noteMotion(curr, odoBefore)
+		s.drive.noteMotion(curr)
 		// A driving frame cancels any pending (uncorroborated) close —
 		// the P that started it was a phantom blip.
 		s.drive.pendingCloseAt = time.Time{}
@@ -1124,7 +1130,8 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 		pxFresh := !pxAt.IsZero() && m.since(pxAt) < 30*time.Second
 		pxParked := pxFresh && pxGear == "P"
 		pxDriving := pxFresh && isDrivingGear(pxGear)
-		confirmed := pxParked ||
+		// A gearless drive reaches here only when motionView found it over (left go, a fresh P, idle): nothing to debounce.
+		confirmed := s.drive.gearless || pxParked ||
 			(!pxDriving && (mph <= driveCloseSpeedMph ||
 				curr.At.Sub(s.drive.pendingCloseAt) >= driveCloseDebounce))
 		if !confirmed {
@@ -1175,7 +1182,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 		// Phantom drives (zero duration + zero deltas) were skipped by
 		// upsertLiveDrive and never reached the store — don't run the
 		// post-close hook for them either.
-		phantom := !s.drive.endAt.After(s.drive.startedAt) && s.drive.endSoC == s.drive.startSoC && s.drive.endOdoMi == s.drive.startOdoMi
+		phantom := s.drive.motionPhantom() || (!s.drive.endAt.After(s.drive.startedAt) && s.drive.endSoC == s.drive.startSoC && s.drive.endOdoMi == s.drive.startOdoMi)
 		// Still rejected after the close retry: another recorder owns
 		// this drive, so its hooks are that recorder's to fire.
 		rejected := s.drive.rejected
@@ -1872,6 +1879,9 @@ func (m *StateMonitor) upsertLiveDrive(ctx context.Context, vehicleID string, d 
 	// upsert path picks up the row on the next frame regardless.
 	if !d.endAt.After(d.startedAt) && d.endSoC == d.startSoC && d.endOdoMi == d.startOdoMi {
 		return
+	}
+	if d.motionPhantom() {
+		return // motion the odometer never confirmed (motion_drive.go)
 	}
 	if d.rejected && !m.prepareRejectedDrive(ctx, vehicleID, d) {
 		return

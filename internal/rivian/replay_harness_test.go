@@ -69,6 +69,10 @@ type corpusEvent struct {
 	Enum   *uint64            `json:"enum,omitempty"`
 	TS     *float64           `json:"ts,omitempty"` // the Parallax event time; a ts seen before is the cloud's replay
 	Fields map[string]float64 `json:"fields,omitempty"`
+
+	// Along is a "fix" event's position: metres along a generated straight track (not a place). A fix event is one Parallax
+	// gnss frame at mph, measured at t.
+	Along *float64 `json:"along,omitempty"`
 }
 
 // pxEncoders writes a structured topic's payload (base64 protobuf) from a corpus event's fields. A topic a
@@ -144,6 +148,10 @@ func (c *corpus) check() error {
 			if e.Fields != nil && pxEncoders[e.RVM] == nil {
 				return fmt.Errorf("event %d: no encoder for %s", i, e.RVM)
 			}
+		case "fix":
+			if e.MPH == nil || e.Along == nil || e.RVM != "" || e.Enum != nil || e.TS != nil || e.Fields != nil {
+				return fmt.Errorf("event %d: a fix event needs mph and along, and no Parallax fields", i)
+			}
 		default:
 			return fmt.Errorf("event %d: kind %q", i, e.Kind)
 		}
@@ -218,6 +226,16 @@ func (r *replayRun) run(t *testing.T, events []corpusEvent) {
 				st.ChargerPowerKW = *e.KW
 			}
 			r.m.applyVehicleStatePush(ctx, replayVehicle, st)
+		case "fix":
+			var mph, along float64
+			if e.MPH != nil {
+				mph = *e.MPH
+			}
+			if e.Along != nil {
+				along = *e.Along
+			}
+			r.m.applyDynamicsGNSS(ctx, replayVehicle, &DynamicsGNSS{Latitude: along / 111320, Longitude: 1,
+				SpeedMS: mph / kphToMi / 3.6, TimestampMs: r.clock.UnixMilli()})
 		case "px":
 			f := DriveDynamicsFrame{RVM: e.RVM, TimestampMs: r.at(*e.TS).UnixMilli()}
 			if e.Enum != nil {
