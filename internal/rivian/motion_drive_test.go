@@ -2,6 +2,7 @@ package rivian
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"strings"
 	"testing"
@@ -939,5 +940,250 @@ func TestDriftSpikesAcrossStillFixesOpenNothing(t *testing.T) {
 	t.Logf("driveCounter=%d hooks=%d open=%v lastActiveAt=%v", s.driveCounter, drivesHooked(r.m), s.drive != nil, active)
 	if s.driveCounter != 0 {
 		t.Errorf("want no drive, got %d (active drive shown until t=%v)", s.driveCounter, active)
+	}
+}
+
+// runSkewed plays events, sending every gnss fix with its fix time skewed by skew from the server clock.
+func runSkewed(t *testing.T, r *replayRun, events []corpusEvent, skew time.Duration) {
+	t.Helper()
+	for _, e := range events {
+		if e.Kind != "fix" {
+			r.run(t, []corpusEvent{e})
+			continue
+		}
+		r.clock = r.at(e.T)
+		r.m.applyDynamicsGNSS(context.Background(), replayVehicle, &DynamicsGNSS{Latitude: *e.Along / 111320, Longitude: 1,
+			SpeedMS: *e.MPH / kphToMi / 3.6, TimestampMs: r.clock.Add(skew).UnixMilli()})
+	}
+}
+
+var fixClockSkews = []time.Duration{-10 * time.Minute, -3 * time.Minute, -30 * time.Second, 0, 30 * time.Second, 3 * time.Minute, 10 * time.Minute}
+
+func TestSkewedFixClockGearlessDriveOpens(t *testing.T) {
+	for _, skew := range fixClockSkews {
+		t.Run(fmt.Sprint(skew), func(t *testing.T) {
+			events, miles, _, _ := gearlessCorpus(17, 1.5)
+			r := gearlessRun("R2")
+			runSkewed(t, r, events, skew)
+			s := r.m.sessions[replayVehicle]
+			dist := 0.0
+			if lc := s.lastClosed; lc != nil {
+				dist = r.m.liveDriveRow(replayVehicle, lc).DistanceMi
+			}
+			t.Logf("skew %v: drives=%d open=%v dist=%.2f miles=%.2f", skew, s.driveCounter, s.drive != nil, dist, miles)
+			if s.driveCounter != 1 {
+				t.Errorf("skew %v: want 1 drive, got %d", skew, s.driveCounter)
+			}
+		})
+	}
+}
+
+// As TestFixesAcrossAParkOpenNothing / TestLateOdometerNoFixAfterParallaxParkOpensNothing, fixes skewed.
+func TestSkewedFixClockParkVetoes(t *testing.T) {
+	for _, skew := range fixClockSkews {
+		for _, tc := range []struct {
+			name  string
+			after []corpusEvent
+			odo   float64
+		}{
+			{"fix after park", []corpusEvent{evFix(80, 10, 400)}, 2 * kmToMi},
+			{"late odo after park", []corpusEvent{evOdo(80, 3*kmToMi)}, 3 * kmToMi},
+		} {
+			t.Run(fmt.Sprint(tc.name, "/", skew), func(t *testing.T) {
+				ev := []corpusEvent{
+					{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+					evPx(10, rvmPowerState, pxPowerGo, 10),
+					evPx(20, rvmDriveGear, pxD, 20),
+					evFix(27, 20, 0), evOdo(27, 0),
+					evFix(34, 30, 90), evOdo(34, kmToMi),
+					evFix(41, 12, 180), evOdo(41, 2*kmToMi),
+					evPx(45, rvmDriveGear, pxP, 45),
+				}
+				ev = append(ev, tc.after...)
+				for tt := 95.0; tt < 600; tt += 15 {
+					ev = append(ev, evOdo(tt, tc.odo))
+				}
+				ev = append(ev, evPx(610, rvmPowerState, pxReady, 610), evOdo(620, tc.odo))
+				r := hookedRun("R2")
+				runSkewed(t, r, ev, skew)
+				s := r.m.sessions[replayVehicle]
+				if s.driveCounter != 1 || drivesHooked(r.m) != 1 {
+					t.Errorf("want 1 drive and 1 hook, got %d drives, %d hooks", s.driveCounter, drivesHooked(r.m))
+				}
+			})
+		}
+	}
+}
+
+// N4 (gearless close by leaving go, back to go, late km step) with skewed fixes.
+func TestSkewedFixClockLateOdometerAfterLeavingGo(t *testing.T) {
+	for _, skew := range fixClockSkews {
+		t.Run(fmt.Sprint(skew), func(t *testing.T) {
+			events, _, _, _ := gearlessCorpus(4, 0)
+			var cut []corpusEvent
+			var lastT, lastOdo float64
+			for _, e := range events {
+				if e.Kind == "fix" && *e.MPH == 3 {
+					break
+				}
+				cut = append(cut, e)
+				lastT = e.T
+				if e.Odo != nil {
+					lastOdo = *e.Odo
+				}
+			}
+			r := hookedRun("R2")
+			runSkewed(t, r, cut, skew)
+			r.run(t, []corpusEvent{evPx(lastT+10, rvmPowerState, pxReady, lastT+10)})
+			r.run(t, []corpusEvent{evPx(lastT+40, rvmPowerState, pxPowerGo, lastT+40), evOdo(lastT+50, lastOdo+kmToMi)})
+			for tt := lastT + 57; tt < lastT+660; tt += 7 {
+				r.run(t, []corpusEvent{evOdo(tt, lastOdo+kmToMi)})
+			}
+			r.run(t, []corpusEvent{evPx(lastT+700, rvmPowerState, pxReady, lastT+700)})
+			s := r.m.sessions[replayVehicle]
+			if s.driveCounter != 1 {
+				t.Errorf("want 1 drive, got %d", s.driveCounter)
+			}
+		})
+	}
+}
+
+// A gearless drive closed by plugging in (which sets no lastClosed), unplugged in go after a short charge, then a late odometer step
+// within 2 min of the last fix at speed: no second drive.
+func TestLateOdometerAfterShortChargeInGoOpensNothing(t *testing.T) {
+	for _, chargeS := range []float64{20, 40, 60} {
+		events, _, _, _ := gearlessCorpus(4, 0)
+		var cut []corpusEvent
+		var lastT, lastOdo float64
+		for _, e := range events {
+			if e.Kind == "fix" && *e.MPH == 3 {
+				break
+			}
+			cut = append(cut, e)
+			lastT = e.T
+			if e.Odo != nil {
+				lastOdo = *e.Odo
+			}
+		}
+		r := hookedRun("R2")
+		r.run(t, cut)
+		r.run(t, []corpusEvent{
+			{T: lastT + 10, Kind: "vs", MPH: ptrF(0), CS: "charging_active", Status: "chrgr_sts_connected_charging", KW: ptrF(7), SoC: 61},
+			{T: lastT + 10 + chargeS, Kind: "vs", CS: "sna", Status: "chrgr_sts_not_connected", KW: ptrF(0), SoC: 61},
+			evOdo(lastT+15+chargeS, lastOdo+kmToMi),
+		})
+		for tt := lastT + 25 + chargeS; tt < lastT+700; tt += 7 {
+			r.run(t, []corpusEvent{evOdo(tt, lastOdo+kmToMi)})
+		}
+		r.run(t, []corpusEvent{evPx(lastT+710, rvmPowerState, pxReady, lastT+710)})
+		s := r.m.sessions[replayVehicle]
+		t.Logf("charge %vs: drives=%d hooks=%d open=%v lastT=%v", chargeS, s.driveCounter, drivesHooked(r.m), s.drive != nil, lastT)
+		if lc := s.lastClosed; lc != nil {
+			row := r.m.liveDriveRow(replayVehicle, lc)
+			t.Logf("  lastClosed start=%v end=%v dist=%.2f gearless=%v", row.StartedAt.Sub(corpusEpoch).Seconds(), row.EndedAt.Sub(corpusEpoch).Seconds(), row.DistanceMi, lc.gearless)
+		}
+		if s.driveCounter != 1 {
+			t.Errorf("charge %vs: want 1 drive, got %d (hooks %d)", chargeS, s.driveCounter, drivesHooked(r.m))
+		}
+	}
+}
+
+// A gearless drive closed on leaving go while moving, back to go 30 s later and a fix at speed 300 m on: the fix before the close and
+// this one are one movement, so the drive resumes (one drive), with or without a late odometer step.
+func TestLeavingGoAndBackWhileMovingResumes(t *testing.T) {
+	for _, lateStep := range []bool{false, true} {
+		events, _, _, _ := gearlessCorpus(4, 0)
+		var cut []corpusEvent
+		var lastT, lastOdo, lastAlong float64
+		for _, e := range events {
+			if e.Kind == "fix" && *e.MPH == 3 {
+				break
+			}
+			cut = append(cut, e)
+			lastT = e.T
+			if e.Odo != nil {
+				lastOdo = *e.Odo
+			}
+			if e.Kind == "fix" {
+				lastAlong = *e.Along
+			}
+		}
+		r := hookedRun("R2")
+		r.run(t, cut)
+		r.run(t, []corpusEvent{evPx(lastT+10, rvmPowerState, pxReady, lastT+10), evPx(lastT+40, rvmPowerState, pxPowerGo, lastT+40),
+			evFix(lastT+50, 20, lastAlong+300)})
+		s := r.m.sessions[replayVehicle]
+		openAfterFix := s.drive != nil
+		if lateStep {
+			r.run(t, []corpusEvent{evOdo(lastT+60, lastOdo+kmToMi)})
+		}
+		for tt := lastT + 67; tt < lastT+700; tt += 7 {
+			r.run(t, []corpusEvent{evOdo(tt, lastOdo+map[bool]float64{false: 0, true: kmToMi}[lateStep])})
+		}
+		r.run(t, []corpusEvent{evPx(lastT+710, rvmPowerState, pxReady, lastT+710)})
+		if !openAfterFix || s.driveCounter != 1 {
+			t.Errorf("lateStep=%v: open after the fix %v, drives %d; want the drive resumed (one drive)", lateStep, openAfterFix, s.driveCounter)
+		}
+	}
+}
+
+// As TestParkVetoWithoutAClosedDrive "fix after the park", the fix 150 m on (needs max(50, 0.5*10 mph*39 s) = 87 m).
+func TestFixFarAfterParkNoClosedDriveOpensNothing(t *testing.T) {
+	ev := append(parkedInGo(), evFix(41, 12, 200), evOdo(42, 0), evPx(45, rvmDriveGear, pxP, 45), evFix(80, 10, 350))
+	for tt := 95.0; tt < 400; tt += 15 {
+		ev = append(ev, evOdo(tt, 0))
+	}
+	r := hookedRun("R2")
+	r.run(t, ev)
+	if s := r.m.sessions[replayVehicle]; s.driveCounter != 0 {
+		t.Errorf("want no drive, got %d", s.driveCounter)
+	}
+}
+
+// As TestFixesAcrossAParkOpenNothing, the fix after the park 220 m on from the 12 mph fix (needs max(50, 0.5*10 mph*39 s) = 87 m).
+func TestFixesFarAcrossAParkOpenNothing(t *testing.T) {
+	ev := []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		evPx(10, rvmPowerState, pxPowerGo, 10),
+		evPx(20, rvmDriveGear, pxD, 20),
+		evFix(27, 20, 0), evOdo(27, 0),
+		evFix(34, 30, 90), evOdo(34, kmToMi),
+		evFix(41, 12, 180), evOdo(41, 2*kmToMi),
+		evPx(45, rvmDriveGear, pxP, 45),
+		evFix(80, 10, 400),
+	}
+	for tt := 95.0; tt < 600; tt += 15 {
+		ev = append(ev, evOdo(tt, 2*kmToMi))
+	}
+	ev = append(ev, evPx(610, rvmPowerState, pxReady, 610), evOdo(620, 2*kmToMi))
+	r := hookedRun("R2")
+	r.run(t, ev)
+	s := r.m.sessions[replayVehicle]
+	if s.driveCounter != 1 || drivesHooked(r.m) != 1 {
+		t.Errorf("want 1 drive and 1 hook, got %d drives, %d hooks", s.driveCounter, drivesHooked(r.m))
+	}
+}
+
+// The odometer open needs a fix at speed in the last motionPrevMaxAge: a step long after the only fix opens nothing.
+func TestLateOdometerLongAfterFixOpensNothing(t *testing.T) {
+	ev := append(parkedInGo(), evFix(100, 12, 0), evOdo(101, 0))
+	for tt := 115.0; tt < 400; tt += 15 {
+		ev = append(ev, evOdo(tt, 0))
+	}
+	ev = append(ev, evOdo(400, kmToMi), evOdo(415, kmToMi))
+	r := hookedRun("R2")
+	r.run(t, ev)
+	if s := r.m.sessions[replayVehicle]; s.driveCounter != 0 {
+		t.Errorf("want no drive, got %d", s.driveCounter)
+	}
+}
+
+// Two fixes at speed more than motionPrevMaxAge apart are not one movement, however far apart they lie.
+func TestFixesTooFarApartInTimeOpenNothing(t *testing.T) {
+	ev := append(parkedInGo(), evFix(100, 9, 0), evOdo(101, 0), evFix(280, 9, 900), evOdo(281, 0), evOdo(300, 0))
+	r := hookedRun("R2")
+	r.run(t, ev)
+	if s := r.m.sessions[replayVehicle]; s.driveCounter != 0 {
+		t.Errorf("want no drive, got %d", s.driveCounter)
 	}
 }

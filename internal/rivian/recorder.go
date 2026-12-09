@@ -151,6 +151,8 @@ type liveSessions struct {
 	motionOdoAt  time.Time
 	motionParkAt time.Time
 	motionFix    *motionFix
+	// motionDriveEndAt is the end of the last drive this session closed, by any path (lastClosed is not set by every one).
+	motionDriveEndAt time.Time
 }
 
 type stuckCharge struct {
@@ -609,6 +611,7 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// reopen both sessions on every frame. The sample row keeps the
 		// raw frame.
 		lc := sess.lifecycleView(sess.motionView(curr, prev, m), m)
+		openBefore := sess.drive
 		sess.applyMutualExclusion(lc, m, wctx)
 		driveBefore, chargeBefore := sess.drive, sess.charge
 
@@ -616,6 +619,10 @@ func (m *StateMonitor) recordFrame(ctx context.Context, vehicleID string, prev, 
 		// right drive_number / charge_number for this frame.
 		driveNum = sess.handleDriveLifecycle(lc, prev, m, wctx)
 		chargeNum = sess.handleChargeLifecycle(lc, prev, m, wctx)
+		if openBefore != nil && sess.drive != openBefore {
+			// Every close path (park, charging, leaving go, idle, stale gap): motion from before this end opens nothing.
+			sess.motionDriveEndAt = openBefore.endAt
+		}
 		m.noteTakeover(vehicleID, sess, curr, driveBefore, chargeBefore)
 
 		// Snapshot the post-lifecycle accumulator while we still

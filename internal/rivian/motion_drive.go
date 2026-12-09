@@ -156,11 +156,12 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 	if pxGear == "P" && !pxAt.IsZero() && m.since(pxAt) < motionPxParkFresh {
 		return curr
 	}
-	// The latest fix at speed: newer than any park and than the end of the last drive (a gearless drive closed by leaving go reports
-	// no park), and recent.
+	// The latest fix at speed: newer than any park and than the end of the last drive closed (a gearless drive closed by leaving go or
+	// by plugging in reports no park), and recent. The fix before it may predate that end: a truck that left go and came back while
+	// moving resumes its drive.
 	latest := s.motionFix
 	if latest == nil || (!parkAt.IsZero() && !latest.seen.After(parkAt)) ||
-		(s.lastClosed != nil && !latest.seen.After(s.lastClosed.endAt)) || curr.At.Sub(latest.seen) > motionPrevMaxAge {
+		(!s.motionDriveEndAt.IsZero() && !latest.seen.After(s.motionDriveEndAt)) || curr.At.Sub(latest.seen) > motionPrevMaxAge {
 		return curr
 	}
 	var startOdoKm float64
@@ -174,7 +175,7 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 		// Two fixes in a row at speed, far enough apart that it is not a parked truck's fix wandering.
 		age := fix.at.Sub(fixBefore.at)
 		if age <= 0 || age > motionPrevMaxAge || fix.mph < motionOpenSpeedMph || fixBefore.mph < motionOpenSpeedMph ||
-			(!parkAt.IsZero() && !fixBefore.seen.After(parkAt)) || (s.lastClosed != nil && !fixBefore.seen.After(s.lastClosed.endAt)) ||
+			(!parkAt.IsZero() && !fixBefore.seen.After(parkAt)) ||
 			haversineM(fixBefore.lat, fixBefore.lon, fix.lat, fix.lon) < math.Max(motionOpenMinM, motionOpenTrackShare*math.Min(fix.mph, fixBefore.mph)*mphToMS*age.Seconds()) {
 			return curr
 		}
