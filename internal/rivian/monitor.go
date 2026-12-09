@@ -2780,6 +2780,7 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.Latitude = g.Latitude
 	next.Longitude = g.Longitude
 	next.SpeedKph = g.SpeedMS * 3.6
+	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
 	if g.TimestampMs > 0 {
@@ -3839,6 +3840,12 @@ func mergeState(prev, next *State) *State {
 	// overwrite a known-good prior fix with that.
 	if !next.LocationFixAt.IsZero() {
 		out.LocationFixAt = next.LocationFixAt
+	}
+	// The speed that came with this push's fix, 0 included (motion_drive.go); none without a fix.
+	out.ownFix = !next.LocationFixAt.IsZero() || next.Latitude != 0 || next.Longitude != 0
+	out.ownFixKph = 0
+	if out.ownFix {
+		out.ownFixKph = next.SpeedKph
 	}
 
 	// Numerics: non-zero wins.

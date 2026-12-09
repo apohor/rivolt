@@ -145,11 +145,12 @@ type liveSessions struct {
 	// takeover tracks how this ownership's sessions came back after a takeover (rollout_obs.go); nil without a shared store, or once decided.
 	takeover *takeoverTrack
 
-	// Open-side readings for drives opened on motion (motion_drive.go): the last odometer reading and when it was seen, and when the
-	// gear last turned P on a frame. Per frame; after a takeover they fill again from the next frames.
+	// Open-side readings for drives opened on motion (motion_drive.go): the last odometer reading and when it was seen, the last fix
+	// with its own speed, and when the gear last turned P on a frame. Per frame; after a takeover they fill again from the next frames.
 	motionOdoKm  float64
 	motionOdoAt  time.Time
 	motionParkAt time.Time
+	motionFix    *motionFix
 }
 
 type stuckCharge struct {

@@ -458,7 +458,9 @@ func TestR1ParkInGoClosesAsBefore(t *testing.T) {
 	ctx := context.Background()
 	t0 := time.Date(2030, 1, 7, 9, 0, 0, 0, time.UTC)
 	frame := func(sec int, gear string, mph, km float64) *State {
-		return &State{VehicleID: "v", At: t0.Add(time.Duration(sec) * time.Second), Gear: gear, PowerState: "go", SpeedKph: mph / kphToMi, OdometerKm: km}
+		at := t0.Add(time.Duration(sec) * time.Second)
+		return &State{VehicleID: "v", At: at, Gear: gear, PowerState: "go", SpeedKph: mph / kphToMi, OdometerKm: km,
+			Latitude: float64(sec) * 5 / 111320, Longitude: 1, LocationFixAt: at, ownFix: true, ownFixKph: mph / kphToMi}
 	}
 	var prev *State
 	for _, f := range []*State{frame(0, "P", 0, 100), frame(5, "D", 0, 100), frame(10, "D", 30, 100.5), frame(20, "D", 20, 101), frame(30, "P", 0, 101.2)} {
@@ -511,7 +513,7 @@ func TestFollowerGearlessDriveClosesOnLeavingGo(t *testing.T) {
 	for i, km := range []float64{100, 100, 100.4, 101} {
 		at := t0.Add(time.Duration(i*14) * time.Second)
 		f := &State{VehicleID: "v1", At: at, Gear: "P", PowerState: "go", SpeedKph: 30 / kphToMi, OdometerKm: km,
-			Latitude: float64(i) * 200 / 111320, Longitude: 1, LocationFixAt: at, ChargerState: "sna"}
+			Latitude: float64(i) * 200 / 111320, Longitude: 1, LocationFixAt: at, ChargerState: "sna", ownFix: true, ownFixKph: 30 / kphToMi}
 		src.mu.Lock()
 		src.cache["v1"] = f
 		src.mu.Unlock()
@@ -546,4 +548,179 @@ func TestFollowerGearlessDriveClosesOnLeavingGo(t *testing.T) {
 	}
 	src.onDriveDynamicsFrame(ctx, "v1", DriveDynamicsFrame{RVM: rvmPowerState, Value: pxReady, ValueOK: true, TimestampMs: time.Now().UnixMilli()})
 	waitFor(t, "the follower to close its drive on leaving go", func() bool { return !open(fol) })
+}
+
+// vsFix is a vehicleState push carrying a fresh GNSS fix at metres along the harness track, with gnssSpeed 0 (a stopped truck), and
+// optionally an odometer (km over corpusOdoKm).
+func vsFix(r *replayRun, sec, along, odoKm float64) {
+	r.clock = r.at(sec)
+	st := &State{VehicleID: replayVehicle, At: r.clock, LocationFixAt: r.clock, Latitude: along / 111320, Longitude: 1, SpeedKph: 0}
+	if odoKm > 0 {
+		st.OdometerKm = corpusOdoKm + odoKm
+	}
+	r.m.applyVehicleStatePush(context.Background(), replayVehicle, st)
+}
+
+// A (review probe): R2 gear drive closed by a fresh Parallax P; the cache keeps the last gnss speed (12 mph). 35 s after the P a vehicleState
+// push carries the late whole-km odometer step and a fresh GNSS fix (same spot, gnssSpeed 0). Then vehicleState fixes every 15 s.
+func TestLateOdometerStepAfterParkOpensNothing(t *testing.T) {
+	ev := []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		evPx(10, rvmPowerState, pxPowerGo, 10),
+		evPx(20, rvmDriveGear, pxD, 20),
+		evFix(27, 20, 0), evOdo(27, 0),
+		evFix(34, 30, 90), evOdo(34, kmToMi),
+		evFix(41, 12, 180), evOdo(41, 2*kmToMi),
+		evPx(45, rvmDriveGear, pxP, 45),
+	}
+	r := hookedRun("R2")
+	r.run(t, ev)
+	vsFix(r, 80, 180, 3)
+	for tt := 95.0; tt < 1200; tt += 15 {
+		vsFix(r, tt, 180, 0)
+	}
+	r.run(t, []corpusEvent{evPx(1210, rvmPowerState, pxReady, 1210), {T: 1230, Kind: "vs", SoC: 60}})
+	s := r.m.sessions[replayVehicle]
+	t.Logf("driveCounter=%d hooks=%d open=%v", s.driveCounter, drivesHooked(r.m), s.drive != nil)
+	if lc := s.lastClosed; lc != nil {
+		row := r.m.liveDriveRow(replayVehicle, lc)
+		t.Logf("lastClosed id=%s start=%v end=%v miles=%.2f gearless=%v phantom=%v", lc.id, row.StartedAt.Sub(corpusEpoch), row.EndedAt.Sub(corpusEpoch), lc.endOdoMi-lc.startOdoMi, lc.gearless, lc.motionPhantom())
+	}
+	if s.driveCounter != 1 || drivesHooked(r.m) != 1 {
+		t.Errorf("want 1 drive and 1 hook (main), got %d drives, %d hooks", s.driveCounter, drivesHooked(r.m))
+	}
+}
+
+// B (review probe): gearless drive, then the Parallax gnss feed goes quiet and the truck stands in go for 20 min; vehicleState keeps sending
+// fresh fixes at the same spot with gnssSpeed 0 (merge keeps the cached cruise speed). Want: closed by motionIdleClose, end at the last move.
+func TestStoppedVehicleStateFixesDoNotHoldGearlessDrive(t *testing.T) {
+	events, _, _, _ := gearlessCorpus(4, 0)
+	var cut []corpusEvent
+	var lastT, lastMove, lastAlong float64
+	for _, e := range events {
+		if e.Kind == "fix" && *e.MPH == 3 {
+			break
+		}
+		cut = append(cut, e)
+		lastT = e.T
+		if e.Kind == "fix" {
+			lastMove, lastAlong = e.T, *e.Along
+		}
+	}
+	r := hookedRun("R2")
+	r.run(t, cut)
+	for tt := lastT + 7; tt < lastT+1200; tt += 7 {
+		vsFix(r, tt, lastAlong, 0)
+	}
+	r.run(t, []corpusEvent{evPx(lastT+1210, rvmPowerState, pxReady, lastT+1210), {T: lastT + 1220, Kind: "vs", SoC: 59}})
+	s := r.m.sessions[replayVehicle]
+	t.Logf("driveCounter=%d hooks=%d open=%v lastMove=%v lastT=%v", s.driveCounter, drivesHooked(r.m), s.drive != nil, lastMove, lastT)
+	if s.driveCounter != 1 || s.lastClosed == nil {
+		t.Fatalf("want the one gearless drive, closed: counter %d, closed %v", s.driveCounter, s.lastClosed != nil)
+	}
+	if lc := s.lastClosed; lc != nil {
+		row := r.m.liveDriveRow(replayVehicle, lc)
+		end := row.EndedAt.Sub(corpusEpoch).Seconds()
+		t.Logf("closed end t=%v (last move t=%v)", end, lastMove)
+		if end > lastT+60 {
+			t.Errorf("drive end t=%v held %v s past the stop by stale speed on vehicleState fixes", end, end-lastT)
+		}
+	}
+}
+
+// A2 (review probe): as A, but Parallax gnss keeps its 60 s cadence after the park (speed 0, a metre off the vehicleState spot), first at t=100.
+func TestLateOdometerStepAfterParkWithGnssOpensNothing(t *testing.T) {
+	ev := []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		evPx(10, rvmPowerState, pxPowerGo, 10),
+		evPx(20, rvmDriveGear, pxD, 20),
+		evFix(27, 20, 0), evOdo(27, 0),
+		evFix(34, 30, 90), evOdo(34, kmToMi),
+		evFix(41, 12, 180), evOdo(41, 2*kmToMi),
+		evPx(45, rvmDriveGear, pxP, 45),
+	}
+	r := hookedRun("R2")
+	r.run(t, ev)
+	vsFix(r, 80, 180, 3)
+	for tt := 100.0; tt < 1200; tt += 60 {
+		r.run(t, []corpusEvent{evFix(tt, 0, 181)})
+		vsFix(r, tt+15, 180, 0)
+	}
+	r.run(t, []corpusEvent{evPx(1210, rvmPowerState, pxReady, 1210), {T: 1230, Kind: "vs", SoC: 60}})
+	s := r.m.sessions[replayVehicle]
+	t.Logf("driveCounter=%d hooks=%d open=%v", s.driveCounter, drivesHooked(r.m), s.drive != nil)
+	if lc := s.lastClosed; lc != nil {
+		row := r.m.liveDriveRow(replayVehicle, lc)
+		t.Logf("lastClosed start=%v end=%v miles=%.2f gearless=%v", row.StartedAt.Sub(corpusEpoch), row.EndedAt.Sub(corpusEpoch), lc.endOdoMi-lc.startOdoMi, lc.gearless)
+	}
+	if s.driveCounter != 1 || drivesHooked(r.m) != 1 {
+		t.Errorf("want 1 drive and 1 hook (main), got %d drives, %d hooks", s.driveCounter, drivesHooked(r.m))
+	}
+}
+
+// B2 (review probe): as B, but Parallax gnss keeps a 60 s cadence at the stop: speed 0 at the same coordinates vehicleState reports.
+func TestStoppedFixesWithGnssDoNotHoldGearlessDrive(t *testing.T) {
+	events, _, _, _ := gearlessCorpus(4, 0)
+	var cut []corpusEvent
+	var lastT, lastAlong float64
+	for _, e := range events {
+		if e.Kind == "fix" && *e.MPH == 3 {
+			break
+		}
+		cut = append(cut, e)
+		lastT = e.T
+		if e.Kind == "fix" {
+			lastAlong = *e.Along
+		}
+	}
+	r := hookedRun("R2")
+	r.run(t, cut)
+	for tt := lastT + 7; tt < lastT+1200; tt += 7 {
+		if int(tt-lastT)%63 == 0 {
+			r.run(t, []corpusEvent{evFix(tt, 0, lastAlong)})
+			continue
+		}
+		vsFix(r, tt, lastAlong, 0)
+	}
+	r.run(t, []corpusEvent{evPx(lastT+1210, rvmPowerState, pxReady, lastT+1210), {T: lastT + 1220, Kind: "vs", SoC: 59}})
+	s := r.m.sessions[replayVehicle]
+	if s.driveCounter != 1 || s.lastClosed == nil {
+		t.Fatalf("want the one gearless drive, closed: counter %d, closed %v", s.driveCounter, s.lastClosed != nil)
+	}
+	if lc := s.lastClosed; lc != nil {
+		end := r.m.liveDriveRow(replayVehicle, lc).EndedAt.Sub(corpusEpoch).Seconds()
+		t.Logf("closed end t=%v (stop t=%v) cache mph=%.1f", end, lastT, r.cached().SpeedKph*kphToMi)
+		if end > lastT+60 {
+			t.Errorf("drive end held %v s past the stop", end-lastT)
+		}
+	}
+}
+
+// C (review probe): R1 blackout park (P frame with a stale 12 mph); 30 s later a vehicleState frame with a fresh GNSS fix (same spot, gnssSpeed 0)
+// and a final odometer reading 0.1 mi above the parking frame's.
+func TestR1LateOdometerAfterParkOpensNothing(t *testing.T) {
+	ev := []corpusEvent{
+		{T: 0, Kind: "vs", MPH: ptrF(0), Odo: ptrF(0), Gear: "P", Power: "go", CS: "sna", Status: "chrgr_sts_not_connected", SoC: 60},
+		{T: 20, Kind: "vs", Gear: "D", MPH: ptrF(10), Odo: ptrF(0.1), SoC: 60},
+		{T: 30, Kind: "vs", Gear: "D", MPH: ptrF(30), Odo: ptrF(0.5), SoC: 60},
+		{T: 40, Kind: "vs", Gear: "P", MPH: ptrF(12), Odo: ptrF(1.0), SoC: 59},
+		{T: 52, Kind: "vs", Gear: "P", SoC: 59},
+		{T: 64, Kind: "vs", Gear: "P", SoC: 59},
+	}
+	r := hookedRun("R1T")
+	r.run(t, ev)
+	vsFix(r, 70, 0, 1.1/kmToMi)
+	for tt := 82.0; tt < 600; tt += 12 {
+		vsFix(r, tt, 0, 0)
+	}
+	r.run(t, []corpusEvent{{T: 610, Kind: "vs", Gear: "P", Power: "ready", SoC: 59}, {T: 625, Kind: "vs", Gear: "P", Power: "ready", SoC: 59}})
+	s := r.m.sessions[replayVehicle]
+	t.Logf("driveCounter=%d hooks=%d open=%v", s.driveCounter, drivesHooked(r.m), s.drive != nil)
+	if lc := s.lastClosed; lc != nil {
+		row := r.m.liveDriveRow(replayVehicle, lc)
+		t.Logf("lastClosed start=%v end=%v miles=%.2f gearless=%v", row.StartedAt.Sub(corpusEpoch), row.EndedAt.Sub(corpusEpoch), lc.endOdoMi-lc.startOdoMi, lc.gearless)
+	}
+	if s.driveCounter != 1 || drivesHooked(r.m) != 1 {
+		t.Errorf("want 1 drive and 1 hook (main), got %d drives, %d hooks", s.driveCounter, drivesHooked(r.m))
+	}
 }

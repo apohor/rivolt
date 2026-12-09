@@ -10,13 +10,14 @@ import (
 // cached gear stayed at the P of the last park hours before, so no drive was opened. The subscription itself was healthy. The
 // recorder now also reads motion as driving, on its lifecycle view only (the sample rows and the cache keep what the truck said):
 //
-//   - movement is an odometer rise or a new GPS fix (its fix time or position changed) over driveCloseSpeedMph. A cached speed that a
-//     frame without a fix carries (a vehicleState push, a gear or power frame) is not movement: it is the last fix's speed again.
-//   - open: no drive is open, the gear does not read driving, the power state is go, and either the odometer rose since the last
-//     recorded reading at over driveCloseSpeedMph, or two fixes in a row (at most motionPrevMaxAge apart) read motionOpenSpeedMph or
-//     more and lie motionOpenMinM or more apart. A GPS speed can jump on a parked truck; the odometer does not move. A reported park
-//     newer than the fix vetoes it (a fresh Parallax P, or the gear turning P on a frame), and a truck plugged in and charging needs
-//     the odometer to rise, so a stale speed can't close a charge.
+//   - movement is an odometer rise or a new GPS fix (its fix time or position changed) whose own speed is over driveCloseSpeedMph. The
+//     cached speed is not that: frames without a fix repeat it, and a push's speed 0 is dropped by the merge, so a stopped truck's
+//     fresh vehicleState fix would carry its last moving speed.
+//   - open: no drive is open, the gear does not read driving, the power state is go, not plugged in and charging, and either the
+//     odometer rose since the last recorded reading with a fix at speed in the last motionPrevMaxAge, or two fixes in a row (at most
+//     motionPrevMaxAge apart) read motionOpenSpeedMph or more and lie motionOpenMinM or more apart. A GPS speed can jump on a parked
+//     truck; the odometer does not move. A park reported after the fix at speed vetoes it (a fresh Parallax P, or the gear turning P
+//     on a frame), so a drive just parked is not resumed by its last speed and a late odometer step after a park opens nothing.
 //   - hold: a drive opened (or last continued) this way stays open while the power state is go, no fresh Parallax P arrived after it
 //     opened, and the truck moved within motionIdleClose: a red light or a queue doesn't end it, as a gear D would not.
 //   - close: power state leaving go, a fresh Parallax P, or motionIdleClose without movement; the drive ends at its last moving frame.
@@ -25,7 +26,7 @@ import (
 // A drive opened by a reported driving gear is not touched (its P is real: R1 vehicleState, a fresh Parallax P), and a driving gear
 // arriving mid-drive turns a gearless drive into a normal one. There is one accumulator either way, so the gear path and the motion
 // path can't both count a trip. The drive's state lives on the drive (gearless, lastMovedAt) and in its snapshot, so any replica that
-// takes the truck over continues it the same way; the open-side readings (last odometer, last park) are per frame and fill again
+// takes the truck over continues it the same way; the open-side readings (last odometer, last fix, last park) are per frame and fill again
 // from the next frames after a takeover.
 const (
 	// motionIdleClose is how long a gearless drive may stand still in power state go before it is closed as parked: longer than a
@@ -67,14 +68,32 @@ func freshFix(curr, prev *State) bool {
 	return curr.Latitude != prev.Latitude || curr.Longitude != prev.Longitude
 }
 
+// motionFix is one GPS fix with the speed measured with it.
+type motionFix struct {
+	at       time.Time // fix time
+	lat, lon float64
+	mph      float64
+}
+
+// ownFixOf returns curr's fix when curr carries a new one with its own speed (see State.ownFix), else nil.
+func ownFixOf(curr, prev *State) *motionFix {
+	if !curr.ownFix || !freshFix(curr, prev) {
+		return nil
+	}
+	return &motionFix{at: fixTime(curr), lat: curr.Latitude, lon: curr.Longitude, mph: curr.ownFixKph * kphToMi}
+}
+
 // noteMotionReadings keeps the open-side readings current for every recorded frame: the last odometer reading and when it was seen,
-// and the time the gear last turned P on a frame. Must be called with m.sessMu held.
-func (s *liveSessions) noteMotionReadings(curr, prev *State) {
+// the last fix with its own speed, and the time the gear last turned P on a frame. Must be called with m.sessMu held.
+func (s *liveSessions) noteMotionReadings(curr, prev *State, fix *motionFix) {
 	if curr == nil {
 		return
 	}
 	if curr.OdometerKm > 0 {
 		s.motionOdoKm, s.motionOdoAt = curr.OdometerKm, curr.At
+	}
+	if fix != nil {
+		s.motionFix = fix
 	}
 	if prev != nil && isDrivingGear(prev.Gear) && strings.EqualFold(strings.TrimSpace(curr.Gear), "P") {
 		s.motionParkAt = curr.At
@@ -86,16 +105,18 @@ func (s *liveSessions) noteMotionReadings(curr, prev *State) {
 //
 // Must be called with m.sessMu held.
 func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
-	odoBeforeKm, odoBeforeAt := s.motionOdoKm, s.motionOdoAt
-	s.noteMotionReadings(curr, prev)
-	if curr == nil || isDrivingGear(curr.Gear) || !isPowerGo(curr.PowerState) {
+	if curr == nil {
 		return curr
 	}
-	mph := curr.SpeedKph * kphToMi
-	fix := freshFix(curr, prev) && mph > driveCloseSpeedMph
+	odoBeforeKm, odoBeforeAt, fixBefore := s.motionOdoKm, s.motionOdoAt, s.motionFix
+	fix := ownFixOf(curr, prev)
+	s.noteMotionReadings(curr, prev, fix)
+	if isDrivingGear(curr.Gear) || !isPowerGo(curr.PowerState) {
+		return curr
+	}
+	fixMoving := fix != nil && fix.mph > driveCloseSpeedMph
 	charging := isChargingCS(curr.ChargerState) && s.plugged(curr)
 	pxGear, pxAt := m.lastParallaxGear(curr.VehicleID)
-	var startOdoKm float64
 	if d := s.drive; d != nil {
 		if !d.gearless {
 			return curr
@@ -108,7 +129,7 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 		if charging && !odoRose {
 			return curr
 		}
-		moved := fix || odoRose
+		moved := fixMoving || odoRose
 		if !moved && (d.lastMovedAt.IsZero() || curr.At.Sub(d.lastMovedAt) >= motionIdleClose) {
 			return curr
 		}
@@ -117,33 +138,43 @@ func (s *liveSessions) motionView(curr, prev *State, m *StateMonitor) *State {
 		view.motion, view.motionMoved = true, moved
 		return &view
 	}
-	// A park reported after the fix this frame's speed came from: the speed is the drive's that just ended.
+	if charging {
+		return curr
+	}
+	// A park reported after the fix that shows the truck moving: that speed is the drive's that just ended.
 	parkAt := s.motionParkAt
 	if pxGear == "P" && pxAt.After(parkAt) {
 		parkAt = pxAt
 	}
-	if !parkAt.IsZero() && !fixTime(curr).After(parkAt) {
-		return curr
-	}
 	if pxGear == "P" && !pxAt.IsZero() && m.since(pxAt) < motionPxParkFresh {
 		return curr
 	}
-	odoRose := odoBeforeKm > 0 && curr.OdometerKm > odoBeforeKm && curr.At.Sub(odoBeforeAt) <= motionPrevMaxAge && mph > driveCloseSpeedMph
+	// The latest fix at speed, newer than any park, and recent.
+	latest := fix
+	if latest == nil {
+		latest = fixBefore
+	}
+	if latest == nil || latest.mph <= driveCloseSpeedMph || (!parkAt.IsZero() && !latest.at.After(parkAt)) ||
+		curr.At.Sub(latest.at) > motionPrevMaxAge {
+		return curr
+	}
+	var startOdoKm float64
+	odoRose := odoBeforeKm > 0 && curr.OdometerKm > odoBeforeKm && curr.At.Sub(odoBeforeAt) <= motionPrevMaxAge
 	switch {
 	case odoRose:
 		startOdoKm = odoBeforeKm
-	case charging || !fix || prev == nil:
+	case fix == nil || fixBefore == nil:
 		return curr
 	default:
 		// Two fixes in a row at speed, far enough apart that it is not a parked truck's fix wandering.
-		age := fixTime(curr).Sub(fixTime(prev))
-		if age <= 0 || age > motionPrevMaxAge || mph < motionOpenSpeedMph || prev.SpeedKph*kphToMi < motionOpenSpeedMph ||
-			(prev.Latitude == 0 && prev.Longitude == 0) ||
-			haversineM(prev.Latitude, prev.Longitude, curr.Latitude, curr.Longitude) < motionOpenMinM {
+		age := fix.at.Sub(fixBefore.at)
+		if age <= 0 || age > motionPrevMaxAge || fix.mph < motionOpenSpeedMph || fixBefore.mph < motionOpenSpeedMph ||
+			(!parkAt.IsZero() && !fixBefore.at.After(parkAt)) ||
+			haversineM(fixBefore.lat, fixBefore.lon, fix.lat, fix.lon) < motionOpenMinM {
 			return curr
 		}
-		if prev.OdometerKm > 0 && prev.OdometerKm <= curr.OdometerKm {
-			startOdoKm = prev.OdometerKm
+		if odoBeforeKm > 0 && odoBeforeKm <= curr.OdometerKm {
+			startOdoKm = odoBeforeKm
 		}
 	}
 	view := *curr

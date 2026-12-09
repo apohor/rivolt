@@ -232,8 +232,13 @@ type State struct {
 	// motion is set only on the recorder's lifecycle view (motionView): the gear is a driving gear because the truck is moving in
 	// power state go while its gear reads park or nothing, not because the truck reported one. motionStartOdoKm is the odometer of the
 	// frame before the motion was seen (0 when unknown), so a drive opened by motion starts where the truck stood.
-	motion           bool
-	motionMoved      bool // this frame moved (an odometer rise or a new fix at speed)
+	motion      bool
+	motionMoved bool // this frame moved (an odometer rise or a new fix at speed)
+	// ownFix: this frame carries a GPS fix together with the speed measured with it (ownFixKph): a Parallax gnss frame, or a
+	// vehicleState push with a fix. The cached SpeedKph is not that: a push's speed 0 is dropped by mergeState, so the last moving speed
+	// would ride on a stopped truck's fresh fix.
+	ownFix           bool
+	ownFixKph        float64
 	motionStartOdoKm float64
 }
 
