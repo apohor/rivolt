@@ -81,6 +81,10 @@ type LiveDriveSnapshot struct {
 	// the first fix after a hand-off had no gap to measure and the road between the two owners was drawn as a straight line. A snapshot from before
 	// this field falls back to EndAt (the last frame the old owner saw).
 	LastFixAt time.Time `json:"last_fix_at,omitempty"`
+	// Gearless and LastMovedAt mirror liveDrive's (motion_drive.go), so the replica that takes a truck over keeps holding a drive
+	// opened on motion through a stop, and ends it at its last movement. A snapshot from before these fields reads as a gear drive.
+	Gearless    bool      `json:"gearless,omitempty"`
+	LastMovedAt time.Time `json:"last_moved_at,omitempty"`
 }
 
 // LiveChargeSnapshot mirrors liveCharge.
@@ -155,6 +159,7 @@ func (s *liveSessions) snapshot() LiveStateSnapshot {
 			TrailerPresentSec: d.trailer.present.Seconds(), TrailerKnownSec: d.trailer.known.Seconds(),
 			TrailerLast: d.trailer.last, TrailerAt: d.trailer.lastAt,
 			Path: path, LocFixes: d.locFixes, LocKey: d.locKey, LastFixAt: d.lastFixAt,
+			Gearless: d.gearless, LastMovedAt: d.lastMovedAt,
 		}
 	}
 	if s.charge != nil {
@@ -202,6 +207,7 @@ func liveSessionsFromSnapshot(snap LiveStateSnapshot) *liveSessions {
 				last:    d.TrailerLast, lastAt: d.TrailerAt,
 			},
 			path: path, locFixes: d.LocFixes, locKey: d.LocKey, lastFixAt: restoredLastFixAt(d),
+			gearless: d.Gearless, lastMovedAt: d.LastMovedAt,
 		}
 	}
 	if snap.Charge != nil {

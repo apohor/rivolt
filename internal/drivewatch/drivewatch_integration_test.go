@@ -176,3 +176,53 @@ func TestMeasureCoverageEdges(t *testing.T) {
 		t.Errorf("after = %+v, want 5 mi unrecorded", v)
 	}
 }
+
+// The Dec 2026 R2 shape: frames every 7 s, the odometer moving in whole-kilometre steps (0.62 mi), gear a stale P and power go, no
+// drive row. Each step lands seconds after the frame before it; measured frame to frame it read as a glitch and only a fraction of
+// the drive was counted. Every step counts now, and a real one-frame glitch on a truck parked for hours still does not.
+func TestMeasureCountsKilometreSteps(t *testing.T) {
+	f := newFixture(t)
+	now := time.Now().UTC().Truncate(time.Second)
+
+	r2 := f.vehicle("km-steps")
+	start := now.Add(-80 * time.Minute)
+	f.frame(r2, start.Add(-5*time.Minute), 4000, "P", "go")
+	const km = 17
+	dist := 0.0 // km driven, at 40 mph
+	at := start
+	for int(dist) < km {
+		f.frame(r2, at, 4000+float64(int(dist))*0.621371, "P", "go")
+		dist += 40 / 0.621371 * 7 / 3600
+		at = at.Add(7 * time.Second)
+	}
+	f.frame(r2, at, 4000+km*0.621371, "P", "go")
+	f.frame(r2, at.Add(time.Minute), 4000+km*0.621371, "P", "ready")
+
+	parkedGlitch := f.vehicle("parked-glitch") // parked for hours, frames every 10 minutes, then a 200 mi one-frame jump
+	for i := 0; i < 15; i++ {
+		f.frame(parkedGlitch, now.Add(-time.Duration(150-10*i)*time.Minute), 100, "P", "sleep")
+	}
+	f.frame(parkedGlitch, now.Add(-5*time.Minute), 300, "P", "sleep")
+
+	awakeGlitch := f.vehicle("awake-glitch") // parked and awake, frames every 30 s, then a 10 mi one-frame jump after a 20-minute hold
+	for i := 0; i < 40; i++ {
+		f.frame(awakeGlitch, now.Add(-30*time.Minute).Add(time.Duration(i*30)*time.Second), 500, "P", "go")
+	}
+	f.frame(awakeGlitch, now.Add(-30*time.Minute).Add(40*30*time.Second), 510, "P", "go")
+
+	got, err := drivewatch.Measure(f.ctx, f.pool, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vs := byID(got)
+	want := km * 0.621371
+	if v := vs[r2]; !near(v.Unrecorded, want) || !near(v.Moved, want) || !near(v.Blind, 0) {
+		t.Errorf("km-steps = %+v, want %.2f mi moved and unrecorded, none blind", v, want)
+	}
+	if v, ok := vs[parkedGlitch]; ok {
+		t.Errorf("parked-glitch = %+v, want the jump skipped", v)
+	}
+	if v, ok := vs[awakeGlitch]; ok {
+		t.Errorf("awake-glitch = %+v, want the jump skipped", v)
+	}
+}
