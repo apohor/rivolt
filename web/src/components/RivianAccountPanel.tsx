@@ -714,7 +714,7 @@ function WhyDriverAccount() {
       <p>
         <strong className="text-neutral-100">The honest trade-offs:</strong> you need a second email and a few
         minutes in the Rivian app, and a driver account may not see history from before it was added. Rivolt is
-        unofficial; Rivian can change or block access at any time with either account.
+        independent of Rivian; Rivian can change or block access at any time with either account.
       </p>
       <a href={DRIVER_GUIDE} target="_blank" rel="noopener noreferrer" className="inline-block text-emerald-300 hover:underline">
         Step-by-step guide

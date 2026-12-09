@@ -35,7 +35,7 @@ const (
 	siteURL        = "https://rivolt.dev"
 	feedID         = "tag:rivolt.dev,2026:changelog"
 	feedTitle      = "Rivolt release notes"
-	feedSubtitle   = "What's new in Rivolt. Rivolt is an unofficial app, not affiliated with Rivian."
+	feedSubtitle   = "What's new in Rivolt. Rivolt is an independent app, not affiliated with Rivian."
 	entryIDPrefix  = "tag:rivolt.dev,2026:"
 	maxEntries     = 30
 )

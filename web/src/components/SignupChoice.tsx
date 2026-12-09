@@ -38,7 +38,7 @@ export function SignupChoice({ onAdd }: { onAdd: () => void }) {
         </a>
       )}
       <p className="text-xs text-neutral-400">
-        You can add your truck any time from Now or Settings. Rivolt is unofficial and not affiliated with Rivian.{" "}
+        You can add your truck any time from Now or Settings. Rivolt is not affiliated with Rivian.{" "}
         <Link to="/safe-to-connect" className="text-emerald-300 underline underline-offset-2">Is it safe to connect?</Link>
       </p>
     </div>

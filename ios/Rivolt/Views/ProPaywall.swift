@@ -145,7 +145,7 @@ enum ProCopy {
     static let stripeBilled = "Billed through Stripe. Cancelling keeps Pro until the paid period ends."
     /// An Apple subscription on an account that Stripe also bills: say so, so the person can stop one.
     static let alsoStripe = "This account is also billed through Stripe, so Pro is paid for twice."
-    static let unofficial = "Unofficial, not affiliated with Rivian."
+    static let notAffiliated = "Not affiliated with Rivian."
     static let unavailable = "Purchases aren't available yet. Nothing was charged."
     static let purchased = "Thanks, Pro is on."
     static let restored = "Restored. Pro is on."
@@ -463,7 +463,7 @@ struct ProPaywallView: View {
                         }
                         .themeText(.subline, color: Theme.accent)
                     }
-                    Text(ProCopy.unofficial).themeText(.caption, color: Theme.textTertiary)
+                    Text(ProCopy.notAffiliated).themeText(.caption, color: Theme.textTertiary)
                 }
                 .padding(4 * Theme.unit)
     }

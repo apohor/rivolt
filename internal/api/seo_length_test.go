@@ -8,7 +8,7 @@ import (
 )
 
 // Search engines cut a title at about 60 characters and a description at about 155 to 160; every public page stays within a small margin of both
-// (titles 70, descriptions 160 with the unofficial line included).
+// (titles 70, descriptions 160 with the non-affiliation line included).
 func TestSEOTitlesAndDescriptionsFitTheirLimits(t *testing.T) {
 	for host, pages := range seoPages {
 		for path, p := range pages {

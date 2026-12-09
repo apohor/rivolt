@@ -240,7 +240,7 @@ export default function ChargingCostPage() {
           </div>
         </section>
         <p className="text-xs text-neutral-500">
-          Unofficial, not affiliated with Rivian. Rivian is a trademark of Rivian Automotive, LLC. Figures on this page are examples, not measurements of any owner&apos;s truck.
+          Not affiliated with Rivian. Rivian is a trademark of Rivian Automotive, LLC. Figures on this page are examples, not measurements of any owner&apos;s truck.
           {showFast && <> Fast-charge price: typical price seen by DCFC Tracker, {month}; the price at the charger may differ.</>}
         </p>
       </main>

@@ -172,7 +172,7 @@ export function ProSheet({ state, onClose, from, opener: given }: { state: PlanS
         {msg && <p role="status" className="text-xs text-amber-300">{msg}</p>}
         <p className="text-xs text-neutral-500">
           {stripe || apple ? (<><Link to="/terms" className="underline underline-offset-2">Terms</Link> · <Link to="/privacy" className="underline underline-offset-2">Privacy</Link> · </>) : null}
-          {PRO.unofficial}
+          {PRO.notAffiliated}
         </p>
         <div tabIndex={0} data-trap="end" className="sr-only" onFocus={() => wrapTo("first")} />
       </div>

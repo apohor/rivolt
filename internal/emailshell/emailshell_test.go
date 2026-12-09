@@ -27,7 +27,7 @@ func body(h string) []string {
 }
 
 func TestFromTextSaysExactlyTheTextWords(t *testing.T) {
-	text := "Hi,\n\nFrom November 16, 2026 there is a free tier & Pro <b>.\nSee https://rivolt.dev/terms. Or (https://rivolt.dev/privacy).\n\nThe Rivolt team\nRivolt is unofficial and not affiliated with Rivian.\n"
+	text := "Hi,\n\nFrom November 16, 2026 there is a free tier & Pro <b>.\nSee https://rivolt.dev/terms. Or (https://rivolt.dev/privacy).\n\nThe Rivolt team\nRivolt is not affiliated with Rivian.\n"
 	got, want := strings.Join(body(FromText("Subject <x>", text)), " "), strings.Join(strings.Fields(text), " ")
 	if got != want {
 		t.Fatalf("html words\n%q\ntext words\n%q", got, want)

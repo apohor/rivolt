@@ -19,7 +19,7 @@ import (
 	oteltrace "go.opentelemetry.io/otel/trace"
 )
 
-// DefaultEndpoint is the Rivian Owner App GraphQL gateway. Unofficial.
+// DefaultEndpoint is the Rivian Owner App GraphQL gateway. Undocumented.
 const DefaultEndpoint = "https://rivian.com/api/gql/gateway/graphql"
 
 // DefaultClientName identifies us as the Android Owner App. The

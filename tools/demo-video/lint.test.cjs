@@ -36,7 +36,7 @@ test('an end card without the non-affiliation line fails', () => {
   has(sandbox(({ rw }) => rw('captions.json', (c) => { c['clip-share'][4].end = ['rivolt.dev · free tier and Pro tier', 'Sample truck, generated data.']; })), /not affiliated/);
 });
 test('the old beta end card fails, as does any "beta" in a caption', () => {
-  const e = sandbox(({ rw }) => rw('captions.json', (c) => { c['clip-share'][4].end = ['rivolt.dev · free during the beta · open source', 'Unofficial, not affiliated with Rivian.', 'Sample truck, generated data.']; }));
+  const e = sandbox(({ rw }) => rw('captions.json', (c) => { c['clip-share'][4].end = ['rivolt.dev · free during the beta · open source', 'Not affiliated with Rivian.', 'Sample truck, generated data.']; }));
   has(e, /"free" may only appear/); has(e, /never "beta"/); has(e, /launch wording/);
 });
 test('the caption count must match the marks', () => {

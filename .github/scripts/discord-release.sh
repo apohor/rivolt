@@ -8,7 +8,7 @@ tag=${1:-}
 notes="${NOTES_DIR:-release-notes}/$tag.md"
 [ -s "$notes" ] || { echo "::warning::discord: $notes is missing or empty; nothing posted."; exit 0; }
 body=$(tr -d '\r' <"$notes")
-footer=$'\n\nFull changelog: https://rivolt.dev/changelog\nRivolt is unofficial and not affiliated with Rivian.'
+footer=$'\n\nFull changelog: https://rivolt.dev/changelog\nRivolt is not affiliated with Rivian.'
 head="**Rivolt $tag**"$'\n\n'
 max=$((2000 - ${#head} - ${#footer} - 4))
 [ ${#body} -le $max ] && cut=$body || cut="${body:0:$max}..."

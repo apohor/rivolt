@@ -72,7 +72,7 @@ jobs:
           title="Rivolt $TAG"
           {
             cat /tmp/notes.md
-            printf '\n\n---\n\n_Rivolt is an unofficial app, not affiliated with Rivian._\n\nRelease page: %s\n' "$url"
+            printf '\n\n---\n\n_Rivolt is an independent app, not affiliated with Rivian._\n\nRelease page: %s\n' "$url"
           } > /tmp/body.md
 
           owner="${REPO%/*}"; name="${REPO#*/}"

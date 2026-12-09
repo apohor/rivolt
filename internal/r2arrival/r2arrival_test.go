@@ -205,7 +205,7 @@ func TestMessageHasTheApprovedWordingAndAnUnsubscribe(t *testing.T) {
 	}
 	for _, want := range []string{
 		"You asked for one note in December:", "Authorized Driver", "Settings → Account → Connect Rivian", "never stored", "it shows up in Activity once it ends",
-		"recorded on the first R2s on Rivolt", "The Rivolt team", "unofficial and not affiliated with Rivian",
+		"recorded on the first R2s on Rivolt", "The Rivolt team", "not affiliated with Rivian",
 		"https://rivolt.dev/api/r2-arrival/unsubscribe?t=TOK",
 	} {
 		if !strings.Contains(m.Text, want) {

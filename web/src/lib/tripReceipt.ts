@@ -35,7 +35,7 @@ export function receiptPossible(plan: unknown): boolean {
 }
 
 export const RECEIPT_FILE = "rivolt-trip-plan.png";
-export const RECEIPT_FOOTER = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Unofficial, not affiliated with Rivian."];
+export const RECEIPT_FOOTER = ["Planned with Rivolt · rivolt.dev", "An estimate; real conditions change it.", "Not affiliated with Rivian."];
 
 const KM = 1000;
 const MI = 1609.344;

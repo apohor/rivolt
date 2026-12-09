@@ -1,4 +1,4 @@
-// Package rivian is Rivolt's adapter to the unofficial Rivian owner-app
+// Package rivian is Rivolt's adapter to the undocumented Rivian owner-app
 // GraphQL API. The public surface is intentionally narrow so we can swap
 // the implementation if the upstream breaks.
 //

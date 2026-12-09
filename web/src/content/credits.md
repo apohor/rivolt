@@ -22,4 +22,4 @@ Open-Meteo's forecasts are built from national weather services' models, includi
 
 **Campgrounds.** Data Source: [Recreation.gov](https://www.recreation.gov/) (the Recreation Information Database).
 
-**Not affiliated.** Rivolt is unofficial and is not affiliated with Rivian.
+**Not affiliated.** Rivolt is not affiliated with Rivian.

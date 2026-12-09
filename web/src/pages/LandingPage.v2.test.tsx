@@ -27,9 +27,9 @@ describe("LandingPage with signup_v2", () => {
     expect(screen.queryByRole("link", { name: /Connect your Rivian|Plan a sample trip|Try the demo/ })).toBeNull();
   });
 
-  it("keeps the unofficial line and the safe-to-connect link beside the buttons", () => {
+  it("keeps the non-affiliation line and the safe-to-connect link beside the buttons", () => {
     renderPage();
-    expect(screen.getAllByText(/unofficial and not affiliated with Rivian/)[0]).toBeTruthy();
+    expect(screen.getAllByText(/not affiliated with Rivian/)[0]).toBeTruthy();
     expect(screen.getAllByRole("link", { name: "Is it safe to connect?" })[0]).toHaveAttribute("href", "/safe-to-connect");
   });
 

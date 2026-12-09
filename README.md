@@ -12,7 +12,7 @@
 
 ![Now tab on the demo truck](docs/screenshots/now.png)
 
-Rivolt is an **unofficial** companion app for Rivian vehicles. It is not
+Rivolt is an **independent** companion app for Rivian vehicles. It is not
 affiliated with, endorsed by or sponsored by Rivian.
 
 ## What it does
@@ -62,7 +62,7 @@ it; counts come from the billing table only.
 
 Web payments go through Stripe and iPhone purchases through Apple; Rivolt never
 sees your card. Details: [Terms](https://rivolt.dev/terms) section 5 and the
-[support page](https://rivolt.dev/support). Unofficial, not affiliated with Rivian.
+[support page](https://rivolt.dev/support). Not affiliated with Rivian.
 
 ## Try the demo
 
@@ -87,7 +87,7 @@ tab](https://demo.rivolt.dev/demo/trips/plan) has sample trips, including Los An
   [`docs/SIGNUP.md`](docs/SIGNUP.md). We recommend connecting an Authorized
   Driver account, so Rivolt never holds your primary Rivian login and you
   can revoke access from the Rivian app at any time.
-- Rivolt uses Rivian's unofficial API, so it can break. It is read-only
+- Rivolt uses Rivian's undocumented API, so it can break. It is read-only
   (it can't control your truck).
 
 ---
@@ -611,5 +611,5 @@ independent, community-built project with no affiliation to,
 endorsement by, or partnership with Rivian. Reference to Rivian is
 for descriptive purposes only.
 
-Use at your own risk. Rivolt relies on unofficial access to Rivian's
+Use at your own risk. Rivolt relies on undocumented access to Rivian's
 APIs and may break at any time.

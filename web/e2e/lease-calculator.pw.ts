@@ -46,7 +46,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(res.locator("[data-lc-projected]")).toHaveText("30,000 mi");
       await expect(res.locator("[data-lc-overage]")).toHaveText("Projected to finish within your allowance");
       await expect(res.locator("[data-lc-budget]")).toHaveText("About 36 mi a day");
-      await expect(page.getByText("Rivolt is unofficial and not affiliated with, endorsed by or sponsored by Rivian.")).toBeVisible();
+      await expect(page.getByText("Rivolt is not affiliated with, endorsed by or sponsored by Rivian.")).toBeVisible();
       await expect(page.getByRole("link", { name: /Create an account|Sign in/ })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
