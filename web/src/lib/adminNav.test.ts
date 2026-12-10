@@ -1,38 +1,64 @@
 import { describe, expect, it } from "vitest";
-import { ADMIN_NAV, externalLinks, legacyHashPath, sectionForPath, sectionPath } from "./adminNav";
+import { ADMIN_PAGES, PHONE_BAR, externalLinks, pageForSection, redirectPath, sectionForPath, sectionPath } from "./adminNav";
 
 describe("admin navigation", () => {
-  it("gives every section its own path under /admin", () => {
-    const items = ADMIN_NAV.flatMap((g) => g.items);
-    expect(new Set(items.map((i) => i.path)).size).toBe(items.length);
-    for (const i of items) {
-      expect(i.path.startsWith("/admin"), i.path).toBe(true);
-      expect(sectionForPath(i.path), i.path).toBe(i.id);
+  it("has six pages, and every tab has its own path under /admin", () => {
+    expect(ADMIN_PAGES.map((p) => p.label)).toEqual(["Status", "Problems", "People", "Fleet", "Settings", "Audit"]);
+    const tabs = ADMIN_PAGES.flatMap((p) => p.tabs);
+    expect(new Set(tabs.map((t) => t.path)).size).toBe(tabs.length);
+    for (const p of ADMIN_PAGES) {
+      expect(p.tabs[0].path, p.id).toBe(p.path); // a page opens at its first tab
+      for (const t of p.tabs) {
+        expect(t.path.startsWith("/admin"), t.path).toBe(true);
+        expect(sectionForPath(t.path), t.path).toBe(t.id);
+        expect(pageForSection(t.id).id).toBe(p.id);
+        expect(redirectPath(t.path), t.path).toBeNull(); // a current path never redirects
+      }
     }
+    expect(PHONE_BAR).toHaveLength(4);
   });
 
   it("maps user pages and trailing slashes", () => {
-    expect(sectionForPath("/admin/")).toBe("home");
+    expect(sectionForPath("/admin/")).toBe("status");
     expect(sectionForPath("/admin/users/u2")).toBe("users");
-    expect(sectionForPath("/admin/config/flags/")).toBe("flags");
-    expect(sectionForPath("/admin/config/")).toBe("settings");
-    expect(sectionForPath("/admin/vehicles")).toBe("vehicles");
-    expect(sectionForPath("/admin/activity/")).toBe("activity");
-    expect(sectionForPath("/admin/errors")).toBe("errors");
+    expect(pageForSection("users").label).toBe("People");
+    expect(sectionForPath("/admin/settings/flags/")).toBe("flags");
+    expect(sectionForPath("/admin/fleet/")).toBe("pods");
+    expect(sectionForPath("/admin/fleet/activity/")).toBe("activity");
   });
 
   it("knows no section for other paths", () => {
-    for (const p of ["/admin/nope", "/admin/config/nope", "/admin/usersx", "/admin/vehicles/x", "/dr", "/"]) expect(sectionForPath(p), p).toBeNull();
+    for (const p of ["/admin/nope", "/admin/settings/nope", "/admin/usersx", "/admin/fleet/x", "/dr", "/"]) expect(sectionForPath(p), p).toBeNull();
+  });
+
+  it("sends every URL from before the six pages to its new place, keeping the query", () => {
+    const cases: [string, string][] = [
+      ["/admin/vehicles", "/admin/fleet/vehicles"],
+      ["/admin/activity/", "/admin/fleet/activity"],
+      ["/admin/errors", "/admin/problems"],
+      ["/admin/config", "/admin/settings"],
+      ["/admin/config/flags", "/admin/settings/flags"],
+      ["/admin/config/ai", "/admin/settings/ai"],
+      ["/admin/config/tuning", "/admin/settings/tuning"],
+      ["/admin/config/deploy", "/admin/settings/deploy"],
+    ];
+    for (const [from, to] of cases) {
+      expect(redirectPath(from), from).toBe(to);
+      expect(sectionForPath(to), to).not.toBeNull();
+    }
+    expect(redirectPath("/admin/config", "?revert=12")).toBe("/admin/settings?revert=12");
+    expect(redirectPath("/admin/users", "?f=reauth")).toBeNull();
   });
 
   it("opens old hash links at the new paths", () => {
-    expect(legacyHashPath("/admin", "#operations")).toBe("/admin/config/flags");
-    expect(legacyHashPath("/admin", "#ai")).toBe("/admin/config/ai");
-    expect(legacyHashPath("/admin/", "#audit")).toBe("/admin/audit");
-    expect(legacyHashPath("/admin", "#signups")).toBe(sectionPath("signups"));
-    expect(legacyHashPath("/admin", "")).toBeNull();
-    expect(legacyHashPath("/admin", "#bogus")).toBeNull();
-    expect(legacyHashPath("/admin/users", "#ai")).toBeNull();
+    expect(redirectPath("/admin", "", "#operations")).toBe("/admin/settings/flags");
+    expect(redirectPath("/admin", "", "#ai")).toBe("/admin/settings/ai");
+    expect(redirectPath("/admin/", "", "#audit")).toBe("/admin/audit");
+    expect(redirectPath("/admin", "", "#signups")).toBe(sectionPath("signups"));
+    expect(redirectPath("/admin", "", "#home")).toBe("/admin"); // drops the hash
+    expect(redirectPath("/admin", "", "")).toBeNull();
+    expect(redirectPath("/admin", "", "#bogus")).toBeNull();
+    expect(redirectPath("/admin/users", "", "#ai")).toBeNull();
   });
 
   it("links the failover page on the admin host and Grafana only when configured", () => {

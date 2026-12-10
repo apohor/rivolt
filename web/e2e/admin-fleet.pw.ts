@@ -5,8 +5,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
-// The fleet pages: /admin/vehicles (filters in the URL, keyset Load more), /admin/activity (the last 24 h,
-// Load older) and /admin/errors (counts, reasons, the accounts, and a link to the full users filter).
+// The fleet pages: /admin/fleet/vehicles (filters in the URL, keyset Load more), /admin/fleet/activity (the last 24 h,
+// Load older) and /admin/problems (counts, reasons, the accounts, and a link to the full users filter).
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
@@ -85,15 +85,15 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
 
 for (const theme of ["dark", "light"] as const) {
   for (const w of [390, 1280] as const) {
-    for (const [name, url, sel] of [["vehicles", "/admin/vehicles", "[data-admin-vehicles]"], ["activity", "/admin/activity", "[data-admin-activity]"], ["errors", "/admin/errors", "[data-admin-errors]"]] as const) {
+    for (const [name, url, sel] of [["pods", "/admin/fleet", "[data-admin-pods]"], ["vehicles", "/admin/fleet/vehicles", "[data-admin-vehicles]"], ["activity", "/admin/fleet/activity", "[data-admin-activity]"], ["errors", "/admin/problems", "[data-admin-errors]"]] as const) {
       test(`fleet ${name} · ${w}px · ${theme}`, async ({ browser }) => {
         const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, colorScheme: theme });
         const page = await ctx.newPage();
         await page.addInitScript(([t]) => localStorage.setItem("rivolt.theme", t), [theme]);
         await open(page, url);
         await expect(page.locator(sel)).toBeVisible();
-        await expect(page.locator(sel).getByRole("link", { name: "Quiet" }).first()).toBeVisible(); // owner names, looked up by id
-        if (name === "vehicles") await expect(page.locator("[data-admin-pods] [data-pod]")).toHaveCount(3); // the pods card is in the shot and the checks
+        if (name === "pods") await expect(page.locator("[data-admin-pods] [data-pod]")).toHaveCount(3);
+        else await expect(page.locator(sel).getByRole("link", { name: "Quiet" }).first()).toBeVisible(); // owner names, looked up by id
         expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
         const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
@@ -106,7 +106,7 @@ for (const theme of ["dark", "light"] as const) {
 }
 
 test("vehicles: the row says who streams it and what is wrong, filters live in the URL, Load more follows the cursor", async ({ page }) => {
-  const calls = await open(page, "/admin/vehicles");
+  const calls = await open(page, "/admin/fleet/vehicles");
   const list = page.locator("[data-admin-vehicles]");
   await expect(list.locator("[data-vehicle=v1]")).toContainText("streaming · rivolt-api-7c9");
   await expect(list.locator("[data-vehicle=v2]")).toContainText("no data 2h+");
@@ -123,12 +123,12 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
   expect(calls).toEqual(["vehicles all", `vehicles all after ${CUR}`]); // the cursor arrives exactly as sent
   await expect(list.getByRole("button", { name: "Load more" })).toHaveCount(0);
   await list.getByRole("button", { name: "No data" }).click();
-  await expect(page).toHaveURL(/\/admin\/vehicles\?f=quiet$/);
+  await expect(page).toHaveURL(/\/admin\/fleet\/vehicles\?f=quiet$/);
   await expect(list.locator("[data-vehicle]")).toHaveCount(1);
   await page.reload();
   await expect(list.getByRole("button", { name: "No data" })).toHaveAttribute("aria-pressed", "true");
   await list.getByRole("button", { name: "Driving" }).click();
-  await expect(page).toHaveURL(/\/admin\/vehicles\?f=driving$/);
+  await expect(page).toHaveURL(/\/admin\/fleet\/vehicles\?f=driving$/);
   await expect(list.locator("[data-vehicle]")).toHaveCount(1);
   await expect(list.locator("[data-vehicle=v1]")).toBeVisible();
   await list.getByRole("button", { name: "No data" }).click();
@@ -137,7 +137,7 @@ test("vehicles: the row says who streams it and what is wrong, filters live in t
 });
 
 test("activity: newest first with owners, a failed import marked, Load older passes the cursor", async ({ page }) => {
-  const calls = await open(page, "/admin/activity");
+  const calls = await open(page, "/admin/fleet/activity");
   const feed = page.locator("[data-admin-activity]");
   await expect(feed.locator("li")).toHaveText([/Charge · 41 min · charging active.*Owner/, /Drive · 23 min.*Quiet/, /Import from electrafi · failed.*Reauth/]);
   await expect(feed.locator("li[data-kind=import]")).toHaveClass(/border-rose-700/);
@@ -148,7 +148,7 @@ test("activity: newest first with owners, a failed import marked, Load older pas
 });
 
 test("errors: counts, reauth reasons, the accounts, and the full list in Users", async ({ page }) => {
-  await open(page, "/admin/errors");
+  await open(page, "/admin/problems");
   const reauth = page.locator("[data-error-kind=reauth_needed]");
   const title = (kind: Locator) => page.locator("section").filter({ has: kind }).getByRole("heading");
   await expect(title(reauth)).toHaveText("Rivian sign-in needed (31)");
@@ -166,15 +166,19 @@ test("errors: counts, reauth reasons, the accounts, and the full list in Users",
   await expect(page).toHaveURL(/\/admin\/users\?f=reauth$/);
 });
 
-test("the sidebar reaches the fleet pages", async ({ page }) => {
+test("the sidebar and Fleet's tabs reach the fleet pages, and Problems", async ({ page }) => {
   await open(page, "/admin");
   const nav = page.getByRole("navigation", { name: "Admin pages" });
-  await nav.getByRole("link", { name: "Vehicles", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/vehicles$/);
-  await nav.getByRole("link", { name: "Live activity", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/activity$/);
-  await nav.getByRole("link", { name: "Errors", exact: true }).click();
-  await expect(page).toHaveURL(/\/admin\/errors$/);
+  await nav.getByRole("link", { name: "Fleet", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/fleet$/);
+  await expect(page.locator("[data-admin-pods]")).toBeVisible();
+  const tabs = page.getByRole("navigation", { name: "Fleet tabs" });
+  await tabs.getByRole("link", { name: "Vehicles", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/fleet\/vehicles$/);
+  await tabs.getByRole("link", { name: "Activity", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/fleet\/activity$/);
+  await nav.getByRole("link", { name: "Problems", exact: true }).click();
+  await expect(page).toHaveURL(/\/admin\/problems$/);
   await expect(page.locator("[data-admin-errors]")).toBeVisible();
 });
 
@@ -186,21 +190,21 @@ const axe = async (page: Page) => {
 const noSideScroll = async (page: Page) => expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
 
 test("the lists are named", async ({ page }) => {
-  await open(page, "/admin/vehicles");
+  await open(page, "/admin/fleet/vehicles");
   await expect(page.getByRole("list", { name: "Vehicles" })).toBeVisible();
-  await page.goto("/admin/activity");
+  await page.goto("/admin/fleet/activity");
   await expect(page.getByRole("list", { name: "Activity, newest first" })).toBeVisible();
-  await page.goto("/admin/errors");
+  await page.goto("/admin/problems");
   await expect(page.locator("[data-error-kind=reauth_needed]").getByRole("list", { name: "Reasons" })).toBeVisible();
   await expect(page.locator("[data-error-kind=reauth_needed]").getByRole("list", { name: "Accounts" })).toBeVisible();
   await expect(page.locator("[data-error-kind=no_data]")).not.toContainText("shown"); // the whole list is on screen
 });
 
 test("each page's error state says so and passes axe", async ({ page }) => {
-  await open(page, "/admin/vehicles", async (p) => {
+  await open(page, "/admin/fleet/vehicles", async (p) => {
     for (const u of ["**/api/admin/vehicles?**", "**/api/admin/fleet/activity**", "**/api/admin/fleet/errors"]) await p.route(u, (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   });
-  for (const [url, sel, title] of [["/admin/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/errors", "[data-admin-errors]", "Couldn't load the errors"]]) {
+  for (const [url, sel, title] of [["/admin/fleet/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/fleet/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/problems", "[data-admin-errors]", "Couldn't load the errors"]]) {
     await page.goto(url);
     await expect(page.locator(sel).getByRole("alert")).toContainText(title);
     await expect(page.locator(sel).getByRole("alert")).toContainText("boom");
@@ -209,24 +213,24 @@ test("each page's error state says so and passes axe", async ({ page }) => {
 });
 
 test("each page's empty state says so and passes axe", async ({ page }) => {
-  await open(page, "/admin/vehicles", async (p) => {
+  await open(page, "/admin/fleet/vehicles", async (p) => {
     await p.route("**/api/admin/vehicles?**", (r) => r.fulfill({ json: { vehicles: [] } }));
     await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [] } }));
     await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 0, user_ids: [] }, { kind: "import_failed", count: 0, user_ids: [] }] } }));
   });
   await expect(page.locator("[data-admin-vehicles]")).toContainText("No vehicles match.");
   await axe(page);
-  await page.goto("/admin/activity");
+  await page.goto("/admin/fleet/activity");
   await expect(page.locator("[data-admin-activity]")).toContainText("Nothing in the last 24 h.");
   await axe(page);
-  await page.goto("/admin/errors");
+  await page.goto("/admin/problems");
   await expect(page.locator("[data-error-kind=reauth_needed]")).toContainText("None.");
   await expect(page.locator("[data-error-kind=import_failed]")).toContainText("None.");
   await axe(page);
 });
 
 test("vehicles: a failed next page keeps the loaded rows and says so", async ({ page }) => {
-  await open(page, "/admin/vehicles", async (p) => {
+  await open(page, "/admin/fleet/vehicles", async (p) => {
     await p.route("**/api/admin/vehicles?**", (r) =>
       new URL(r.request().url()).searchParams.get("after") ? r.fulfill({ status: 400, json: { error: "bad cursor" } }) : r.fulfill({ json: { vehicles: PAGE1, next: CUR } }),
     );
@@ -238,7 +242,7 @@ test("vehicles: a failed next page keeps the loaded rows and says so", async ({ 
 });
 
 test("activity: a failed Load older keeps the loaded items and says so", async ({ page }) => {
-  await open(page, "/admin/activity", async (p) => {
+  await open(page, "/admin/fleet/activity", async (p) => {
     await p.route("**/api/admin/fleet/activity**", (r) =>
       new URL(r.request().url()).searchParams.get("before")
         ? r.fulfill({ status: 400, json: { error: "bad cursor" } })
@@ -255,7 +259,7 @@ test("activity: a failed Load older keeps the loaded items and says so", async (
 });
 
 test("activity: Refresh reloads once, even on a double click", async ({ page }) => {
-  const calls = await open(page, "/admin/activity", async (p, c) => {
+  const calls = await open(page, "/admin/fleet/activity", async (p, c) => {
     await p.route("**/api/admin/fleet/activity**", async (r) => {
       c.push("activity first");
       await new Promise((ok) => setTimeout(ok, 400));
@@ -270,14 +274,14 @@ test("activity: Refresh reloads once, even on a double click", async ({ page }) 
 });
 
 test("server text is shown as text", async ({ page }) => {
-  await open(page, "/admin/errors", async (p) => {
+  await open(page, "/admin/problems", async (p) => {
     await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 1, user_ids: ["u3"], reasons: [{ reason: "<b>bold</b>", count: 1 }] }] } }));
     await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "i1", kind: "import", user_id: "u3", detail: { source: '<img src=x onerror="window.__pwned=1">', failed: true } }] } }));
   });
   const reauth = page.locator("[data-error-kind=reauth_needed]");
   await expect(reauth).toContainText("1× <b>bold</b>");
   await expect(reauth.locator("b")).toHaveCount(0);
-  await page.goto("/admin/activity");
+  await page.goto("/admin/fleet/activity");
   await expect(page.locator("[data-admin-activity] li")).toContainText('Import from <img src=x onerror="window.__pwned=1"> · failed');
   await expect(page.locator("[data-admin-activity] img")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __pwned?: number }).__pwned)).toBeUndefined();
@@ -287,26 +291,28 @@ test("390: long unbroken names and texts never widen the page", async ({ browser
   const ctx = await browser.newContext({ viewport: { width: 390, height: 900 } });
   const page = await ctx.newPage();
   const long = "L".repeat(80);
-  await open(page, "/admin/vehicles", async (p) => {
+  await open(page, "/admin/fleet/vehicles", async (p) => {
     await stubAdminUsers(p, USERS.map((u) => ({ ...u, display_name: `${u.display_name}${long}` })));
     await p.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [{ kind: "reauth_needed", count: 3, user_ids: ["u3", "u2"], reasons: [{ reason: long + long, count: 3 }] }] } }));
     await p.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "i1", kind: "import", user_id: "u2", detail: { source: long, failed: true } }] } }));
     await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: { ...PODS, pods: PODS.pods.map((x) => ({ ...x, pod: x.pod + long, generation: long })) } }));
   });
   await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toContainText(long);
+  await noSideScroll(page);
+  await page.goto("/admin/fleet");
   await expect(page.locator("[data-admin-pods] [data-pod]").first()).toContainText(long);
   await noSideScroll(page);
-  await page.goto("/admin/activity");
+  await page.goto("/admin/fleet/activity");
   await expect(page.locator("[data-admin-activity] li")).toContainText(long);
   await noSideScroll(page);
-  await page.goto("/admin/errors");
+  await page.goto("/admin/problems");
   await expect(page.locator("[data-admin-errors]")).toContainText(long);
   await noSideScroll(page);
   await ctx.close();
 });
 
 test("vehicles: switching the filter shows it is loading", async ({ page }) => {
-  await open(page, "/admin/vehicles", async (p) => {
+  await open(page, "/admin/fleet/vehicles", async (p) => {
     await p.route("**/api/admin/vehicles?**", async (r) => {
       if (new URL(r.request().url()).searchParams.get("filter") === "charging") await new Promise((ok) => setTimeout(ok, 800));
       return r.fulfill({ json: { vehicles: PAGE1 } });
@@ -319,8 +325,8 @@ test("vehicles: switching the filter shows it is loading", async ({ page }) => {
   await expect(list.getByRole("status")).toHaveCount(0);
 });
 
-test("vehicles: streaming by pod shows each pod's share against the even split, and the vehicles that lost their pod", async ({ page }) => {
-  await open(page, "/admin/vehicles");
+test("pods: streaming by pod shows each pod's share against the even split, and the vehicles that lost their pod", async ({ page }) => {
+  await open(page, "/admin/fleet");
   const card = page.locator("[data-admin-pods]");
   await expect(card.locator("[data-pods-summary]")).toHaveText("8 vehicles on 2 running pods, even split 4 each");
   await expect(card.getByRole("list", { name: "Pods" }).getByRole("listitem")).toHaveCount(3);
@@ -330,12 +336,11 @@ test("vehicles: streaming by pod shows each pod's share against the even split, 
   await expect(card.locator("[data-pod=rivolt-api-7c9f6d8b5-k8wq1]")).toContainText("1 lease renewed late");
   await expect(card.locator("[data-pod=rivolt-api-5b2a1c9d7-old11]")).toContainText("draining");
   await expect(card.locator("[data-pods-unheld]")).toHaveText("2 vehicles lost their pod in the last hour and are not streamed now.");
-  await expect(page.locator("[data-admin-vehicles]")).toBeVisible(); // the list still follows
   await axe(page);
 });
 
-test("vehicles: a pod that stopped registering but still holds a vehicle is marked, and the summary counts it apart", async ({ page }) => {
-  await open(page, "/admin/vehicles", async (p) => {
+test("pods: a pod that stopped registering but still holds a vehicle is marked, and the summary counts it apart", async ({ page }) => {
+  await open(page, "/admin/fleet", async (p) => {
     await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: PODS_STALE }));
   });
   const card = page.locator("[data-admin-pods]");
@@ -344,8 +349,8 @@ test("vehicles: a pod that stopped registering but still holds a vehicle is mark
   await axe(page);
 });
 
-test("vehicles: with no pod streaming and nothing lost, the pods card says so; a failed read says so", async ({ page }) => {
-  await open(page, "/admin/vehicles", async (p) => {
+test("pods: with no pod streaming and nothing lost, the pods card says so; a failed read says so", async ({ page }) => {
+  await open(page, "/admin/fleet", async (p) => {
     await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: { seen_within_seconds: 120, moved_within_hours: 1, unheld: 0, pods: [] } }));
   });
   const card = page.locator("[data-admin-pods]");
@@ -354,6 +359,5 @@ test("vehicles: with no pod streaming and nothing lost, the pods card says so; a
   await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   await page.reload();
   await expect(card.getByRole("alert")).toContainText("Couldn't load the pods");
-  await expect(page.locator("[data-admin-vehicles] [data-vehicle]").first()).toBeVisible(); // the vehicles list does not depend on it
   await axe(page);
 });

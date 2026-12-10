@@ -47,7 +47,7 @@ for (const theme of ["dark", "light"] as const) {
       const page = await ctx.newPage();
       await page.addInitScript(([t]) => localStorage.setItem("rivolt.theme", t), [theme]);
       await open(page, healthy());
-      await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Home" })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Status", exact: true })).toHaveAttribute("aria-current", "page");
       await expect(page.locator("[data-verdict]")).toHaveAttribute("data-verdict", "ok");
       await expect(page.getByRole("heading", { name: "Everything looks OK" })).toBeVisible();
       await expect(page.locator("[data-check]")).toHaveCount(6);
@@ -116,11 +116,11 @@ test("the navigation links, the default tab, and the deep link", async ({ page }
   await expect(page.locator("[data-admin-home]")).toBeVisible(); // Home is the default tab in the new look
   await page.getByRole("button", { name: "Kill switch and flags" }).click();
   await expect(page.locator("[data-admin-flags]")).toBeVisible();
-  await expect(page).toHaveURL(/\/admin\/config\/flags$/);
-  await page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Home" }).click();
+  await expect(page).toHaveURL(/\/admin\/settings\/flags$/);
+  await page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Status", exact: true }).click();
   await expect(page.locator("[data-admin-home]")).toBeVisible();
   await page.goto("/admin#ai"); // an old hash link opens the same view at its new path
-  await expect(page).toHaveURL(/\/admin\/config\/ai$/);
+  await expect(page).toHaveURL(/\/admin\/settings\/ai$/);
   await expect(page.locator("[data-admin-home]")).toHaveCount(0);
 });
 

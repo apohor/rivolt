@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
-// /admin/config/deploy: what each pod started with, one card per deployment, what differs between them,
+// /admin/settings/deploy: what each pod started with, one card per deployment, what differs between them,
 // and hidden settings shown only as set.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
@@ -29,7 +29,7 @@ async function open(page: Page, setup?: (page: Page, calls: string[]) => Promise
     return r.fulfill({ json: { reports: REPORTS, keep_days: 7, max: 200 } });
   });
   if (setup) await setup(page, calls); // registered last, so these routes win
-  await page.goto("/admin/config/deploy");
+  await page.goto("/admin/settings/deploy");
   return calls;
 }
 
@@ -59,7 +59,7 @@ for (const theme of ["dark", "light"] as const) {
 
 test("one card per deployment, newest first, what differs marked, hidden settings only as set", async ({ page }) => {
   await open(page);
-  await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Deploy config", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Settings tabs" }).getByRole("link", { name: "Deploy", exact: true })).toHaveAttribute("aria-current", "page");
   const groups = page.locator("[data-deploy-group]");
   await expect(page.getByRole("heading", { level: 2 })).toHaveText(["lab · api · v1.6.0", "cloud · api · v1.6.0"]);
   await expect(groups.nth(0)).toContainText("2 pods, last started 1h ago: rivolt-api-7c9, rivolt-api-2b1");
@@ -120,7 +120,7 @@ test("after an error, Refresh loads the page", async ({ page }) => {
   await expect(page.locator("[data-admin-deploy]").getByRole("alert")).toHaveCount(0);
 });
 
-for (const [name, url, ready] of [["deploy config", "/admin/config/deploy", "[data-deploy-group]"], ["live activity", "/admin/activity", "[data-admin-activity] li"]] as const) {
+for (const [name, url, ready] of [["deploy config", "/admin/settings/deploy", "[data-deploy-group]"], ["live activity", "/admin/fleet/activity", "[data-admin-activity] li"]] as const) {
   test(`${name}: keyboard focus stays on Refresh while it reloads`, async ({ page }) => {
     await open(page, async (p) => {
       await p.route("**/api/admin/config/deploy", async (r) => {
@@ -132,7 +132,7 @@ for (const [name, url, ready] of [["deploy config", "/admin/config/deploy", "[da
         return r.fulfill({ json: { window_hours: 24, next_before: null, items: [{ at: ago(H), key: "d1", kind: "drive", user_id: "u2", detail: { minutes: 23 } }] } });
       });
     });
-    if (url !== "/admin/config/deploy") await page.goto(url);
+    if (url !== "/admin/settings/deploy") await page.goto(url);
     await expect(page.locator(ready).first()).toBeVisible();
     const btn = page.getByRole("button", { name: "Refresh" });
     await btn.focus();

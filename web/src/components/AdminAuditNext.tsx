@@ -131,7 +131,7 @@ function AuditRow({ r, name, compact }: { r: AdminAuditRow; name: (id?: string |
         <div className="text-neutral-100">
           {actionLabel(r.action)}
           {r.revertible && (
-            <Link to={`/admin/config?revert=${r.id}`} aria-label={`Revert this change to ${r.target_id}`} className="ml-2 text-xs text-emerald-300 underline underline-offset-2">
+            <Link to={`/admin/settings?revert=${r.id}`} aria-label={`Revert this change to ${r.target_id}`} className="ml-2 text-xs text-emerald-300 underline underline-offset-2">
               Revert…
             </Link>
           )}

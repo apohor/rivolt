@@ -51,12 +51,20 @@ for (const theme of ["dark", "light"] as const) {
       await expect(page).toHaveURL(/\/admin$/);
       await expect(page.locator("[data-admin-only-shell]")).toBeVisible();
       const nav = page.getByRole("navigation", { name: "Admin pages" });
-      await expect(nav.getByRole("link", { name: "Home" })).toBeVisible(); // the sidebar
+      // The six pages: a sidebar from 768 px, a bottom bar (four pages and More) on a phone.
+      await expect(nav.getByRole("link", { name: "Status", exact: true })).toHaveAttribute("aria-current", "page");
+      if (w < 768) {
+        await expect(nav.getByRole("link")).toHaveText(["Status", "Problems", "People", "Fleet"]);
+        await nav.getByRole("button", { name: "More" }).click();
+      } else {
+        await expect(nav.getByRole("link", { name: /^(Status|Problems|People|Fleet|Settings|Audit)$/ })).toHaveText(["Status", "Problems", "People", "Fleet", "Settings", "Audit"]);
+      }
       // The failover status page is its own edge page on this host: a link only, never an action here.
       await expect(nav.getByRole("link", { name: /Failover status/ })).toHaveAttribute("href", "/dr");
+      if (w < 768) await page.keyboard.press("Escape");
       await expect(page.locator("[data-admin-home]")).toBeVisible();
       // No user navigation, no status pill, no footer links to pages that do not exist here.
-      for (const name of ["Overview", "Live", "Drives", "Charges", "Plan", "Settings", "Now", "Activity", "Money", "Truck"]) {
+      for (const name of ["Overview", "Live", "Drives", "Charges", "Plan", "Now", "Activity", "Money", "Truck"]) {
         await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(0);
       }
       await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);

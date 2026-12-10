@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { Link, NavLink } from "react-router-dom";
+import { useEffect, useRef, useState } from "react";
+import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../../lib/api";
 import Logo from "../Logo";
 import { SignOutButton } from "../SignOutButton";
 import { ImpersonationBanner } from "../ImpersonationBanner";
-import { ADMIN_NAV, externalLinks } from "../../lib/adminNav";
+import { ADMIN_PAGES, PHONE_BAR, externalLinks, pageForSection, sectionForPath, type AdminExternalLink, type AdminPageId } from "../../lib/adminNav";
 import { grafanaBaseURL } from "../../lib/config";
 import "./admin.css";
 
@@ -21,6 +22,9 @@ export function AdminFrame({ adminOnly, nav = true, children }: { adminOnly: boo
   const version = v ? (v.startsWith("v") ? v : `v${v}`) : null;
   const host = typeof window === "undefined" ? "" : window.location.hostname;
   const links = externalLinks(grafanaBaseURL(), adminOnly);
+  const { pathname } = useLocation();
+  const section = sectionForPath(pathname);
+  const page = section ? pageForSection(section) : null;
   return (
     <div data-admin-frame data-admin-only-shell={adminOnly ? "" : undefined} className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-1100 border-b border-[var(--adm-line)] bg-[var(--adm-bg)]/90 backdrop-blur-sm app-safe-top">
@@ -42,39 +46,92 @@ export function AdminFrame({ adminOnly, nav = true, children }: { adminOnly: boo
           <SignOutButton />
         </div>
       </header>
-      <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-4 md:py-6 lg:flex-row lg:items-start">
+      <div className={`mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4 py-4 md:flex-row md:items-start md:py-6 ${nav ? "pb-24 md:pb-6" : ""}`}>
         {nav && (
-          <nav aria-label="Admin pages" data-admin-nav className="adm-nav lg:sticky lg:top-20 lg:w-52 lg:shrink-0">
-            <div className="flex flex-wrap gap-x-5 gap-y-3 lg:flex-col lg:gap-3">
-              {ADMIN_NAV.map((g) => (
-                <div key={g.label}>
-                  <div className="adm-group">{g.label}</div>
-                  <ul className="mt-1 flex flex-wrap gap-0.5 lg:flex-col">
-                    {g.items.map((i) => (
-                      <li key={i.id}>
-                        <NavLink to={i.path} end={i.id !== "users"}>{i.label}</NavLink>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+          <nav aria-label="Admin pages" data-admin-nav className="adm-nav hidden md:sticky md:top-20 md:block md:w-48 md:shrink-0">
+            <ul className="flex flex-col gap-0.5">
+              {ADMIN_PAGES.map((p) => (
+                <li key={p.id}>
+                  <Link to={p.path} aria-current={page?.id === p.id ? "page" : undefined}>{p.label}</Link>
+                </li>
               ))}
-              {links.length > 0 && (
-                <div>
-                  <div className="adm-group">External</div>
-                  <ul className="mt-1 flex flex-wrap gap-0.5 lg:flex-col">
-                    {links.map((l) => (
-                      <li key={l.href}>
-                        <a href={l.href} target="_blank" rel="noopener noreferrer">{l.label} ↗</a>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </div>
+            </ul>
+            {links.length > 0 && (
+              <>
+                <div className="adm-group mt-4">External</div>
+                <ul className="mt-1 flex flex-col gap-0.5">
+                  {links.map((l) => (
+                    <li key={l.href}>
+                      <a href={l.href} target="_blank" rel="noopener noreferrer">{l.label} ↗</a>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </nav>
         )}
-        <main data-app-main className="min-w-0 flex-1 space-y-4">{children}</main>
+        <main data-app-main className="min-w-0 flex-1 space-y-4">
+          {nav && page && page.tabs.length > 1 && (
+            <nav aria-label={`${page.label} tabs`} data-admin-tabs className="adm-tabs">
+              {page.tabs.map((t) => (
+                <Link key={t.id} to={t.path} aria-current={section === t.id ? "page" : undefined}>{t.label}</Link>
+              ))}
+            </nav>
+          )}
+          {children}
+        </main>
       </div>
+      {nav && <PhoneBar current={page?.id ?? null} links={links} />}
     </div>
+  );
+}
+
+// Below 768 px the sidebar becomes a bottom bar: the first four pages and More (the rest, and the external links), so
+// nothing is cut off and the page's status line is the first thing on screen.
+function PhoneBar({ current, links }: { current: AdminPageId | null; links: AdminExternalLink[] }) {
+  const [open, setOpen] = useState(false);
+  const { pathname } = useLocation();
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => setOpen(false), [pathname]);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent | KeyboardEvent) => {
+      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", close);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", close);
+    };
+  }, [open]);
+  const bar = ADMIN_PAGES.filter((p) => PHONE_BAR.includes(p.id));
+  const more = ADMIN_PAGES.filter((p) => !PHONE_BAR.includes(p.id));
+  const inMore = more.some((p) => p.id === current);
+  return (
+    <nav aria-label="Admin pages" data-admin-phone-bar className="adm-phonebar md:hidden">
+      <div ref={ref} className="relative mx-auto grid max-w-md grid-cols-5">
+        {bar.map((p) => (
+          <Link key={p.id} to={p.path} aria-current={current === p.id ? "page" : undefined}>{p.label}</Link>
+        ))}
+        <button type="button" aria-expanded={open} aria-controls="adm-more" data-current={inMore ? "" : undefined} onClick={() => setOpen((o) => !o)}>
+          More
+        </button>
+        {open && (
+          <ul id="adm-more" className="adm-more">
+            {more.map((p) => (
+              <li key={p.id}>
+                <Link to={p.path} aria-current={current === p.id ? "page" : undefined}>{p.label}</Link>
+              </li>
+            ))}
+            {links.map((l) => (
+              <li key={l.href}>
+                <a href={l.href} target="_blank" rel="noopener noreferrer">{l.label} ↗</a>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </nav>
   );
 }

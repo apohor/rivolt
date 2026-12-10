@@ -20,7 +20,7 @@ import { ConfigSettings } from "../components/admin/ConfigSettings";
 import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
 import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
-import { legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
+import { redirectPath, sectionForPath, sectionPath } from "../lib/adminNav";
 import { useAdminOnly } from "../lib/config";
 import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "../components/admin/RuntimePanels";
 import { adminApi } from "../lib/adminApi";
@@ -60,11 +60,11 @@ export default function AdminPage() {
 // AdminSections is the page the URL names (lib/adminNav), inside the frame's sidebar.
 function AdminSections({ currentUserID }: { currentUserID: string }) {
   const navigate = useNavigate();
-  const { pathname, hash } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const userID = useParams().id;
-  // Old links kept the tab in the hash (/admin#ai): open the same view at its new path.
-  const legacy = legacyHashPath(pathname, hash);
-  if (legacy) return <Navigate to={legacy} replace />;
+  // Old links (the pages before these six, and /admin#ai from before the sidebar) open the same view at its new path.
+  const moved = redirectPath(pathname, search, hash);
+  if (moved) return <Navigate to={moved} replace />;
   const section = sectionForPath(pathname);
 
   return (
@@ -72,11 +72,17 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
         {section === null && (
           <Card title="Not found">
             <p className="text-sm text-neutral-400">
-              There is no admin page here. <Link to="/admin" className="text-emerald-300 underline underline-offset-2">Go to Home</Link>
+              There is no admin page here. <Link to="/admin" className="text-emerald-300 underline underline-offset-2">Go to Status</Link>
             </p>
           </Card>
         )}
-        {section === "home" && <HomeNext goTo={(t) => navigate(sectionPath(t === "operations" ? "flags" : "users"))} />}
+        {section === "status" && <HomeNext goTo={(t) => navigate(sectionPath(t === "operations" ? "flags" : "users"))} />}
+        {section === "problems" && (
+          <>
+            <ErrorsPage />
+            <IdpFailuresPanel />
+          </>
+        )}
         {section === "users" && userID && <UserPage currentUserID={currentUserID} />}
         {section === "users" && !userID && (
           <>
@@ -84,18 +90,12 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
               <AddUser />
               <UsersPanel onOpen={(id, from) => navigate(`/admin/users/${id}`, { state: { from } })} />
             </Card>
-            <IdpFailuresPanel />
           </>
         )}
         {section === "signups" && <SignupsNext />}
-        {section === "vehicles" && (
-          <>
-            <PodsCard />
-            <VehiclesPage />
-          </>
-        )}
+        {section === "pods" && <PodsCard />}
+        {section === "vehicles" && <VehiclesPage />}
         {section === "activity" && <ActivityPage />}
-        {section === "errors" && <ErrorsPage />}
         {section === "settings" && <ConfigSettings />}
         {section === "deploy" && <DeployConfigPage />}
         {section === "ai" && (

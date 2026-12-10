@@ -33,7 +33,7 @@ async function open(page: Page, stmt: Audience = { all: true }) {
   );
   await page.route("**/api/admin/flags/statement-email", (r) => { const b = r.request().postDataJSON(); calls.push(`stmt ${JSON.stringify(b)}`); st.stmt = b.all ? { all: true } : { users: b.users }; return r.fulfill({ json: { statement_email: st.stmt } }); });
   await page.route("**/api/admin/flags/ai-call-cap", (r) => { const b = r.request().postDataJSON(); calls.push(`cap ${b.daily_limit}`); st.cap = b.daily_limit; return r.fulfill({ json: { ai_call_cap: { daily_limit: st.cap } } }); });
-  await page.goto("/admin/config/flags");
+  await page.goto("/admin/settings/flags");
   await expect(page.locator("[data-admin-flags]")).toBeVisible();
   return calls;
 }
@@ -137,7 +137,7 @@ test("rows the server does not report are not shown", async ({ page }) => {
   await page.route("**/api/admin/kill-switch", (r) => r.fulfill({ json: { kill_switch: { paused: false }, trip_planner: { enabled: true } } }));
   await page.route("**/api/admin/audit**", (r) => r.fulfill({ json: { items: [], next_before: null } }));
   await stubAdminUsers(page, USERS);
-  await page.goto("/admin/config/flags");
+  await page.goto("/admin/settings/flags");
   await expect(page.locator("[data-flag=trip_planner]")).toBeVisible();
   await expect(page.locator("[data-flag=statement_email]")).toHaveCount(0);
   await expect(page.locator("[data-flag=ai_call_cap]")).toHaveCount(0);
