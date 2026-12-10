@@ -1654,7 +1654,7 @@ var TakeoverClasses = []string{"dial", "seed", "features"}
 
 // RivianPermitOps are the label values of rivolt_rivian_unpermitted_total; rivian.PermitOps must list the same (a test in cmd/rivolt).
 var RivianPermitOps = []string{"__Introspect", "CreateCSRFToken", "GetChargingSchedule", "GetCompletedSessionSummaries", "GetDetailedSessionInfoByTxnId",
-	"getLiveSessionHistory", "getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
+	"getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
 	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "SupportedFeatures", "ws_dial", "other"}
 
 // RivianWSReconnectReasons are the label values of rivolt_rivian_ws_reconnects_total; rivian.WSReconnectReasons must list the same (a test in cmd/rivolt).

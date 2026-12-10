@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 
 	"github.com/go-chi/chi/v5"
 
@@ -13,13 +12,10 @@ import (
 	"github.com/apohor/rivolt/internal/settings"
 )
 
-// handleLiveSession returns the current charging session snapshot.
-// Prefers the cached payload from the StateMonitor (populated by
-// both the WebSocket ChargingSession subscription and the REST
-// getLiveSessionHistory poller), falling back to a direct REST hit
-// if nothing has been cached yet. The monitor cache is what carries
-// home AC / L2 telemetry — REST alone returns active:false with a
-// zeroed payload for those sessions.
+// handleLiveSession returns the current charging session snapshot:
+// the StateMonitor's cached session, which the WebSocket
+// ChargingSession subscription and the Parallax charge breakdown
+// fill. With no monitor it serves the zeroed payload.
 //
 // The response is decorated with an estimated_cost field computed
 // from the user's configured home $/kWh rate. For sessions Rivian
@@ -72,20 +68,17 @@ func handleLiveSessionForwarded(c rivian.Client, mon *rivian.StateMonitor, store
 			writeUnheld(w)
 			return
 		}
-		sess, err := lc.LiveSession(r.Context(), id)
-		if err != nil {
-			writeUpstreamError(w, err)
-			return
-		}
-		writeJSON(w, http.StatusOK, decorateLiveSession(sess, fallbackPeaks.note(sess), cfg))
+		// No monitor on this pod: no WebSocket or Parallax session to serve. Rivolt no longer reads the session over REST
+		// (Rivian refuses getLiveSessionHistory, and the Rivian app does not use it), so this is the
+		// zeroed payload a charge with no session gets.
+		writeJSON(w, http.StatusOK, decorateLiveSessionFor(id, nil, rivian.ChargeNow{}, cfg))
 	}
 }
 
 // handleLiveDrive returns a snapshot of the in-flight drive session
 // for a vehicle, or 204 when none is active. Analogous to
 // handleLiveSession for charges. The monitor is the sole source of
-// truth — there's no REST fallback because Rivian exposes no drive
-// equivalent of getLiveSessionHistory, and the snapshot is derived
+// truth — there's no REST read, and the snapshot is derived
 // entirely from locally-observed telemetry frames.
 func handleLiveDrive(c rivian.Client, mon *rivian.StateMonitor, sf *stateForward) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -153,66 +146,6 @@ func decorateLiveSessionFor(vehicleID string, sess *rivian.LiveSession, now rivi
 	resp := liveSessionResponse{LiveSession: sess}
 	if cfg.HomePricePerKWh > 0 && now.EnergyKWh > 0 && liveUnpriced(sess, now) && now.HomeRateApplies() {
 		resp.EstimatedCost = cfg.HomePricePerKWh * now.EnergyKWh
-		resp.EstimatedCurrency = cfg.HomeCurrency
-	}
-	return resp
-}
-
-// sessionPeaks remembers the highest power each vehicle's session has shown, for the path with no state monitor: the home rate is a fair price
-// for an AC charge, and one reading at the end of a fast charge's taper (or at a pause) looks like AC. A new session starts over: a different
-// non-empty StartTime (an empty one is a frame without it, the same session, as the monitor reads it), the energy falling below what it was, or
-// the session going inactive. The peak lives in this process's memory: self-hosted runs one, and a restart falls back to the current power.
-type sessionPeaks struct {
-	mu sync.Mutex
-	m  map[string]sessionPeak
-}
-
-type sessionPeak struct {
-	start  string
-	kw     float64
-	energy float64
-}
-
-var fallbackPeaks sessionPeaks
-
-// note records the session's power and returns the peak so far for its session (0 for no session).
-func (p *sessionPeaks) note(sess *rivian.LiveSession) float64 {
-	if sess == nil {
-		return 0
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.m == nil {
-		p.m = map[string]sessionPeak{}
-	}
-	cur := p.m[sess.VehicleID]
-	if (sess.StartTime != "" && cur.start != "" && sess.StartTime != cur.start) || sess.TotalChargedEnergyKWh < cur.energy || !sess.Active && cur.kw > 0 && sess.PowerKW == 0 && sess.TotalChargedEnergyKWh == 0 {
-		cur = sessionPeak{}
-	}
-	if sess.StartTime != "" {
-		cur.start = sess.StartTime
-	}
-	cur.energy = sess.TotalChargedEnergyKWh
-	if sess.PowerKW > cur.kw {
-		cur.kw = sess.PowerKW
-	}
-	p.m[sess.VehicleID] = cur
-	return cur.kw
-}
-
-// decorateLiveSession is the response on the path with no state monitor; peakKW is the session's highest power seen so far (see sessionPeaks).
-func decorateLiveSession(sess *rivian.LiveSession, peakKW float64, cfg settings.ChargingConfig) liveSessionResponse {
-	resp := liveSessionResponse{LiveSession: sess}
-	if sess == nil {
-		return resp
-	}
-	// Only compute when we have both a configured rate and observed
-	// energy, and the session's power is an AC charge's (a fast charge on
-	// another network has a price of its own; this path has no place). Don't overwrite a Rivian-reported price — those come
-	// from RAN / Wall Charger sessions where the real billing rate
-	// is authoritative.
-	if cfg.HomePricePerKWh > 0 && sess.TotalChargedEnergyKWh > 0 && liveUnpriced(sess, rivian.ChargeNow{PeakKW: max(peakKW, sess.PowerKW)}) && rivian.HomeRateFitsPower(max(peakKW, sess.PowerKW)) {
-		resp.EstimatedCost = cfg.HomePricePerKWh * sess.TotalChargedEnergyKWh
 		resp.EstimatedCurrency = cfg.HomeCurrency
 	}
 	return resp

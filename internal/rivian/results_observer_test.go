@@ -52,7 +52,7 @@ func TestResultObserverCountsOutcomes(t *testing.T) {
 	c.endpoint = server.URL + "/gateway"
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	call(cancelled, "getLiveSessionHistory")
+	call(cancelled, "GetChargingSchedule")
 
 	want := []string{"getVehicleState/success", "getUserInfo/user_action"}
 	if len(rec.got) != len(want) {

@@ -9,9 +9,8 @@ import (
 )
 
 // qChargingSessionSubscription streams charging telemetry over the
-// WebSocket endpoint. Unlike the REST getLiveSessionHistory — which
-// returns zeros for home AC / L1 / L2 — this pushes populated data
-// for every session type. Scalars are flat (not wrapped in
+// WebSocket endpoint and pushes populated data for every session
+// type, home AC / L1 / L2 included. Scalars are flat (not wrapped in
 // valueRecord envelopes like vehicleState).
 const qChargingSessionSubscription = `subscription ChargingSession($vehicleID: String!) {
   chargingSession(vehicleId: $vehicleID) {
@@ -176,8 +175,8 @@ func (c *LiveClient) runChargingSubscription(ctx context.Context, vehicleID, use
 			CurrentPrice:             ld.Price,
 			CurrentCurrency:          ld.Currency,
 			IsFreeSession:            ld.IsFreeSession,
-			// IsRivianCharger comes from REST; left false here so the
-			// poller's cached value wins on merge.
+			// IsRivianCharger is not in this stream; left false so a
+			// cached value from another source wins on merge.
 		}
 		cb(sess)
 		return nil

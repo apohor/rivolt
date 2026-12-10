@@ -961,7 +961,7 @@ func TestLiveChargeRow_CostSource(t *testing.T) {
 		}
 	}
 
-	// The previous session, as getLiveSessionHistory can still return
+	// The previous session, as the cache can still hold
 	// it: neither its price, nor its charger flag, nor the network land
 	// on this charge. By elapsed time, and by start time.
 	for _, st := range []*LiveSession{
