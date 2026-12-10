@@ -937,7 +937,7 @@ const (
 	CallSiteJanitorConfirm = "janitor_confirm" // the stale-charge janitor's REST confirm
 	CallSiteWakeSafety     = "wake_safety"     // the wake-safety hold check
 	CallSiteWSDial         = "ws_dial"         // the vehicleState subscription's dial and reconnect
-	CallSiteLiveSession    = "live_session"    // the charging-session read
+	CallSiteLiveSession    = "live_session"    // the charger lookup: one session-status read and one ChargerDetails read per charging session
 	CallSiteSubscription   = "subscription"    // the extra WebSocket subscriptions (charging, battery, GNSS, drive dynamics) and their dials
 	CallSiteSchedule       = "schedule"        // the charging-schedule read
 	CallSiteStart          = "start"           // the calls a subscription start makes (supported features, vehicle info)
@@ -1887,6 +1887,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// sleep_gate.go). For other vehicles the gate only observes.
 	go m.sleepGate(refreshCtx, vehicleID, func(wctx context.Context) {
 		go m.periodicRefresh(wctx, vehicleID)
+		go m.chargerLookupFetcher(wctx, vehicleID)
 		go m.chargingScheduleLoop(wctx, vehicleID)
 		go m.chargingSessionSubscriber(wctx, vehicleID)
 		go m.batteryStateSubscriber(wctx, vehicleID)
