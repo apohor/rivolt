@@ -343,6 +343,14 @@ test("vehicles: the line counts quiet vehicles and Show them filters to them; no
   await page.goto("/admin/fleet/vehicles");
   await expect(line).toHaveAttribute("data-status-line", "ok");
   await expect(line.getByRole("heading")).toHaveText("Every streamed vehicle is sending data");
+  // Nothing streaming is a look, as on Pods and Status, and offers no "Show them".
+  await page.route("**/api/admin/vehicles?**", (r) =>
+    r.fulfill({ json: { vehicles: [PAGE1[0]], now: { ...NOW, streaming: 0, driving: 0, charging: 0, quiet: 0 } } }),
+  );
+  await page.goto("/admin/fleet/vehicles");
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+  await expect(line.getByRole("heading")).toHaveText("No vehicle is streaming");
+  await expect(line.getByRole("button", { name: "Show them" })).toHaveCount(0);
   await axe(page);
 });
 
@@ -351,12 +359,15 @@ test("vehicles: a failed reload shows no rows or counts from the last read", asy
   const list = page.locator("[data-admin-vehicles]");
   const line = list.locator("[data-status-line]");
   await expect(list.locator("[data-vehicle]")).toHaveCount(2);
+  await expect(list.getByRole("button", { name: "Load more" })).toBeVisible();
   await page.route("**/api/admin/vehicles?**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   await list.getByRole("button", { name: "Charging" }).click(); // a new read that fails, with the last rows as placeholder
   await expect(line).toHaveAttribute("data-status-line", "unknown");
   await expect(line.getByRole("heading")).toHaveText("Couldn't read the vehicles");
   await expect(list.locator("[data-vehicle]")).toHaveCount(0);
   await expect(list.locator("[data-fleet-now]")).toHaveCount(0);
+  // No Load more off the failed read: the old cursor would bring the last rows back as current.
+  await expect(list.getByRole("button", { name: "Load more" })).toHaveCount(0);
 });
 
 test("activity: a failed Refresh is said as one, and shows nothing from the last read", async ({ page }) => {
@@ -364,12 +375,15 @@ test("activity: a failed Refresh is said as one, and shows nothing from the last
   const feed = page.locator("[data-admin-activity]");
   const line = feed.locator("[data-status-line]");
   await expect(line).toHaveAttribute("data-status-line", "warn");
+  await expect(feed.getByRole("button", { name: "Load older" })).toBeVisible();
   await page.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   await line.getByRole("button", { name: "Refresh" }).click();
   await expect(line).toHaveAttribute("data-status-line", "unknown");
   await expect(line.getByRole("heading")).toHaveText("Couldn't refresh the activity");
   await expect(feed.locator("li")).toHaveCount(0);
   await expect(feed.locator("[data-load-failed]")).toHaveCount(0); // not worded as Load older
+  // No Load older off the failed read: the old cursor would bring the last items back as current.
+  await expect(feed.getByRole("button", { name: "Load older" })).toHaveCount(0);
 });
 
 test("phone: a failed Load more or Load older is said by its button, in view", async ({ browser }) => {

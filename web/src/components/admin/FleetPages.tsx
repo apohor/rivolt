@@ -70,7 +70,10 @@ export function VehiclesPage() {
       ? { tone: "unknown", text: q.isLoading || q.isFetching ? "Checking the vehicles…" : "No counts in this read" }
       : now.quiet > 0
         ? { tone: "warn", text: `${now.quiet} streamed ${now.quiet === 1 ? "vehicle has" : "vehicles have"} sent no data for ${hours} h` }
-        : { tone: "ok", text: now.streaming > 0 ? "Every streamed vehicle is sending data" : "No vehicle is streaming" };
+        : now.streaming === 0
+          ? // Same call as Pods and Status: nothing streaming is worth a look, not a green line.
+            { tone: "warn", text: "No vehicle is streaming" }
+          : { tone: "ok", text: "Every streamed vehicle is sending data" };
   return (
     <div data-admin-vehicles className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
       <StatusLine
@@ -78,7 +81,7 @@ export function VehiclesPage() {
         text={line.text}
         detail={now ? <span data-fleet-now className="tabular-nums">Now: {now.streaming} streaming · {now.driving} driving · {now.charging} charging</span> : line.detail}
       >
-        {line.tone === "warn" && f !== "quiet" && (
+        {now && now.quiet > 0 && f !== "quiet" && (
           <button type="button" className="adm-btn" data-kind="main" onClick={() => setFilter("quiet")}>
             Show them
           </button>
@@ -127,7 +130,8 @@ export function VehiclesPage() {
             })}
           </ul>
         )}
-        {q.hasNextPage && (
+        {/* No next page off a read that isn't shown: its cursor would bring the last read's rows back as current. */}
+        {q.hasNextPage && !stale && !q.isPlaceholderData && (
           <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className="adm-btn mt-3">
             {q.isFetchingNextPage ? "Loading…" : "Load more"}
           </button>
@@ -207,7 +211,8 @@ export function ActivityPage() {
             })}
           </ol>
         )}
-        {q.hasNextPage && (
+        {/* No older page off a read that isn't shown: its cursor would bring the last read's items back as current. */}
+        {q.hasNextPage && !stale && (
           <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className="adm-btn mt-3">
             {q.isFetchingNextPage ? "Loading…" : "Load older"}
           </button>
