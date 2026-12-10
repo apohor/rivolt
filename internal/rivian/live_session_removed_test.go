@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 )
 
@@ -52,12 +51,3 @@ func TestGetLiveSessionHistoryIsGone(t *testing.T) {
 		t.Error("getLiveSessionHistory is still a permit operation label")
 	}
 }
-
-// syncBuf is a bytes.Buffer safe for the logger goroutine and the test.
-type syncBuf struct {
-	mu sync.Mutex
-	b  bytes.Buffer
-}
-
-func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
-func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }

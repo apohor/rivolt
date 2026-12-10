@@ -2414,9 +2414,7 @@ func wakeWorthyTransition(prev, curr *State) bool {
 // chargingSessionSubscriber runs a WebSocket ChargingSession
 // subscription whenever the cached charger_state indicates an active
 // session (charging_active, charging_connecting, charging_complete).
-// Unlike the REST getLiveSessionHistory endpoint — which returns
-// active:false with zeroed payload for L1 / L2 / home AC — this
-// subscription pushes real telemetry (power, energy delivered, time
+// The subscription pushes real telemetry (power, energy delivered, time
 // elapsed/remaining, range added) for every session type the vehicle
 // reports, matching what the Rivian mobile app shows.
 //
@@ -3638,10 +3636,9 @@ func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, s
 		if prev.RivianChargerKnown {
 			sess.RivianChargerKnown = true
 		}
-		// Preserve Active once any source has set it true. The REST
-		// one-shot reports Active=false for home-AC sessions; without
-		// this guard it would briefly flip the WS-observed state to
-		// inactive.
+		// Preserve Active once any source has set it true, so a push
+		// that reports Active=false cannot briefly flip the
+		// WS-observed state to inactive.
 		if prev.Active {
 			sess.Active = true
 		}
