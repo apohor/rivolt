@@ -3,7 +3,6 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { backend, type AdminUserRow } from "../lib/api";
 import { Card, ErrorBox, Spinner } from "../components/ui";
-import { useUserActions } from "../components/admin/useUserActions";
 import { useUserCounts } from "../lib/adminUsersQuery";
 import UserPage from "./admin/UserPage";
 import { UsersList } from "../components/admin/UsersList";
@@ -124,7 +123,7 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
 }
 
 
-// The Users tab: the list, with each user's status and quick actions. A click (or the name link)
+// The Users tab: the list, with each user's status. A click (or the name link)
 // opens /admin/users/:id, the user's own page. The server searches, filters and pages, for the ?q and
 // ?f the list keeps in the URL; "Show more" loads the next page.
 function UsersPanel({ onOpen }: { onOpen: (id: string, from: string) => void }) {
@@ -139,31 +138,17 @@ function UsersPanel({ onOpen }: { onOpen: (id: string, from: string) => void }) 
     placeholderData: keepPreviousData,
   });
   const counts = useUserCounts();
-  const acts = useUserActions();
   const rows: AdminUserRow[] = useMemo(() => pages.data?.pages.flatMap((p) => p.users) ?? [], [pages.data]);
   if (pages.isLoading) return <Spinner />;
   if (pages.isError) return <ErrorBox title="Failed to load users" detail={String(pages.error)} />;
-  // The server refuses to demote, disable or delete the last admin; the list mirrors it by disabling the buttons.
-  const adminCount = counts.data?.active_admins ?? 0;
   return (
-    <div className="space-y-3">
-      <UsersList
-        rows={rows}
-        counts={pages.data?.pages[0]?.counts ?? counts.data}
-        loading={pages.isPlaceholderData}
-        more={pages.hasNextPage ? { loading: pages.isFetchingNextPage, load: () => void pages.fetchNextPage() } : null}
-        onSelect={onOpen}
-        busyID={acts.busyID}
-        adminCount={adminCount}
-        actions={{
-          sync: (u) => void acts.sync(u),
-          refresh: (u) => void acts.refreshSession(u),
-          toggleDisabled: (u) => void acts.toggleDisabled(u),
-          remove: (u) => void acts.remove(u),
-        }}
-      />
-      {acts.note && <p role="status" className="text-xs text-neutral-300">{acts.note}</p>}
-    </div>
+    <UsersList
+      rows={rows}
+      counts={pages.data?.pages[0]?.counts ?? counts.data}
+      loading={pages.isPlaceholderData}
+      more={pages.hasNextPage ? { loading: pages.isFetchingNextPage, load: () => void pages.fetchNextPage() } : null}
+      onSelect={onOpen}
+    />
   );
 }
 

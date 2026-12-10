@@ -80,7 +80,8 @@ func toSignupRequestRow(r signuprequests.Request) signupRequestRow {
 // when the admin site runs apart; else this install's own /admin, unless the admin is split off it (then no link:
 // the public site's /admin answers 404).
 func signupReviewURL(baseURL, adminURL string, adminDisabled bool) string {
-	if a := strings.TrimRight(strings.TrimSpace(adminURL), "/"); a != "" {
+	// RIVOLT_ADMIN_URL is the admin site's origin; one written with /admin on the end must not give /admin/admin.
+	if a := strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(adminURL), "/"), "/admin"); a != "" {
 		return a + "/admin/signups"
 	}
 	if b := strings.TrimRight(strings.TrimSpace(baseURL), "/"); b != "" && !adminDisabled {

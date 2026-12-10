@@ -62,12 +62,14 @@ test("390: tapping a card opens that user's page", async ({ browser }) => {
   await ctx.close();
 });
 
-test("a row's own controls keep their meaning: Disable does not open the user", async ({ browser }) => {
+test("the name link is the row's own control: it opens the user with the list to come back to", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 } });
   const page = await ctx.newPage();
-  const writes = await open(page);
-  await page.locator("[data-user-row=u5]").getByRole("button", { name: "Disable User 5" }).click();
-  await expect.poll(() => writes).toContain("disabled");
-  await expect(page).toHaveURL(/\/admin\/users$/); // still on the list
+  await open(page);
+  await expect(page.locator("[data-user-row]").getByRole("button")).toHaveCount(0); // no row buttons
+  await page.getByRole("link", { name: "Open User 5" }).click();
+  await expect(page).toHaveURL(/\/admin\/users\/u5$/);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/admin\/users$/);
   await ctx.close();
 });

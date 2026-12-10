@@ -61,24 +61,13 @@ for (const theme of ["dark", "light"] as const) {
       await expect(rowOf(page, "u5").locator("[data-col=purge]")).toContainText("warned");
       await expect(rowOf(page, "u1").locator("[data-col=purge]")).toHaveText("—");
       await expect(rowOf(page, "u1").locator("[data-col=receipts]")).toHaveText("Receipts on");
-      // The page itself never scrolls sideways. One list tree for every width: stacked rows with every
-      // action inside the screen on a phone, cells lined up under a header on a desktop.
+      // The page itself never scrolls sideways. One list tree for every width: stacked rows on a phone, cells
+      // lined up under a header on a desktop.
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+      // No buttons in the rows: the actions are on the user's page.
+      await expect(page.locator("[data-user-row]").getByRole("button")).toHaveCount(0);
       if (w === 390) {
         await expect(page.locator("[data-users-head]")).toBeHidden();
-        // Stacked: the actions sit below the status cells, not beside them.
-        const [stat, acts] = await Promise.all([
-          rowOf(page, "u2").locator("[data-col=rivian]").boundingBox(),
-          rowOf(page, "u2").getByRole("button", { name: "Delete quiet@example.com" }).boundingBox(),
-        ]);
-        expect(acts!.y).toBeGreaterThan(stat!.y + stat!.height);
-        for (const b of await rowOf(page, "u2").getByRole("button").all()) {
-          const box = (await b.boundingBox())!;
-          expect(box.x).toBeGreaterThanOrEqual(0);
-          expect(box.x + box.width).toBeLessThanOrEqual(390);
-        }
-        await expect(rowOf(page, "u2").getByRole("button", { name: "Delete quiet@example.com" })).toBeVisible();
-        await expect(rowOf(page, "u3").getByRole("button", { name: /^Refresh Rivian session/ })).toBeVisible();
       } else {
         await expect(page.locator("[data-users-head]")).toBeVisible();
         // Lined up: the status cells of a row share a top edge, and the header sits above them.
@@ -124,41 +113,6 @@ test("filter chips and search", async ({ page }) => {
   await expect.poll(() => ids()).toEqual(["u5"]);
   await page.getByRole("searchbox", { name: "Search users" }).fill("nobody");
   await expect(page.getByText("No users match.")).toBeVisible();
-});
-
-test("row actions: sync reports, disable posts, delete needs the typed name", async ({ page }) => {
-  await open(page);
-  const calls: string[] = [];
-  await page.route("**/api/admin/users/u2/sync-rivian", (r) => { calls.push("sync"); return r.fulfill({ json: { ok: true, vehicle_count: 2 } }); });
-  await page.route("**/api/admin/users/u2/disabled", (r) => { calls.push(`disabled ${r.request().postData()}`); return r.fulfill({ json: { ok: true } }); });
-  await page.route("**/api/admin/users/u2", (r) => {
-    if (r.request().method() !== "DELETE") return r.fallback();
-    calls.push("delete");
-    return r.fulfill({ json: { ok: true, idp: "ok" } });
-  });
-  await rowOf(page, "u2").getByRole("button", { name: "Sync quiet@example.com" }).click();
-  await expect(page.getByRole("status").filter({ hasText: "Synced: 2 vehicles on file for quiet@example.com." })).toBeVisible();
-  await rowOf(page, "u2").getByRole("button", { name: "Disable quiet@example.com" }).click();
-  await expect.poll(() => calls.some((c) => c.startsWith("disabled"))).toBe(true);
-  // Delete: asks, stays disabled until the exact name is typed, Cancel sends nothing.
-  await rowOf(page, "u2").getByRole("button", { name: "Delete quiet@example.com" }).click();
-  const dlg = page.locator("[data-typed-confirm]");
-  await expect(dlg.getByRole("button", { name: "Delete user" })).toBeDisabled();
-  await dlg.getByLabel(/Type/).fill("quiet@example");
-  await expect(dlg.getByRole("button", { name: "Delete user" })).toBeDisabled();
-  await dlg.getByRole("button", { name: "Cancel" }).click();
-  expect(calls.includes("delete")).toBe(false);
-  await rowOf(page, "u2").getByRole("button", { name: "Delete quiet@example.com" }).click();
-  await dlg.getByLabel(/Type/).fill("quiet@example.com");
-  await dlg.getByRole("button", { name: "Delete user" }).click();
-  await expect.poll(() => calls.includes("delete")).toBe(true);
-});
-
-test("the last admin can be neither disabled nor deleted", async ({ page }) => {
-  await open(page);
-  await expect(rowOf(page, "a1").getByRole("button", { name: "Disable Owner" })).toBeDisabled();
-  await expect(rowOf(page, "a1").getByRole("button", { name: "Delete Owner" })).toBeDisabled();
-  await expect(rowOf(page, "a1").getByRole("button", { name: /View as/ })).toHaveCount(0);
 });
 
 test("columns the API does not send yet show a dash, not a wrong answer", async ({ page }) => {

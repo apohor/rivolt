@@ -74,6 +74,16 @@ for (const theme of ["dark", "light"] as const) {
       const pg = onPage(page, "u2");
       await expect(pg.getByRole("heading", { name: "Quiet", level: 1 })).toBeVisible();
       await expect(pg).toContainText("quiet@example.com");
+      // The page opens like the rest of the admin site: what is wrong, with the fix, then the rows.
+      const line = pg.locator("[data-status-line]");
+      await expect(line).toHaveAttribute("data-status-line", "bad");
+      await expect(line.getByRole("heading")).toHaveText("Leased to a pod, but no data for 5 h");
+      await expect(line.getByRole("button", { name: "Sync Rivian" })).toBeVisible();
+      await expect(pg.locator("[data-row=recording]")).toHaveAttribute("data-tone", "bad");
+      await expect(pg.locator("[data-row=rivian]")).toContainText("connected · session 3h ago");
+      // The rest is in one Details block, closed until asked for.
+      await expect(pg.getByText("User ID")).toBeHidden();
+      await pg.locator("[data-user-details] > summary").click();
       await expect(pg.getByText("User ID")).toBeVisible();
       await expect(pg).toContainText("Connected · session 3h ago");
       await expect(pg.locator("[data-no-data-alert]")).toHaveText("Leased, no data 2h+");
@@ -140,6 +150,7 @@ test("asleep shows only on a vehicle a pod streams now, not on the account's oth
     ] } }));
   });
   const pg = onPage(page, "u2");
+  await pg.locator("[data-user-details] > summary").click();
   await expect(pg.locator("li", { hasText: "Alpha R1T" }).locator("[data-now=asleep]")).toHaveText("asleep");
   await expect(pg.locator("li", { hasText: "Bravo R1S" })).toBeVisible();
   await expect(pg.locator("[data-now=asleep]")).toHaveCount(1);
@@ -174,7 +185,7 @@ test("actions ask first: role, disable, then delete needs the typed email and re
   await acts.getByRole("button", { name: /Promote to admin/ }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect.poll(() => calls).toEqual([`role {"role":"admin"}`]);
-  await expect(page.getByRole("status")).toContainText("quiet@example.com is now an admin.");
+  await expect(page.getByRole("status").filter({ hasText: "quiet@example.com is now an admin." })).toBeVisible();
   await acts.getByRole("button", { name: /Disable account/ }).click();
   await expect(page.getByRole("alertdialog", { name: "Confirm" })).toContainText("Block Quiet from signing in?");
   await page.getByRole("button", { name: "Confirm" }).click();
@@ -330,4 +341,42 @@ test("390: server text is shown as text and long tokens never widen the page", a
   await expect(page.locator("[data-user-timeline] li")).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
   await ctx.close();
+});
+
+test("phone: a failed disable or delete says so next to its button, in view", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  const page = await ctx.newPage();
+  await open(page, "/admin/users/u2", async (p) => {
+    await p.route("**/api/admin/users/*/disabled", (r) => r.fulfill({ status: 500, json: { error: "database unavailable" } }));
+    await p.route("**/api/admin/users/u2", (r) => (r.request().method() === "DELETE" ? r.fulfill({ status: 500, json: { error: "database unavailable" } }) : r.fallback()));
+  });
+  const pg = onPage(page, "u2");
+  const danger = pg.locator("[data-danger-zone]");
+  await danger.getByRole("button", { name: "Disable account…" }).click();
+  await danger.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  const note = danger.locator("[data-action-note]");
+  await expect(note).toContainText("Update failed: database unavailable");
+  await expect(note).toBeInViewport();
+  await expect(pg.locator("[data-status-line] ~ [data-action-note]")).toHaveCount(0); // not up at the top
+  await danger.getByRole("button", { name: "Delete user…" }).click();
+  await danger.locator("[data-typed-confirm] input").fill("quiet@example.com");
+  await danger.getByRole("button", { name: "Delete user", exact: true }).click();
+  await expect(note).toContainText("Delete failed: database unavailable");
+  await expect(note).toBeInViewport();
+  await ctx.close();
+});
+
+test("a failed read of the account is ?, never OK, even with the last read cached", async ({ page }) => {
+  await open(page, "/admin/users/u2");
+  const pg = onPage(page, "u2");
+  const line = pg.locator("[data-status-line]");
+  await expect(pg.locator("[data-row]").first()).toBeVisible();
+  // The next read of the list fails: an action refreshes it.
+  await page.route((u) => u.pathname === "/api/admin/users", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await pg.locator("[data-danger-zone]").getByRole("button", { name: "Disable account…" }).click();
+  await pg.locator("[data-danger-zone]").getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  await expect(line).toHaveAttribute("data-status-line", "unknown");
+  await expect(line.getByRole("heading")).toHaveText("Can't read this account");
+  await expect(pg.getByRole("table", { name: "This account's health" })).toHaveCount(0);
+  await expect(pg.getByText("Everything looks OK for this account")).toHaveCount(0);
 });
