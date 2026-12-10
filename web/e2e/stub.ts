@@ -598,7 +598,7 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
         { id: "f1", username: "former-user@example.com", error: "identity provider returned 503", attempts: 2,
           failed_at: iso(86_400_000), last_tried: iso(3_600_000), account_exists: false },
         { id: "f2", username: "returned-user@example.com", error: "identity provider returned 503", attempts: 1,
-          failed_at: iso(86_400_000), last_tried: iso(7_200_000), account_exists: true },
+          failed_at: iso(86_400_000), last_tried: iso(7_200_000), account_exists: true, account_user_id: "33333333-3333-3333-3333-333333333333" },
       ]);
     }
     if (p === "/api/admin/users") return json(route, { users: [] });

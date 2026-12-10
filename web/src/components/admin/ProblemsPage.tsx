@@ -22,7 +22,7 @@ export function ProblemsPage() {
   const health = useQuery({ queryKey: ["admin", "health-summary"], queryFn: () => adminApi.adminHealthSummary(), refetchInterval: EVERY, retry: 0 });
   const errors = useQuery({ queryKey: ["admin", "fleet", "errors"], queryFn: fleet.errors, refetchInterval: EVERY, retry: 0 });
   const idp = useQuery({ queryKey: ["admin", "idp-failures"], queryFn: () => adminApi.adminIdpFailures(), refetchInterval: EVERY, retry: 0 });
-  const config = useQuery({ queryKey: ["admin", "config"], queryFn: () => adminApi.adminConfig(), retry: 0 });
+  const config = useQuery({ queryKey: ["admin", "config"], queryFn: () => adminApi.adminConfig(), refetchInterval: EVERY, retry: 0 });
   const retry = useMutation({
     mutationFn: (id: string) => adminApi.adminRetryIdpFailure(id),
     onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "idp-failures"] }),
@@ -72,7 +72,8 @@ export function ProblemsPage() {
 
   // Sign-in removals that failed after the account was deleted.
   if (idp.isError) unread.push("sign-in removal failures");
-  for (const f of idp.data ?? []) {
+  // A failed refetch keeps the last list in the cache: show none of it rather than rows that may be gone.
+  for (const f of idp.isError ? [] : (idp.data ?? [])) {
     const busy = retry.isPending && retry.variables === f.id;
     open.push({
       id: `idp-${f.id}`,
@@ -89,7 +90,7 @@ export function ProblemsPage() {
 
   // Settings whose stored value doesn't decode: the code reads them as off, or keeps the last value it read.
   if (config.isError || !config.data) unread.push("settings");
-  for (const it of config.data?.items ?? []) {
+  for (const it of config.isError ? [] : (config.data?.items ?? [])) {
     if (!it.malformed) continue;
     open.push({
       id: `setting-${it.name}`,
@@ -169,7 +170,12 @@ function IdpDetail({ f, failedAgain }: { f: IdpDeleteFailure; failedAgain: strin
       {f.account_exists && (
         <div className="text-xs adm-tone-warn">
           This person signed in again and has a Rivolt account. Delete that account instead of retrying:{" "}
-          <Link to={`/admin/users?q=${encodeURIComponent(f.username)}`} className={link}>find {f.username} in Users</Link>.
+          {f.account_user_id ? (
+            <Link to={`/admin/users/${f.account_user_id}`} className={link}>open {f.username}</Link>
+          ) : (
+            <Link to={`/admin/users?q=${encodeURIComponent(f.username)}`} className={link}>find {f.username} in Users</Link>
+          )}
+          .
         </div>
       )}
       {failedAgain !== null && <div role="status" className="text-xs adm-tone-warn">Still failing: {failedAgain}</div>}
