@@ -2640,6 +2640,7 @@ export type IdpDeleteFailure = {
   // True when the person signed back in and a Rivolt account exists
   // again: Retry isn't offered; delete that account instead.
   account_exists: boolean;
+  account_user_id?: string; // that account, when it exists
 };
 
 // AdminUserRow is one entry from GET /api/admin/users.
