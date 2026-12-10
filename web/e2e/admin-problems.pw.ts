@@ -47,7 +47,8 @@ test("one list: alerts, failed sign-in removals and an unreadable setting, each 
   await expect(row(page, "idp-f1").getByRole("button", { name: "Retry" })).toBeVisible();
   await expect(row(page, "idp-f2")).toContainText("Delete that account instead of retrying");
   await expect(row(page, "idp-f2").getByRole("button")).toHaveCount(0);
-  await expect(row(page, "idp-f2").getByRole("link", { name: "find returned-user@example.com in Users" })).toHaveAttribute("href", "/admin/users?q=returned-user%40example.com");
+  // That account by id: a search by name could match more than one.
+  await expect(row(page, "idp-f2").getByRole("link", { name: "open returned-user@example.com" })).toHaveAttribute("href", "/admin/users/33333333-3333-3333-3333-333333333333");
   await expect(row(page, "setting-rivian_receipts")).toHaveAttribute("data-tone", "unknown");
   await expect(row(page, "setting-rivian_receipts")).toContainText("Rivian receipts: the stored value doesn't decode");
   await expect(row(page, "setting-rivian_receipts").getByRole("link", { name: "Fix" })).toHaveAttribute("href", "/admin/settings");
@@ -74,4 +75,18 @@ test("nothing open reads No open problems", async ({ page }) => {
   await expect(page.locator("[data-status-line]")).toHaveAttribute("data-status-line", "ok");
   await expect(page.locator("[data-status-line]").getByRole("heading")).toHaveText("No open problems");
   await expect(page.locator("[data-row]")).toHaveCount(0);
+});
+
+test("a failed refetch drops the cached sign-in removal and settings rows instead of showing them as open", async ({ page }) => {
+  await page.clock.install();
+  await open(page);
+  await expect(row(page, "idp-f1")).toBeVisible();
+  await expect(row(page, "setting-rivian_receipts")).toBeVisible();
+  await page.route("**/api/admin/idp-delete-failures", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await page.route("**/api/admin/config", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await page.clock.runFor(31_000); // the next 30 s read
+  await expect(row(page, "idp-f1")).toHaveCount(0);
+  await expect(row(page, "setting-rivian_receipts")).toHaveCount(0);
+  await expect(page.locator("[data-status-line]")).toContainText("sign-in removal failures");
+  await expect(page.locator("[data-status-line]")).toContainText("settings");
 });

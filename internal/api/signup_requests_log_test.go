@@ -75,6 +75,8 @@ func TestSignupReviewURL(t *testing.T) {
 		{"https://home.example/", "", false, "https://home.example/admin/signups"},
 		{"", "", false, ""},
 		{"https://preview.rivolt.dev", " https://admin-preview.rivolt.dev ", true, "https://admin-preview.rivolt.dev/admin/signups"},
+		{"https://rivolt.dev", "https://admin.rivolt.dev/admin", true, "https://admin.rivolt.dev/admin/signups"},
+		{"https://rivolt.dev", "https://admin.rivolt.dev/admin/", true, "https://admin.rivolt.dev/admin/signups"},
 	} {
 		if got := signupReviewURL(c.base, c.admin, c.disabled); got != c.want {
 			t.Errorf("signupReviewURL(%q, %q, %v) = %q, want %q", c.base, c.admin, c.disabled, got, c.want)
