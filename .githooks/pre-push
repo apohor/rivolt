@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs `make precheck` before a push that changes Go code, so the source policy tests that most often turn a
+# first CI run red fail here in seconds. Enable with `make hooks`; skip once with `git push --no-verify`.
+set -e
+base=$(git merge-base HEAD origin/main 2>/dev/null || true)
+if [ -n "$base" ]; then
+  changed=$(git diff --name-only "$base" HEAD | grep -vE '^(web/|docs/|ios/|deploy/)|\.md$' || true)
+  [ -z "$changed" ] && exit 0
+fi
+exec make precheck
