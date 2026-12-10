@@ -637,6 +637,8 @@ jobs:
           # with no phone test, hence --pass-with-no-tests there (only: a chromium shard that runs nothing still
           # fails); --check fails unless every spec is in one shard.
           node scripts/e2e-shard.mjs --check ${{ matrix.total }}
+          # Pull requests run the dark test of each light/dark pair (dark is the main scheme); main runs both.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then export "$(sh scripts/e2e-dark-only.sh)"; fi
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=${{ matrix.project }} ${{ matrix.project == 'webkit' && '--pass-with-no-tests' || '' }}
 
       - name: Summary (flaky tests)
@@ -729,6 +731,8 @@ jobs:
           E2E_TIMINGS: e2e-timings/webkit.json
         run: |
           node scripts/e2e-shard.mjs --check ${{ matrix.total }}
+          # The dark test of each light/dark pair only (dark is the main scheme); main and nightly run both.
+          export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=webkit --pass-with-no-tests
 
       - name: Summary (flaky tests)
