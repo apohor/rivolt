@@ -19,7 +19,7 @@ export type StatusInputs = {
   errors?: FleetErrors | null;
   idpFailures?: number | null;
   pods?: AdminPods | null;
-  signups?: { pending: number; used?: number; limit?: number } | null;
+  signups?: { pending: number; used?: number; limit?: number; capUnread?: boolean } | null;
   grafana?: string;
 };
 
@@ -62,7 +62,7 @@ export function statusRows(x: StatusInputs): StatusRow[] {
   const unheld = x.pods && x.pods.unheld > 0 ? `${plural(x.pods.unheld, "vehicle", "vehicles")} lost their pod in the last hour` : "";
   rows.push({
     id: "streaming",
-    tone: worst(veh.tone, unheld ? "warn" : "ok"),
+    tone: worst(veh.tone, unheld ? "warn" : "ok", x.pods === null ? "unknown" : "ok"),
     label: "Streaming",
     text: [s.vehicles.status === "ok" ? `${s.vehicles.streaming} of ${s.vehicles.leased} leased vehicles wrote data in 10 min` : veh.detail, podText, unheld].filter(Boolean).join(" · "),
     action: { label: "Fleet", to: "/admin/fleet" },
@@ -127,9 +127,9 @@ export function statusRows(x: StatusInputs): StatusRow[] {
     const full = !!g && g.limit != null && g.used != null && g.used >= g.limit;
     rows.push({
       id: "signups",
-      tone: !g ? "unknown" : g.pending > 0 || full ? "warn" : "ok",
+      tone: !g ? "unknown" : worst(g.pending > 0 || full ? "warn" : "ok", g.capUnread ? "unknown" : "ok"),
       label: "Signups",
-      text: !g ? "unavailable" : [g.pending > 0 ? `${g.pending} waiting` : "none waiting", cap, full ? "the cap is reached: new signups wait" : ""].filter(Boolean).join(" · "),
+      text: !g ? "unavailable" : [g.pending > 0 ? `${g.pending} waiting` : "none waiting", cap, g.capUnread ? "the signup cap could not be read" : "", full ? "the cap is reached: new signups wait" : ""].filter(Boolean).join(" · "),
       action: { label: "Review", to: "/admin/signups" },
     });
   }
@@ -146,7 +146,7 @@ const PROBLEM_WORD: Record<string, string> = {
 
 // The status line: the worst row in words, with the one action that fits it. All OK reads "Everything is OK" with no
 // button; rows that could not be read never read as OK.
-export function statusLine(rows: StatusRow[], x: Pick<StatusInputs, "health" | "grafana">): StatusLineView {
+export function statusLine(rows: StatusRow[], x: Pick<StatusInputs, "health" | "grafana" | "signups">): StatusLineView {
   const tone = worst(...rows.map((r) => r.tone));
   if (tone === "ok") return { tone, text: "Everything is OK" };
   const hits = rows.filter((r) => r.tone === tone);
@@ -178,8 +178,10 @@ export function statusLine(rows: StatusRow[], x: Pick<StatusInputs, "health" | "
       return { tone, text: `${first.text.split(", ").length === 1 ? "An alert is" : "Alerts are"} firing${others}`, detail: first.text, ...(x.grafana ? { action: { label: "Open Grafana ↗", href: x.grafana } } : {}) };
     case "problems":
       return { tone, text: `Open problems${others}`, detail: first.text, action: { label: "Open Problems", to: "/admin/problems" } };
-    case "signups":
-      return { tone, text: `Signups are waiting${others}`, detail: first.text, action: { label: "Review signups", to: "/admin/signups" } };
+    case "signups": {
+      const waiting = !!x.signups && x.signups.pending > 0;
+      return { tone, text: `${waiting ? "Signups are waiting" : "The signup cap is reached"}${others}`, detail: first.text, action: waiting ? { label: "Review signups", to: "/admin/signups" } : { label: "Open Settings", to: SETTINGS } };
+    }
     default:
       return { tone, text: `${first.label} needs a look${others}`, detail: first.text, ...(first.action ? { action: first.action } : {}) };
   }

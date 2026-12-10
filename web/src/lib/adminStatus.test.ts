@@ -78,8 +78,24 @@ describe("admin status", () => {
     const x = all();
     x.signups = { pending: 0, used: 150, limit: 150 };
     expect(row(x, "signups")).toMatchObject({ tone: "warn", text: "none waiting · 150 of 150 accounts · the cap is reached: new signups wait" });
+    expect(view(x)).toMatchObject({ text: "The signup cap is reached", action: { label: "Open Settings", to: "/admin/settings" } });
     x.signups = null;
     expect(row(x, "signups").tone).toBe("unknown");
+  });
+
+  it("signups: an unreadable cap is ?, never OK", () => {
+    const x = all();
+    x.signups = { pending: 0, capUnread: true };
+    expect(row(x, "signups")).toMatchObject({ tone: "unknown", text: "none waiting · the signup cap could not be read" });
+    x.signups = { pending: 1, capUnread: true };
+    expect(row(x, "signups").tone).toBe("warn");
+  });
+
+  it("streaming: unreadable pods are ?, never OK", () => {
+    const x = all();
+    x.pods = null;
+    expect(row(x, "streaming")).toMatchObject({ tone: "unknown" });
+    expect(row(x, "streaming").text).toContain("pods unreadable");
   });
 
   it("streaming names the pods and the vehicles that lost theirs", () => {

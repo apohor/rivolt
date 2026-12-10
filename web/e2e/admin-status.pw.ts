@@ -159,6 +159,25 @@ test("a failed summary says so and can be tried again", async ({ page }) => {
   await expect(line(page).getByRole("button", { name: "Try again" })).toBeVisible();
 });
 
+test("a summary that fails after a good read does not keep the old OK on screen", async ({ page }) => {
+  await open(page);
+  await expect(line(page).getByRole("heading")).toHaveText("Everything is OK");
+  await page.route("**/api/admin/health-summary", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await line(page).getByRole("button", { name: "Refresh" }).click();
+  await expect(line(page).getByRole("heading")).toHaveText("Can't read the health summary");
+  await expect(line(page)).toHaveAttribute("data-status-line", "unknown");
+  await expect(line(page)).toContainText("Last read");
+  await expect(row(page, "rivian")).toHaveCount(0); // no row from the old read stays
+});
+
+test("an unreadable signup cap or pods list is ?, never OK", async ({ page }) => {
+  await open(page, { fail: ["/api/admin/signup-cap", "/api/admin/fleet/pods"] });
+  await expect(row(page, "signups")).toHaveAttribute("data-tone", "unknown");
+  await expect(row(page, "signups")).toContainText("the signup cap could not be read");
+  await expect(row(page, "streaming")).toHaveAttribute("data-tone", "unknown");
+  await expect(line(page)).toHaveAttribute("data-status-line", "unknown");
+});
+
 test("rivian: with no last-15-minutes part the row and the detail show the day only", async ({ page }) => {
   const s = healthy();
   s.rivian = { ...s.rivian, now: undefined };
