@@ -4,6 +4,7 @@ import (
 	"io/fs"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/apohor/rivolt/internal/iosapp"
@@ -72,10 +73,14 @@ func spaHandler(fsys fs.FS, assetMiss func()) http.Handler {
 		}
 		// A shared trip is the page most often opened by someone who isn't a user yet, often on an iPhone: it carries the Smart
 		// App Banner too. The tag holds only the app id; the token stays in the fragment, which the server never sees.
-		if isSharePagePath(r.URL.Path) && r.Method == http.MethodGet {
+		if isSharePagePath(r.URL.Path) && host == hostApp && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			if b, err := fs.ReadFile(fsys, "index.html"); err == nil {
+				b = injectAppBanner(b)
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
-				_, _ = w.Write(injectAppBanner(b))
+				w.Header().Set("Content-Length", strconv.Itoa(len(b)))
+				if r.Method == http.MethodGet {
+					_, _ = w.Write(b)
+				}
 				return
 			}
 		}

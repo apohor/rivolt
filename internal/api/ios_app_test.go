@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -115,6 +116,14 @@ func TestIOSAppBannerOnSharedTrip(t *testing.T) {
 		if strings.Contains(b, `rel="canonical"`) {
 			t.Errorf("%s: shared page gained SEO tags", p)
 		}
+	}
+	head := httptest.NewRecorder()
+	h.ServeHTTP(head, httptest.NewRequest(http.MethodHead, "http://rivolt.dev/s", nil))
+	if get := seoGet(t, h, "rivolt.dev", "/s"); head.Code != http.StatusOK || head.Body.Len() != 0 || head.Header().Get("Content-Length") != strconv.Itoa(get.Body.Len()) {
+		t.Errorf("HEAD /s = %d, body %d bytes, Content-Length %q; GET body is %d bytes", head.Code, head.Body.Len(), head.Header().Get("Content-Length"), get.Body.Len())
+	}
+	if b := seoGet(t, h, hostDemo, "/s").Body.String(); strings.Contains(b, "apple-itunes-app") {
+		t.Error("the demo host's /s carries the banner tag")
 	}
 	t.Setenv("RIVOLT_IOS_APP_URL", "https://testflight.apple.com/join/AbCdEf12")
 	if b := seoGet(t, h, "rivolt.dev", "/s").Body.String(); strings.Contains(b, "apple-itunes-app") {
