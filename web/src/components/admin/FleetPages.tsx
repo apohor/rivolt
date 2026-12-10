@@ -1,18 +1,18 @@
-import { useMemo, useRef } from "react";
+import { useMemo, useRef, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { agoFrom } from "../../lib/adminFormat";
-import { activityText, fleet, VEHICLE_FILTERS, vehicleFilter, vehicleName, type ActivityItem } from "../../lib/adminFleet";
+import { activityText, fleet, VEHICLE_FILTERS, vehicleFilter, vehicleName, type ActivityItem, type AdminVehicleRow } from "../../lib/adminFleet";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
-import { Card, ErrorBox, Spinner } from "../ui";
+import { MARK, Section, StatusLine, type AdminTone } from "./kit";
+import { Spinner } from "../ui";
 
-// The admin site's fleet pages: every vehicle (/admin/fleet/vehicles) and what happened across all accounts in the
-// last day (/admin/fleet/activity); what is failing now is on Problems. Owners are shown by name, looked up only for the
-// rows on screen, and each links to that user's page.
+// The admin site's fleet tabs in the /dr page's shape: every vehicle (Fleet › Vehicles) and what happened across all
+// accounts in the last day (Fleet › Activity), each under a status line; what is failing now is on Problems. Owners
+// are shown by name, looked up only for the rows on screen, and each links to that user's page.
 
-const errText = (e: unknown) => String((e as Error).message);
-const link = "text-emerald-300 underline underline-offset-2";
-const moreBtn = "mt-3 rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-40";
+const errText = (e: unknown) => String((e as Error | null)?.message ?? "");
+const link = "text-[var(--adm-act)] underline-offset-2 hover:underline";
 
 function Owner({ id, names }: { id: string; names: ReturnType<typeof useUsersByIds>["byId"] }) {
   const u = names.get(id);
@@ -23,9 +23,24 @@ function Owner({ id, names }: { id: string; names: ReturnType<typeof useUsersByI
   );
 }
 
-function Badge({ tone, children }: { tone: "ok" | "bad" | "info"; children: React.ReactNode }) {
-  const c = tone === "ok" ? "border-emerald-800 text-emerald-300" : tone === "bad" ? "border-rose-700 bg-rose-950/50 text-rose-200" : "border-sky-800 text-sky-300";
-  return <span className={`rounded-full border px-2 py-0.5 text-[11px] ${c}`}>{children}</span>;
+// A failed read under rows that stay: said once, in words, with the reason.
+function LoadFailed({ what, e }: { what: string; e: unknown }) {
+  return (
+    <p role="alert" className="adm-card adm-tone-bad mb-3 text-sm">
+      Couldn't load {what}: {errText(e)}
+    </p>
+  );
+}
+
+function Tag({ tone, children }: { tone: AdminTone; children: ReactNode }) {
+  return <span className={`adm-chip adm-tone-${tone}`}>{children}</span>;
+}
+
+// A vehicle's mark: LOOK when it streams but sent nothing for 2 h, OK when it streams, OFF when no pod streams it.
+function vehicleTone(v: AdminVehicleRow): { tone: AdminTone; mark: string } {
+  if (v.quiet) return { tone: "warn", mark: MARK.warn };
+  if (v.streaming) return { tone: "ok", mark: MARK.ok };
+  return { tone: "unknown", mark: "OFF" };
 }
 
 export function VehiclesPage() {
@@ -39,68 +54,89 @@ export function VehiclesPage() {
     placeholderData: keepPreviousData,
     retry: 0,
   });
+  // How many streamed vehicles sent nothing lately: the same count Problems shows, for the line's verdict.
+  const errors = useQuery({ queryKey: ["admin", "fleet", "errors"], queryFn: fleet.errors, refetchInterval: 30_000, retry: 0 });
   const rows = useMemo(() => q.data?.pages.flatMap((p) => p.vehicles) ?? [], [q.data]);
   const names = useUsersByIds(rows.map((v) => v.user_id)).byId;
   const now = q.data?.pages[0]?.now;
+  const quiet = errors.data ? (errors.data.kinds.find((k) => k.kind === "no_data")?.count ?? 0) : undefined;
+  const hours = errors.data?.no_data_after_hours ?? 2;
+  const setFilter = (id: string) => setParams(id === "all" ? {} : { f: id }, { replace: true });
+
+  const line: { tone: AdminTone; text: string } = errors.isError || quiet === undefined
+    ? { tone: "unknown", text: errors.isLoading ? "Checking the vehicles…" : "Couldn't read which vehicles are quiet" }
+    : quiet > 0
+      ? { tone: "warn", text: `${quiet} streamed ${quiet === 1 ? "vehicle has" : "vehicles have"} sent no data for ${hours} h` }
+      : { tone: "ok", text: "Every streamed vehicle is sending data" };
   return (
-    <Card title="Vehicles">
-      <div data-admin-vehicles className="min-w-0 space-y-3 text-sm [overflow-wrap:anywhere]">
-        {now && (
-          <p data-fleet-now className="tabular-nums text-neutral-300">
-            Now: {now.streaming} streaming · {now.driving} driving · {now.charging} charging
-          </p>
+    <div data-admin-vehicles className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+      <StatusLine
+        tone={line.tone}
+        text={line.text}
+        detail={now ? <span data-fleet-now className="tabular-nums">Now: {now.streaming} streaming · {now.driving} driving · {now.charging} charging</span> : undefined}
+      >
+        {line.tone === "warn" && f !== "quiet" && (
+          <button type="button" className="adm-btn" data-kind="main" onClick={() => setFilter("quiet")}>
+            Show them
+          </button>
         )}
-        <div className="flex flex-wrap gap-2">
+      </StatusLine>
+      <Section title="Vehicles" id="fleet-vehicles">
+        <div className="mb-3 flex flex-wrap gap-2">
           {VEHICLE_FILTERS.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              aria-pressed={f === c.id}
-              onClick={() => setParams(c.id === "all" ? {} : { f: c.id }, { replace: true })}
-              className={`rounded-full border px-2.5 py-1 text-xs ${f === c.id ? "border-emerald-600 bg-emerald-950/50 text-emerald-200" : "border-neutral-700 text-neutral-300 hover:border-neutral-500"}`}
-            >
+            <button key={c.id} type="button" aria-pressed={f === c.id} onClick={() => setFilter(c.id)} className="adm-chip adm-filter">
               {c.label}
             </button>
           ))}
         </div>
-        {(q.isLoading || (q.isFetching && q.isPlaceholderData)) && <Spinner />}
-        {q.isError && <ErrorBox title="Couldn't load the vehicles" detail={errText(q.error)} />}
-        {q.data && rows.length === 0 && <p className="text-neutral-400">No vehicles match.</p>}
-        <ul aria-label="Vehicles" className="divide-y divide-neutral-800">
-          {rows.map((v) => (
-            <li key={v.id} data-vehicle={v.rivian_id} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
-              <div className="min-w-0">
-                <span className="text-neutral-100 [overflow-wrap:anywhere]">{vehicleName(v)}</span>
-                <span className="block min-w-0 text-xs text-neutral-400 [overflow-wrap:anywhere]">
-                  <Owner id={v.user_id} names={names} /> · added {agoFrom(v.created_at)}
-                </span>
-              </div>
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className={v.quiet ? "text-rose-300" : "text-neutral-300"} title={v.last_data_at ?? ""}>
-                  {v.last_data_at ? `data ${agoFrom(v.last_data_at)}` : "no data yet"}
-                </span>
-                {v.streaming ? <Badge tone="ok">streaming{v.pod ? ` · ${v.pod}` : ""}</Badge> : <span className="text-neutral-500">not streaming</span>}
-                {v.quiet && <Badge tone="bad">no data 2h+</Badge>}
-                {v.driving && <Badge tone="info">driving</Badge>}
-                {v.open_charge && <Badge tone="info">charging</Badge>}
-                {v.streaming && v.power_state === "sleep" && !v.driving && !v.open_charge && <span className="text-neutral-400">asleep</span>}
-                {v.sleep_safe && <Badge tone="info">sleep-safe</Badge>}
-              </div>
-            </li>
-          ))}
-        </ul>
+        {(q.isLoading || (q.isFetching && q.isPlaceholderData)) && (
+          <div data-loading>
+            <Spinner />
+          </div>
+        )}
+        {q.isError && <LoadFailed what="the vehicles" e={q.error} />}
+        {q.data && rows.length === 0 && <p className="text-sm text-[var(--adm-label)]">No vehicles match.</p>}
+        {rows.length > 0 && (
+          <ul aria-label="Vehicles" className="adm-card adm-list">
+            {rows.map((v) => {
+              const t = vehicleTone(v);
+              return (
+                <li key={v.id} data-vehicle={v.rivian_id} data-tone={t.tone}>
+                  <span className={`adm-m adm-tone-${t.tone}`}>{t.mark}</span>
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[var(--adm-ink)] [overflow-wrap:anywhere]">{vehicleName(v)}</span>
+                    <span className="block min-w-0 text-xs text-[var(--adm-label)] [overflow-wrap:anywhere]">
+                      <Owner id={v.user_id} names={names} /> · added {agoFrom(v.created_at)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className={v.quiet ? "adm-tone-warn" : ""} title={v.last_data_at ?? ""}>
+                      {v.last_data_at ? `data ${agoFrom(v.last_data_at)}` : "no data yet"}
+                    </span>
+                    {v.streaming ? <Tag tone="ok">streaming{v.pod ? ` · ${v.pod}` : ""}</Tag> : <span className="text-[var(--adm-label)]">not streaming</span>}
+                    {v.quiet && <Tag tone="warn">no data {hours}h+</Tag>}
+                    {v.driving && <Tag tone="act">driving</Tag>}
+                    {v.open_charge && <Tag tone="act">charging</Tag>}
+                    {v.streaming && v.power_state === "sleep" && !v.driving && !v.open_charge && <span className="text-[var(--adm-label)]">asleep</span>}
+                    {v.sleep_safe && <Tag tone="unknown">sleep-safe</Tag>}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {q.hasNextPage && (
-          <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className={moreBtn}>
+          <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className="adm-btn mt-3">
             {q.isFetchingNextPage ? "Loading…" : "Load more"}
           </button>
         )}
-      </div>
-    </Card>
+      </Section>
+    </div>
   );
 }
 
-const kindTone: Record<string, string> = { signup: "border-emerald-800", drive: "border-neutral-700", charge: "border-sky-800", import: "border-neutral-700" };
-const bad = (it: ActivityItem) => it.kind === "import" && !!it.detail?.failed;
+const kindTone: Record<string, AdminTone> = { signup: "ok", drive: "unknown", charge: "act", import: "unknown" };
+const failed = (it: ActivityItem) => it.kind === "import" && !!it.detail?.failed;
 
 export function ActivityPage() {
   const q = useInfiniteQuery({
@@ -123,39 +159,56 @@ export function ActivityPage() {
     });
   };
   const hours = q.data?.pages[0]?.window_hours ?? 24;
+  const bad = items.filter(failed).length;
+  const line: { tone: AdminTone; text: string } = q.isError && !q.data
+    ? { tone: "unknown", text: "Couldn't load the activity" }
+    : bad > 0
+      ? { tone: "warn", text: `${bad} ${bad === 1 ? "import" : "imports"} failed in the last ${hours} h` }
+      : { tone: "act", text: `What happened in the last ${hours} h` };
   return (
-    <Card
-      title="Live activity"
-      actions={
-        <button type="button" aria-disabled={q.isFetching} onClick={refresh} className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:border-neutral-500 aria-disabled:opacity-40">
+    <div data-admin-activity className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+      <StatusLine
+        tone={line.tone}
+        text={line.text}
+        detail={q.isError && !q.data ? errText(q.error) : `Signups, drives, charges and imports across every account, newest first.${bad > 0 ? " Failed imports are marked." : ""}`}
+      >
+        {bad > 0 && (
+          <Link to="/admin/problems" className="adm-btn" data-kind="main">
+            Open Problems
+          </Link>
+        )}
+        <button type="button" aria-disabled={q.isFetching} onClick={refresh} className="adm-btn aria-disabled:opacity-50">
           {q.isFetching && !q.isFetchingNextPage ? "Refreshing…" : "Refresh"}
         </button>
-      }
-    >
-      <div data-admin-activity className="min-w-0 text-sm [overflow-wrap:anywhere]">
-        <p className="mb-2 text-xs text-neutral-400">Signups, drives, charges and imports across every account in the last {hours} h, newest first.</p>
+      </StatusLine>
+      <Section title="Activity" id="fleet-activity">
         {q.isLoading && <Spinner />}
-        {q.isError && <ErrorBox title="Couldn't load the activity" detail={errText(q.error)} />}
-        {q.data && items.length === 0 && <p className="text-neutral-400">Nothing in the last {hours} h.</p>}
-        <ol aria-label="Activity, newest first" className="space-y-1">
-          {items.map((it) => (
-            <li key={`${it.kind}/${it.key}`} data-kind={it.kind} className={`flex flex-wrap items-baseline gap-x-3 border-l-2 pl-3 ${bad(it) ? "border-rose-700 text-rose-200" : `${kindTone[it.kind] ?? "border-neutral-700"} text-neutral-200`}`}>
-              <time dateTime={it.at} title={new Date(it.at).toLocaleString()} className="w-16 shrink-0 text-xs text-neutral-400">
-                {agoFrom(it.at)}
-              </time>
-              <span className="min-w-0 [overflow-wrap:anywhere]">{activityText(it)}</span>
-              <span className="min-w-0 text-xs [overflow-wrap:anywhere]">
-                <Owner id={it.user_id} names={names} />
-              </span>
-            </li>
-          ))}
-        </ol>
+        {q.isError && q.data && <LoadFailed what="older activity" e={q.error} />}
+        {q.data && items.length === 0 && <p className="text-sm text-[var(--adm-label)]">Nothing in the last {hours} h.</p>}
+        {items.length > 0 && (
+          <ol aria-label="Activity, newest first" className="adm-card adm-list">
+            {items.map((it) => {
+              const tone = failed(it) ? "bad" : (kindTone[it.kind] ?? "unknown");
+              return (
+                <li key={`${it.kind}/${it.key}`} data-kind={it.kind} data-tone={tone}>
+                  <time dateTime={it.at} title={new Date(it.at).toLocaleString()} className="w-16 shrink-0 text-xs text-[var(--adm-label)]">
+                    {agoFrom(it.at)}
+                  </time>
+                  <span className={`min-w-0 flex-1 [overflow-wrap:anywhere] ${tone === "bad" ? "adm-tone-bad" : "text-[var(--adm-ink)]"}`}>{activityText(it)}</span>
+                  <span className="min-w-0 text-xs [overflow-wrap:anywhere]">
+                    <Owner id={it.user_id} names={names} />
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
         {q.hasNextPage && (
-          <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className={moreBtn}>
+          <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className="adm-btn mt-3">
             {q.isFetchingNextPage ? "Loading…" : "Load older"}
           </button>
         )}
-      </div>
-    </Card>
+      </Section>
+    </div>
   );
 }

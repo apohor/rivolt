@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isRunning, podNotes, podSummary, summaryLine, type AdminPod, type AdminPods } from "./adminPods";
+import { isRunning, podNotes, podsLine, podSummary, podTone, summaryLine, type AdminPod, type AdminPods } from "./adminPods";
 
 const pod = (more: Partial<AdminPod>): AdminPod => ({ pod: "p", draining: false, vehicles: 0, accounts: 0, moved_in: 0, late: 0, seen_at: "2026-12-07T03:00:00Z", ...more });
 const pods = (list: AdminPod[]): AdminPods => ({ pods: list, unheld: 0, seen_within_seconds: 120, moved_within_hours: 1 });
@@ -41,5 +41,25 @@ describe("podNotes", () => {
     const now = Date.parse("2026-12-07T03:10:00Z");
     expect(podNotes(pod({ stale: true }), now)).toEqual([{ text: "stopped registering, last seen 10m ago", tone: "warn" }]);
     expect(podNotes(pod({ stale: true, seen_at: undefined }), now)).toEqual([{ text: "not registered", tone: "warn" }]);
+  });
+});
+
+describe("podsLine", () => {
+  it("puts vehicles that lost their pod first, then no running pod, then pods to look at", () => {
+    expect(podsLine({ ...pods([pod({ vehicles: 2 }), pod({ late: 1 })]), unheld: 2 })).toMatchObject({ tone: "bad", text: "2 vehicles are not streamed", toVehicles: true });
+    expect(podsLine(pods([pod({ vehicles: 3, draining: true })]))).toMatchObject({ tone: "bad", text: "No running pod" });
+    const l = podsLine(pods([pod({ pod: "a", vehicles: 2 }), pod({ pod: "b", vehicles: 1, late: 1 })]));
+    expect(l).toMatchObject({ tone: "warn", text: "1 pod needs a look" });
+    expect(l.detail).toContain("b: 1 lease renewed late");
+  });
+  it("is OK with every pod fine, draining included, and says when none streams", () => {
+    expect(podsLine(pods([pod({ pod: "a", vehicles: 2 }), pod({ pod: "c", draining: true })]))).toMatchObject({ tone: "ok", text: "Streaming looks OK" });
+    expect(podsLine(pods([]))).toMatchObject({ tone: "warn", text: "No pod is streaming", detail: "No vehicle lost its pod in the last hour." });
+  });
+  it("marks a draining pod apart, and LOOK only for a pod that needs one", () => {
+    expect(podTone(pod({}))).toBe("ok");
+    expect(podTone(pod({ draining: true }))).toBe("unknown");
+    expect(podTone(pod({ draining: true, late: 1 }))).toBe("warn");
+    expect(podTone(pod({ seen_at: undefined }))).toBe("warn");
   });
 });

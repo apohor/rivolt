@@ -151,7 +151,10 @@ test("activity: newest first with owners, a failed import marked, Load older pas
   const calls = await open(page, "/admin/fleet/activity");
   const feed = page.locator("[data-admin-activity]");
   await expect(feed.locator("li")).toHaveText([/Charge · 41 min · charging active.*Owner/, /Drive · 23 min.*Quiet/, /Import from electrafi · failed.*Reauth/]);
-  await expect(feed.locator("li[data-kind=import]")).toHaveClass(/border-rose-700/);
+  await expect(feed.locator("li[data-kind=import]")).toHaveAttribute("data-tone", "bad");
+  await expect(feed.locator("[data-status-line]")).toHaveAttribute("data-status-line", "warn");
+  await expect(feed.locator("[data-status-line]").getByRole("heading")).toHaveText("1 import failed in the last 24 h");
+  await expect(feed.locator("[data-status-line]").getByRole("link", { name: "Open Problems" })).toHaveAttribute("href", "/admin/problems");
   await feed.getByRole("button", { name: "Load older" }).click();
   await expect(feed.locator("li").last()).toContainText("Signed up");
   expect(calls).toContain(`activity before 2026-01-01T00:00:00Z~import~${CUR}`);
@@ -218,7 +221,7 @@ test("each page's error state says so and passes axe", async ({ page }) => {
   });
   for (const [url, sel, title] of [["/admin/fleet/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/fleet/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/problems", "[data-admin-problems]", "Couldn't read: fleet errors."]]) {
     await page.goto(url);
-    const box = url === "/admin/problems" ? page.locator(sel).getByRole("status") : page.locator(sel).getByRole("alert");
+    const box = page.locator(sel).locator("[role=status], [role=alert]").filter({ hasText: title });
     await expect(box).toContainText(title);
     await expect(box).toContainText("boom");
     await axe(page);
@@ -324,6 +327,24 @@ test("390: long unbroken names and texts never widen the page", async ({ browser
   await ctx.close();
 });
 
+test("vehicles: the line counts quiet vehicles and Show them filters to them; none quiet reads OK", async ({ page }) => {
+  await open(page, "/admin/fleet/vehicles");
+  const list = page.locator("[data-admin-vehicles]");
+  const line = list.locator("[data-status-line]");
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+  await expect(line.getByRole("heading")).toHaveText("1 streamed vehicle has sent no data for 2 h");
+  await line.getByRole("button", { name: "Show them" }).click();
+  await expect(page).toHaveURL(/f=quiet/);
+  await expect(list.getByRole("button", { name: "No data" })).toHaveAttribute("aria-pressed", "true");
+  await expect(line.getByRole("button", { name: "Show them" })).toHaveCount(0);
+  await expect(list.locator("[data-vehicle=v2]")).toHaveAttribute("data-tone", "warn");
+  await page.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [] } }));
+  await page.goto("/admin/fleet/vehicles");
+  await expect(line).toHaveAttribute("data-status-line", "ok");
+  await expect(line.getByRole("heading")).toHaveText("Every streamed vehicle is sending data");
+  await axe(page);
+});
+
 test("vehicles: switching the filter shows it is loading", async ({ page }) => {
   await open(page, "/admin/fleet/vehicles", async (p) => {
     await p.route("**/api/admin/vehicles?**", async (r) => {
@@ -334,15 +355,20 @@ test("vehicles: switching the filter shows it is loading", async ({ page }) => {
   const list = page.locator("[data-admin-vehicles]");
   await expect(list.locator("[data-vehicle]")).toHaveCount(2);
   await list.getByRole("button", { name: "Charging" }).click();
-  await expect(list.getByRole("status")).toBeVisible();
-  await expect(list.getByRole("status")).toHaveCount(0);
+  await expect(list.locator("[data-loading]")).toBeVisible();
+  await expect(list.locator("[data-loading]")).toHaveCount(0);
 });
 
 test("pods: streaming by pod shows each pod's share against the even split, and the vehicles that lost their pod", async ({ page }) => {
   await open(page, "/admin/fleet");
   const card = page.locator("[data-admin-pods]");
   await expect(card.locator("[data-pods-summary]")).toHaveText("8 vehicles on 2 running pods, even split 4 each");
-  await expect(card.getByRole("list", { name: "Pods" }).getByRole("listitem")).toHaveCount(3);
+  await expect(card.getByRole("table", { name: "Pods" }).getByRole("row")).toHaveCount(3);
+  await expect(card.locator("[data-status-line]")).toHaveAttribute("data-status-line", "bad");
+  await expect(card.locator("[data-status-line]").getByRole("heading")).toHaveText("2 vehicles are not streamed");
+  await card.locator("[data-status-line]").getByRole("link", { name: "Open Vehicles" }).click();
+  await expect(page).toHaveURL(/\/admin\/fleet\/vehicles$/);
+  await page.goBack();
   const first = card.locator("[data-pod=rivolt-api-7c9f6d8b5-x2kqz]");
   await expect(first).toContainText("5 vehicles · 4 accounts");
   await expect(first).toContainText("2 taken in the last hour");
@@ -367,10 +393,11 @@ test("pods: with no pod streaming and nothing lost, the pods card says so; a fai
     await p.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: { seen_within_seconds: 120, moved_within_hours: 1, unheld: 0, pods: [] } }));
   });
   const card = page.locator("[data-admin-pods]");
-  await expect(card).toContainText("No pod is streaming.");
+  await expect(card.locator("[data-status-line]").getByRole("heading")).toHaveText("No pod is streaming");
   await expect(card.locator("[data-pods-unheld]")).toHaveText("No vehicle lost its pod in the last hour.");
   await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   await page.reload();
-  await expect(card.getByRole("alert")).toContainText("Couldn't load the pods");
+  await expect(card.locator("[data-status-line]")).toHaveAttribute("data-status-line", "unknown");
+  await expect(card.locator("[data-status-line]").getByRole("heading")).toHaveText("Couldn't load the pods");
   await axe(page);
 });
