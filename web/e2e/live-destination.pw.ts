@@ -16,6 +16,19 @@ async function stub(page: import("@playwright/test").Page, scenario: NowScenario
   await page.route(`**/api/state/${VEHICLE_ID}`, (r) => r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(state) }));
 }
 
+// The page's timers run on Playwright's clock (stubApi pins it), so a test that waits on the 5 s live-destination poll
+// steps the clock one poll at a time instead of waiting it out: a few seconds a test instead of 20 to 26.
+const POLL_MS = 5_000;
+async function stepUntil(page: import("@playwright/test").Page, done: () => boolean | Promise<boolean>, what: string) {
+  for (let i = 0; i < 20 && !(await done()); i++) {
+    await page.clock.fastForward(POLL_MS);
+    // Lets the request the poll started reach the route and its answer render.
+    await page.waitForTimeout(150);
+  }
+  expect(await done(), what).toBe(true);
+}
+const shown = async (page: import("@playwright/test").Page) => (await page.getByTestId("live-destination").count()) > 0;
+
 test("a trip: the row says where, how far and when; the pin is on the map", async ({ page }) => {
   await stub(page, "driving", { designPreview: ["live_v2", "live_destination"], liveDestination: "trip" });
   await page.goto("/live");
@@ -162,11 +175,12 @@ test("three failed reads in a row drop the trip; the next good read brings it ba
   await page.goto("/live");
   await expect(page.getByTestId("live-destination")).toBeVisible();
   // Reads 2 and 3 failed: still shown. Read 4 is the third in a row.
-  await expect.poll(() => n, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+  await stepUntil(page, () => n >= 3, "reads 2 and 3 asked");
   await expect(page.getByTestId("live-destination")).toBeVisible();
-  await expect(page.getByTestId("live-destination")).toHaveCount(0, { timeout: 30_000 });
+  await stepUntil(page, async () => !(await shown(page)), "the trip dropped after three failed reads");
   expect(n).toBeGreaterThanOrEqual(4);
-  await expect(page.getByTestId("live-destination")).toBeVisible({ timeout: 20_000 });
+  await stepUntil(page, () => shown(page), "the trip back after a good read");
+  await expect(page.getByTestId("live-destination")).toBeVisible();
 });
 
 test("feature off: the waiting card keeps its line and draws no map", async ({ page }) => {
@@ -189,6 +203,6 @@ test("a 429 is not off: the trip stays and it keeps asking", async ({ page }) =>
   });
   await page.goto("/live");
   await expect(page.getByTestId("live-destination")).toBeVisible();
-  await expect.poll(() => n, { timeout: 30_000 }).toBeGreaterThanOrEqual(5);
+  await stepUntil(page, () => n >= 5, "five reads, two of them 429");
   await expect(page.getByTestId("live-destination")).toBeVisible();
 });

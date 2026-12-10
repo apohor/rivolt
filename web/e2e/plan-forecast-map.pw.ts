@@ -140,10 +140,12 @@ test("a plan without times: no scrubber, no false line, the live radar as before
 });
 
 test("a blip on the hours is asked again within a minute", async ({ page }) => {
-  test.setTimeout(90000);
   const seen = await open(page, { flaky: true });
   await expect(page.locator("[data-forecast-line]")).toHaveText("Forecast unavailable");
-  await expect(slider(page)).toBeVisible({ timeout: 60000 });
+  // The page asks again 30 s after a blip (TripRouteMap). Its timers run on Playwright's clock (stubApi pins it), so
+  // step past the wait instead of sitting through it.
+  await page.clock.fastForward(31_000);
+  await expect(slider(page)).toBeVisible();
   expect(seen.hoursCalls()).toBe(2);
 });
 
