@@ -65,8 +65,8 @@ type LiveClient struct {
 
 	httpClient *http.Client
 	endpoint   string
-	// chargingEndpoint overrides DefaultChargingEndpoint for the receipts
-	// calls (tests point it at a stub gateway).
+	// chargingEndpoint overrides the receipts and charging-probe endpoints for
+	// tests (they point it at a stub gateway).
 	chargingEndpoint string
 	// wsEndpointOverride points the WebSocket dial somewhere else (tests).
 	wsEndpointOverride string
@@ -562,7 +562,7 @@ func (c *LiveClient) WithEndpoint(url string) *LiveClient {
 	return c
 }
 
-// WithChargingEndpoint points the charging gateway (session history, receipts) at another URL.
+// WithChargingEndpoint points the receipts calls and the charging probes at another URL.
 // Only the forward e2e test binary calls it (cmd/rivolt/rivian_endpoint_e2e.go).
 func (c *LiveClient) WithChargingEndpoint(url string) *LiveClient {
 	c.chargingEndpoint = url
@@ -1511,8 +1511,8 @@ func (c *LiveClient) StateRaw(ctx context.Context, vehicleID string) (map[string
 	return data, nil
 }
 
-// DefaultChargingEndpoint is the chrg/user charging endpoint the receipts calls and the admin
-// charging probes use. The Rivian app does not call it.
+// DefaultChargingEndpoint is the chrg/user charging endpoint; only the admin charging probes
+// read it. The Rivian app does not call it.
 const DefaultChargingEndpoint = "https://rivian.com/api/gql/chrg/user/graphql"
 
 // ChargingSchemaProbe runs an introspection query against the charging
@@ -1534,7 +1534,7 @@ func (c *LiveClient) ChargingSchemaProbe(ctx context.Context) (map[string]any, e
     }
   }
 }`
-	data, err := doGraphQLAt[map[string]any](ctx, c, c.receiptsEndpoint(), graphQLRequest{
+	data, err := doGraphQLAt[map[string]any](ctx, c, c.chargingProbeEndpoint(), graphQLRequest{
 		OperationName: "__Introspect",
 		Query:         q,
 	}, c.authHeaders())
@@ -1577,7 +1577,7 @@ func (c *LiveClient) ChargingFieldProbeWithSelection(ctx context.Context, field,
 	if err := checkPermit(ctx, "Probe"); err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.receiptsEndpoint(), bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.chargingProbeEndpoint(), bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}

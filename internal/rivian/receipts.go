@@ -9,7 +9,7 @@ import (
 )
 
 // Rivian's Charging history, as the owner app reads it. Two operations on
-// the charging gateway:
+// Rivian's consumer gateway (DefaultEndpoint), where the app sends them:
 //
 //   - GetCompletedSessionSummaries: one row per completed session with the
 //     billed total. It takes no arguments and returns the whole history, so
@@ -171,7 +171,20 @@ func (c *LiveClient) SessionCharger(ctx context.Context, transactionID string) (
 	return out, nil
 }
 
+// receiptsEndpoint is where the receipts calls go: the consumer gateway, where Rivian's own app sends both operations
+// (it never calls the chrg/user endpoint). Tests point it elsewhere with chargingEndpoint.
 func (c *LiveClient) receiptsEndpoint() string {
+	if c.chargingEndpoint != "" {
+		return c.chargingEndpoint
+	}
+	if c.endpoint != "" {
+		return c.endpoint
+	}
+	return DefaultEndpoint
+}
+
+// chargingProbeEndpoint is the chrg/user endpoint the admin charging probes (schema, field) still read; nothing else does.
+func (c *LiveClient) chargingProbeEndpoint() string {
 	if c.chargingEndpoint != "" {
 		return c.chargingEndpoint
 	}

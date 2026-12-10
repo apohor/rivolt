@@ -370,7 +370,10 @@ func IsAuthFlavoredReason(reason string) bool {
 // (see IsNotAvailable): that answer says nothing about the session.
 var forbiddenIsExpected = map[string]bool{
 	"GetChargingSchedule": true,
-	"getOTAUpdateDetails": true,
+	// The charger lookup (charger_lookup.go): a refusal leaves the charger unknown and says nothing about the session.
+	"GetChargingSessionStatusByVehicleId": true,
+	"ChargerDetails":                      true,
+	"getOTAUpdateDetails":                 true,
 }
 
 // marksReauth reports whether a UserAction failure of operation op, with this

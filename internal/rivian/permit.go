@@ -82,7 +82,7 @@ func SetPermitMode(m PermitMode) { permitMode.Store(int32(m)) }
 
 // PermitOps are the operation names a permit check can report: every GraphQL operation the client sends, the WebSocket dial and "other" for a
 // name not in this list (so the counter's label set stays closed). TestPermitOpsCoverEveryOperation keeps it complete.
-var PermitOps = []string{"__Introspect", "CreateCSRFToken", "GetChargingSchedule", "GetCompletedSessionSummaries", "GetDetailedSessionInfoByTxnId",
+var PermitOps = []string{"__Introspect", "ChargerDetails", "CreateCSRFToken", "GetChargingSchedule", "GetChargingSessionStatusByVehicleId", "GetCompletedSessionSummaries", "GetDetailedSessionInfoByTxnId",
 	"getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
 	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "SupportedFeatures", "ws_dial", "other"}
 

@@ -1653,7 +1653,7 @@ var SessionDecryptSites = []string{"boot_sweep", "lazy_restore", "rehydrate", "f
 var TakeoverClasses = []string{"dial", "seed", "features"}
 
 // RivianPermitOps are the label values of rivolt_rivian_unpermitted_total; rivian.PermitOps must list the same (a test in cmd/rivolt).
-var RivianPermitOps = []string{"__Introspect", "CreateCSRFToken", "GetChargingSchedule", "GetCompletedSessionSummaries", "GetDetailedSessionInfoByTxnId",
+var RivianPermitOps = []string{"__Introspect", "ChargerDetails", "CreateCSRFToken", "GetChargingSchedule", "GetChargingSessionStatusByVehicleId", "GetCompletedSessionSummaries", "GetDetailedSessionInfoByTxnId",
 	"getOTAUpdateDetails", "getUserInfo", "getVehicleImages", "GetVehicleState", "IntrospectEnum", "IntrospectInput", "Login",
 	"LoginWithOTP", "planTripWithMultiStop", "planTripWithMultiStopV2", "Probe", "SupportedFeatures", "ws_dial", "other"}
 
