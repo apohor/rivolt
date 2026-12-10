@@ -20,7 +20,8 @@ import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
 import { ADMIN_NAV, externalLinks, legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
 import { grafanaBaseURL, useAdminOnly } from "../lib/config";
-import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "./SettingsPage";
+import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "../components/admin/RuntimePanels";
+import { adminApi } from "../lib/adminApi";
 
 // AdminPage is gated server-side by requireAdminMW + client-side by
 // the AppLayout nav check. We still defensively render an
@@ -185,7 +186,7 @@ function UsersPanel({ onOpen }: { onOpen: (id: string, from: string) => void }) 
   const f = params.get("f") ?? "all";
   const pages = useInfiniteQuery({
     queryKey: ["admin", "users", "list", f, q],
-    queryFn: ({ pageParam }) => backend.adminListUsers({ q, f, limit: USERS_PAGE, cursor: pageParam }),
+    queryFn: ({ pageParam }) => adminApi.adminListUsers({ q, f, limit: USERS_PAGE, cursor: pageParam }),
     initialPageParam: "",
     getNextPageParam: (last) => last.next_cursor || undefined,
     placeholderData: keepPreviousData,
@@ -233,11 +234,11 @@ export function IdpFailuresPanel() {
   const qc = useQueryClient();
   const list = useQuery({
     queryKey: ["admin", "idp-failures"],
-    queryFn: () => backend.adminIdpFailures(),
+    queryFn: () => adminApi.adminIdpFailures(),
     retry: 1,
   });
   const retry = useMutation({
-    mutationFn: (id: string) => backend.adminRetryIdpFailure(id),
+    mutationFn: (id: string) => adminApi.adminRetryIdpFailure(id),
     onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "idp-failures"] }),
   });
   const rows = list.data ?? [];

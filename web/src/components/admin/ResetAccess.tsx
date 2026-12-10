@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ApiError, backend, type AdminUserRow } from "../../lib/api";
+import { ApiError, type AdminUserRow } from "../../lib/api";
 import { TypedConfirmDialog } from "../TypedConfirmDialog";
+import { adminApi } from "../../lib/adminApi";
 
 // "Reset this account's access": for an account someone else may hold, when the owner cannot do it themselves in Settings → Security.
 // One audited call that sets a new random password, ends every session and remembered sign-in, removes every passkey and emails the
@@ -45,7 +46,7 @@ export function ResetAccess({ row, disabled }: { row: AdminUserRow; disabled?: b
     setOutcome(null);
     setCopied(false);
     try {
-      const r = await backend.adminSecureUser(row.id);
+      const r = await adminApi.adminSecureUser(row.id);
       setOutcome({ kind: "done", password: r.temporary_password, sessions: r.sessions_revoked, passkeys: r.passkeys_removed });
     } catch (e) {
       const body = e instanceof ApiError ? ((e.body ?? {}) as { error?: string; step?: string }) : {};

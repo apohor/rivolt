@@ -1,17 +1,18 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, type AdminFlagsState } from "../lib/api";
+import { type AdminFlagsState } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { displayName, useUsersByIds } from "../lib/adminUsersQuery";
 import { Card, ErrorBox, Spinner } from "./ui";
 import { TypedConfirmDialog } from "./TypedConfirmDialog";
 import { AICallCapRow, AudienceFlagRow } from "./AdminFlagRows";
+import { adminApi } from "../lib/adminApi";
 
 // Who changed a setting last, from the admin audit log: the newest row of the given action.
 export function useLastChange(action: string) {
   const audit = useQuery({
     queryKey: ["admin", "audit", "last", action],
-    queryFn: () => backend.adminAudit({ action, limit: 1 }),
+    queryFn: () => adminApi.adminAudit({ action, limit: 1 }),
     retry: 0,
     staleTime: 15_000,
   });
@@ -36,14 +37,14 @@ export function ChangedBy({ action }: { action: string }) {
 // the other flags as rows with their value, who changed them and when, and a one-confirm toggle.
 export function FlagsNext() {
   const qc = useQueryClient();
-  const flags = useQuery({ queryKey: ["admin", "flags"], queryFn: backend.adminFlagsGet });
+  const flags = useQuery({ queryKey: ["admin", "flags"], queryFn: adminApi.adminFlagsGet });
   const [pausing, setPausing] = useState(false);
   const [reason, setReason] = useState("");
   const [confirmPlanner, setConfirmPlanner] = useState(false);
   const refreshAudit = () => qc.invalidateQueries({ queryKey: ["admin", "audit"] });
 
   const kill = useMutation({
-    mutationFn: ({ paused, reason }: { paused: boolean; reason: string }) => backend.adminFlagsKillPut(paused, reason),
+    mutationFn: ({ paused, reason }: { paused: boolean; reason: string }) => adminApi.adminFlagsKillPut(paused, reason),
     onSuccess: (data) => {
       qc.setQueryData(["admin", "flags"], (prev: AdminFlagsState | undefined) => ({
         ...prev,
@@ -54,7 +55,7 @@ export function FlagsNext() {
     },
   });
   const planner = useMutation({
-    mutationFn: (enabled: boolean) => backend.adminFlagsTripPlannerPut(enabled),
+    mutationFn: (enabled: boolean) => adminApi.adminFlagsTripPlannerPut(enabled),
     onSuccess: (data) => {
       qc.setQueryData(["admin", "flags"], (prev: AdminFlagsState | undefined) => ({
         ...prev,
