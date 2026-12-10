@@ -47,7 +47,7 @@ describe("admin status", () => {
     const v = view(all(h));
     expect(v.tone).toBe("bad");
     expect(v.text).toBe("Rivian calls are paused for every user");
-    expect(v.action).toEqual({ label: "Resume Rivian calls…", to: "/admin/settings" });
+    expect(v.action).toEqual({ label: "Resume Rivian calls…", to: "/admin/settings?edit=rivian_upstream_paused" });
   });
 
   it("Rivian failing: Pause as the action, Problems as the second", () => {
@@ -78,7 +78,7 @@ describe("admin status", () => {
     const x = all();
     x.signups = { pending: 0, used: 150, limit: 150 };
     expect(row(x, "signups")).toMatchObject({ tone: "warn", text: "none waiting · 150 of 150 accounts · the cap is reached: new signups wait" });
-    expect(view(x)).toMatchObject({ text: "The signup cap is reached", action: { label: "Change the cap", to: "/admin/signups" } });
+    expect(view(x)).toMatchObject({ text: "The signup cap is reached", action: { label: "Change the cap", to: "/admin/settings?edit=signup_cap" } });
     x.signups = null;
     expect(row(x, "signups").tone).toBe("unknown");
   });

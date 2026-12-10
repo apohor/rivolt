@@ -108,7 +108,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(line(page)).toHaveAttribute("data-status-line", "bad");
       await expect(line(page).getByRole("heading")).toHaveText("Rivian calls are failing (and Alerts)");
       await expect(line(page)).toContainText("Pausing stops every Rivian call for every user until you resume.");
-      await expect(line(page).getByRole("link", { name: "Pause Rivian calls…" })).toHaveAttribute("href", "/admin/settings");
+      await expect(line(page).getByRole("link", { name: "Pause Rivian calls…" })).toHaveAttribute("href", "/admin/settings?edit=rivian_upstream_paused");
       await expect(line(page).getByRole("link", { name: "Problems" })).toHaveAttribute("href", "/admin/problems");
       await expect(row(page, "rivian")).toContainText("Breaker open on rivolt-api-7c9f-x2");
       await expect(row(page, "database")).toHaveAttribute("data-tone", "unknown");
@@ -129,7 +129,7 @@ test("paused: the line says so and offers Resume, which opens Settings", async (
   await open(page, { health: s });
   await expect(line(page).getByRole("heading")).toHaveText("Rivian calls are paused for every user");
   await line(page).getByRole("link", { name: "Resume Rivian calls…" }).click();
-  await expect(page).toHaveURL(/\/admin\/settings$/);
+  await expect(page).toHaveURL(/\/admin\/settings\?edit=rivian_upstream_paused$/); // its editor, opened
 });
 
 test("signups waiting, all else well: a look, with Review", async ({ page }) => {

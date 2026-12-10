@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type AdminSimRun } from "../lib/api";
-import { Card } from "./ui";
+import { Section } from "./admin/kit";
 import { adminApi } from "../lib/adminApi";
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
@@ -26,7 +26,8 @@ export function AdminSimCard() {
   const run: AdminSimRun | null = sim.data.active;
   const busy = start.isPending || run !== null;
   return (
-    <Card title="Simulated drive and charge">
+    <Section title="Preview: simulated drive and charge" id="settings-sim">
+      <div className="adm-card">
       <div data-admin-sim className="space-y-3">
         <p className="text-sm text-neutral-400">
           Plays one recorded run of about half an hour on the preview sample truck, through the real recorder, then returns to its normal day.
@@ -61,6 +62,7 @@ export function AdminSimCard() {
         </div>
         {start.isError && <p role="alert" className="text-sm text-rose-300">{(start.error as Error).message}</p>}
       </div>
-    </Card>
+    </div>
+    </Section>
   );
 }

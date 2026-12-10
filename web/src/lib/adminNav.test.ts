@@ -22,7 +22,7 @@ describe("admin navigation", () => {
     expect(sectionForPath("/admin/")).toBe("status");
     expect(sectionForPath("/admin/users/u2")).toBe("users");
     expect(pageForSection("users").label).toBe("People");
-    expect(sectionForPath("/admin/settings/flags/")).toBe("flags");
+    expect(sectionForPath("/admin/settings/flags/")).toBe(null); // gone: it redirects to Runtime
     expect(sectionForPath("/admin/fleet/")).toBe("pods");
     expect(sectionForPath("/admin/fleet/activity/")).toBe("activity");
   });
@@ -37,7 +37,8 @@ describe("admin navigation", () => {
       ["/admin/activity/", "/admin/fleet/activity"],
       ["/admin/errors", "/admin/problems"],
       ["/admin/config", "/admin/settings"],
-      ["/admin/config/flags", "/admin/settings/flags"],
+      ["/admin/config/flags", "/admin/settings"],
+      ["/admin/settings/flags", "/admin/settings"],
       ["/admin/config/ai", "/admin/settings/ai"],
       ["/admin/config/tuning", "/admin/settings/tuning"],
       ["/admin/config/deploy", "/admin/settings/deploy"],
@@ -51,7 +52,7 @@ describe("admin navigation", () => {
   });
 
   it("opens old hash links at the new paths", () => {
-    expect(redirectPath("/admin", "", "#operations")).toBe("/admin/settings/flags");
+    expect(redirectPath("/admin", "", "#operations")).toBe("/admin/settings");
     expect(redirectPath("/admin", "", "#ai")).toBe("/admin/settings/ai");
     expect(redirectPath("/admin/", "", "#audit")).toBe("/admin/audit");
     expect(redirectPath("/admin", "", "#signups")).toBe(sectionPath("signups"));

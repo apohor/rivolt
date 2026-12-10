@@ -10,7 +10,6 @@ import AddUser from "../components/admin/AddUser";
 import { SignupsNext } from "../components/AdminSignupsNext";
 import { AdminFrame } from "../components/admin/AdminFrame";
 import { useSystemTheme } from "../lib/theme";
-import { FlagsNext } from "../components/AdminFlagsNext";
 import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
 import { StatusPage } from "../components/admin/StatusPage";
@@ -19,6 +18,7 @@ import { UsagePage } from "../components/admin/UsagePage";
 import { ConfigSettings } from "../components/admin/ConfigSettings";
 import { ActivityPage, VehiclesPage } from "../components/admin/FleetPages";
 import { PodsCard } from "../components/admin/PodsCard";
+import { Section } from "../components/admin/kit";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
 import { redirectPath, sectionForPath } from "../lib/adminNav";
 import { useAdminOnly } from "../lib/config";
@@ -97,25 +97,26 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
         {section === "settings" && <ConfigSettings />}
         {section === "deploy" && <DeployConfigPage />}
         {section === "ai" && (
-          <Card title="AI providers">
-            <AIProvidersPanel />
-          </Card>
-        )}
-        {section === "flags" && (
-          <>
-            <FlagsNext />
-            <AdminSimCard />
-          </>
+          <Section title="AI providers" id="settings-ai">
+            <div className="adm-card">
+              <AIProvidersPanel />
+            </div>
+          </Section>
         )}
         {section === "audit" && <AuditNext />}
         {section === "tuning" && (
           <>
-            <Card title="Recap weather">
-              <RecapWeatherPanel />
-            </Card>
-            <Card title="GPS accuracy thresholds">
-              <GPSAccuracyPanel />
-            </Card>
+            <Section title="Recap weather" id="settings-recap">
+              <div className="adm-card">
+                <RecapWeatherPanel />
+              </div>
+            </Section>
+            <Section title="GPS accuracy thresholds" id="settings-gps">
+              <div className="adm-card">
+                <GPSAccuracyPanel />
+              </div>
+            </Section>
+            <AdminSimCard />
           </>
         )}
       </>
