@@ -127,3 +127,63 @@ test("the user detail shows that user's admin history", async ({ page }) => {
   await expect(history).toContainText("Delete user");
   expect(seen.some((s) => s.includes(`target_user=${USER.id}`) && s.includes("limit=10"))).toBe(true);
 });
+
+test("the status line counts failed or refused actions in the list, else names the last one", async ({ page }) => {
+  await open(page);
+  const line = page.locator("[data-admin-audit] [data-status-line]");
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+  await expect(line.getByRole("heading")).toHaveText("1 action in this list failed or was refused");
+  await page.getByLabel("Action").selectOption("flag.kill_switch");
+  await expect(line).toHaveAttribute("data-status-line", "act");
+  await expect(line.getByRole("heading")).toHaveText(/^Last matching action 1h ago: /);
+  await expect(line).toContainText("By Owner.");
+  await line.getByRole("button", { name: "Clear filters" }).click();
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+});
+
+test("a failed reload shows nothing from the last read and offers no Load older off it", async ({ page }) => {
+  await open(page, { pageSize: 4 });
+  const audit = page.locator("[data-admin-audit]");
+  const line = audit.locator("[data-status-line]");
+  await expect.poll(() => ids(page)).toEqual(["1", "2", "3", "4"]);
+  await expect(audit.getByRole("button", { name: "Load older" })).toBeVisible();
+  // The list goes stale (30 s) and is read again when the page reopens; that read fails.
+  await page.route("**/api/admin/audit**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await page.clock.setFixedTime(e2eNow() + 31_000);
+  const go = (to: string) => page.evaluate((p) => { history.pushState({}, "", p); dispatchEvent(new PopStateEvent("popstate")); }, to);
+  await go("/admin/problems");
+  await go("/admin/audit");
+  await expect(line).toHaveAttribute("data-status-line", "unknown");
+  await expect(line.getByRole("heading")).toHaveText("Couldn't refresh the audit log");
+  await expect(line).toContainText("Nothing from the last read is shown.");
+  await expect(page.locator("[data-audit-row]")).toHaveCount(0);
+  await expect(audit.getByRole("button", { name: "Load older" })).toHaveCount(0);
+  await expect(audit.locator("[data-load-failed]")).toHaveCount(0); // not worded as an older page
+});
+
+test("phone: a failed Load older is said by its button, in view, and the line still counts the loaded rows", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  const page = await ctx.newPage();
+  await open(page, { pageSize: 4 });
+  const audit = page.locator("[data-admin-audit]");
+  const line = audit.locator("[data-status-line]");
+  await expect.poll(() => ids(page)).toEqual(["1", "2", "3", "4"]);
+  await page.route("**/api/admin/audit**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  const more = audit.getByRole("button", { name: "Load older" });
+  await more.click();
+  const note = audit.locator("[data-load-failed]");
+  await expect(note).toHaveText("Couldn't load older entries: boom");
+  await expect(note).toBeInViewport();
+  await expect(page.locator("[data-audit-row]")).toHaveCount(4);
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+  await expect(line.getByRole("heading")).toHaveText("1 action in this list failed or was refused");
+  await ctx.close();
+});
+
+test("the user detail says when its admin history can't be read", async ({ page }) => {
+  await open(page);
+  await page.route("**/api/admin/audit**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await page.goto(`/admin/users/${USER.id}`);
+  await page.locator("[data-user-details] > summary").click();
+  await expect(page.locator("[data-user-audit-failed]")).toHaveText(/^Couldn't read this user's admin history: /);
+});
