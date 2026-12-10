@@ -74,10 +74,12 @@ func TestChargerInfoNetwork(t *testing.T) {
 		{ChargerInfo{NetworkID: "RIVIAN_ADVENTURE"}, true, true, NetworkRivianAdventure},
 		{ChargerInfo{Network: "Rivian Adventure Network", NetworkID: "ran"}, true, true, NetworkRivianAdventure},
 		{ChargerInfo{NetworkID: "RIVIAN_WAYPOINT"}, true, true, NetworkRivianWaypoints},
-		{ChargerInfo{NetworkID: "SOMETHING", RivianOnly: &tru}, true, true, "Something"},
 		{ChargerInfo{NetworkID: "ELECTRIFY_AMERICA", RivianOnly: &fls}, false, true, "Electrify America"},
 		{ChargerInfo{Network: "ChargePoint", NetworkID: "CHARGEPOINT"}, false, true, "ChargePoint"},
 		{ChargerInfo{RivianOnly: &fls}, false, false, ""},
+		// Rivian's, naming neither network: no name (the recorder's DC rule decides; AC is never shown as the RAN).
+		{ChargerInfo{Network: "Rivian", NetworkID: "RIVIAN_NETWORK"}, true, true, ""},
+		{ChargerInfo{NetworkID: "X", RivianOnly: &tru}, true, true, ""},
 	} {
 		r, k := c.ci.RivianCharger()
 		if r != c.rivian || k != c.known || c.ci.DisplayNetwork() != c.name {
@@ -233,6 +235,15 @@ func waitUntil(t *testing.T, what string, ok func() bool) {
 	}
 }
 
+// seedSession stands for the streams' first push of a session: the lookup only ever updates a session that exists.
+func seedSession(m *StateMonitor, vehicleID string) {
+	m.mu.Lock()
+	if m.lastSession[vehicleID] == nil {
+		m.lastSession[vehicleID] = &LiveSession{VehicleID: vehicleID, Active: true}
+	}
+	m.mu.Unlock()
+}
+
 func runLookup(m *StateMonitor, l *lookupCounter) context.CancelFunc {
 	ctx, cancel := context.WithCancel(context.Background())
 	go m.chargerLookupLoop(ctx, "v", 2*time.Millisecond, 10*time.Millisecond, l.lookup())
@@ -247,6 +258,7 @@ func TestChargerLookupOncePerSession(t *testing.T) {
 	cancel := runLookup(m, l)
 	defer cancel()
 
+	seedSession(m, "v")
 	setCharging(m, "v", "charging_active", 1, 1)
 	waitUntil(t, "the first lookup", func() bool { return l.details.Load() == 1 })
 	time.Sleep(60 * time.Millisecond) // ~30 ticks
@@ -269,6 +281,9 @@ func TestChargerLookupOncePerSession(t *testing.T) {
 	l.info = &ChargerInfo{ID: "site", NetworkID: "ELECTRIFY_AMERICA"}
 	setCharging(m, "v", "charger_disconnected", 1, 1)
 	time.Sleep(20 * time.Millisecond)
+	if s := m.LatestLiveSession("v"); s.IsRivianCharger || s.RivianChargerKnown || s.Network != "" {
+		t.Fatalf("charging stopped with no open charge: the charger must be cleared: %+v", s)
+	}
 	setCharging(m, "v", "charging_active", 1, 1)
 	waitUntil(t, "the second lookup", func() bool { return l.details.Load() == 2 })
 	time.Sleep(40 * time.Millisecond)
@@ -340,6 +355,7 @@ func TestChargerInfoSurvivesPushesAndKeepsBond(t *testing.T) {
 	m.bondCharge("v", "charge-old")
 	m.applyLiveSession(ctx, "v", &LiveSession{Active: true, TotalChargedEnergyKWh: 30})
 	m.bondCharge("v", "charge-new")
+	setCharging(m, "v", "charging_active", 1, 1)
 	m.applyChargerInfo(ctx, "v", &ChargerInfo{NetworkID: "RIVIAN_ADVENTURE"})
 	m.mu.RLock()
 	bonded := m.lastSessionFor["v"]
@@ -350,5 +366,45 @@ func TestChargerInfoSurvivesPushesAndKeepsBond(t *testing.T) {
 	m.applyLiveSession(ctx, "v", &LiveSession{Active: true, PowerKW: 150})
 	if s := m.LatestLiveSession("v"); !s.IsRivianCharger || !s.RivianChargerKnown || s.Network != NetworkRivianAdventure {
 		t.Fatalf("a push dropped the charger: %+v", s)
+	}
+}
+
+// A lookup that returns after the recorder closed the charge (and dropped the session), or after charging stopped, is
+// dropped: it never creates a session for the next charge's first push to inherit.
+func TestChargerLookupLateResultDropped(t *testing.T) {
+	m := NewStateMonitor(nil, nil)
+	ctx := context.Background()
+	ci := &ChargerInfo{NetworkID: "RIVIAN_ADVENTURE"}
+
+	setCharging(m, "v", "charging_active", 1, 1)
+	m.applyChargerInfo(ctx, "v", ci) // the recorder already dropped the session
+	if s := m.LatestLiveSession("v"); s != nil {
+		t.Fatalf("a late lookup created a session: %+v", s)
+	}
+	seedSession(m, "v")
+	setCharging(m, "v", "charger_disconnected", 1, 1)
+	m.applyChargerInfo(ctx, "v", ci) // charging stopped before the answer came back
+	if s := m.LatestLiveSession("v"); s.IsRivianCharger || s.RivianChargerKnown {
+		t.Fatalf("a lookup after charging stopped was applied: %+v", s)
+	}
+	// The next charge's first push then bonds without the old charger.
+	m.bondCharge("v", "charge-next")
+	m.applyLiveSession(ctx, "v", &LiveSession{Active: true, PowerKW: 7})
+	if s := m.LatestLiveSession("v"); s.IsRivianCharger || s.RivianChargerKnown || s.Network != "" {
+		t.Fatalf("the next charge inherited a charger: %+v", s)
+	}
+}
+
+// Charging stops while a charge is still open: the charger stays for the recorder's close, which drops the session itself.
+func TestChargerKeptForOpenChargeClose(t *testing.T) {
+	m := NewStateMonitor(nil, nil)
+	ctx := context.Background()
+	seedSession(m, "v")
+	setCharging(m, "v", "charging_active", 1, 1)
+	m.applyChargerInfo(ctx, "v", &ChargerInfo{NetworkID: "RIVIAN_ADVENTURE"})
+	m.bondCharge("v", "open-charge")
+	m.clearChargerAfterSession("v")
+	if s := m.LatestLiveSession("v"); !s.IsRivianCharger || s.Network != NetworkRivianAdventure {
+		t.Fatalf("the open charge lost its charger before close: %+v", s)
 	}
 }

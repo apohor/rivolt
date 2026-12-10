@@ -201,6 +201,11 @@ func (ci *ChargerInfo) DisplayNetwork() string {
 			return NetworkRivianWaypoints
 		}
 	}
+	// Rivian's, but naming neither network: no name, so the recorder's own rule (a Rivian DC charger is the Adventure
+	// Network) decides, and an AC charge is never shown as the Adventure Network.
+	if isRivian, _ := ci.RivianCharger(); isRivian {
+		return ""
+	}
 	name := ci.Network
 	if name == "" {
 		name = ci.NetworkID
@@ -257,6 +262,9 @@ func (m *StateMonitor) chargerLookupLoop(ctx context.Context, vehicleID string, 
 			continue
 		}
 		if !isChargingCS(st.ChargerState) {
+			if inSession {
+				m.clearChargerAfterSession(vehicleID)
+			}
 			inSession, done, activeSince = false, false, time.Time{}
 			continue
 		}
@@ -333,6 +341,9 @@ func (m *StateMonitor) lookupCharger(ctx context.Context, vehicleID string, look
 // credit a previous session's totals to the open charge (a push through applyLiveSession would re-bond the whole merged
 // session to whichever charge is open). The streams' later pushes keep these fields (applyLiveSession carries them over),
 // and the recorder uses them only once a push of this charge's own session has bonded it.
+//
+// It never creates a session: a lookup that returns after the recorder closed the charge (and dropped the session) or
+// after charging stopped is dropped, so it cannot leave a charger for the next session's first push to pick up.
 func (m *StateMonitor) applyChargerInfo(_ context.Context, vehicleID string, ci *ChargerInfo) {
 	var isRivian, known bool
 	var network string
@@ -344,12 +355,28 @@ func (m *StateMonitor) applyChargerInfo(_ context.Context, vehicleID string, ci 
 	defer m.mu.Unlock()
 	prev := m.lastSession[vehicleID]
 	if prev == nil {
-		if ci == nil {
+		return
+	}
+	if ci != nil {
+		if st := m.cache[vehicleID]; st == nil || !isChargingCS(st.ChargerState) {
 			return
 		}
-		prev = &LiveSession{At: time.Now().UTC(), VehicleID: vehicleID}
 	}
 	cp := *prev
 	cp.IsRivianCharger, cp.RivianChargerKnown, cp.Network = isRivian, known, network
+	m.lastSession[vehicleID] = &cp
+}
+
+// clearChargerAfterSession clears the charger once charging has stopped, unless a charge is still open: the recorder
+// reads the charger when it closes that charge and then drops the whole session itself.
+func (m *StateMonitor) clearChargerAfterSession(vehicleID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	prev := m.lastSession[vehicleID]
+	if prev == nil || m.chargeBond[vehicleID] != "" {
+		return
+	}
+	cp := *prev
+	cp.IsRivianCharger, cp.RivianChargerKnown, cp.Network = false, false, ""
 	m.lastSession[vehicleID] = &cp
 }
