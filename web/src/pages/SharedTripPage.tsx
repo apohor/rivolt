@@ -5,6 +5,8 @@ import { usableProfile } from "../plan/elevation";
 import { decodePolyline } from "../lib/polyline";
 import { formatDuration } from "../lib/format";
 import { useSystemTheme } from "../lib/theme";
+import { useIosAppUrl } from "../lib/config";
+import { appLinkKind } from "../lib/appLink";
 import type { DistanceUnit } from "../lib/preferences";
 import type { SharedTrip } from "../lib/api";
 import { fetchSharedTrip, readShareToken, tripTime, type SharedTripResult } from "../lib/tripShare";
@@ -40,6 +42,7 @@ export function projectSegments(segments: Pt[][], extra: Pt[]): { paths: string[
 
 function Shell({ children }: { children: React.ReactNode }) {
   useSystemTheme(true);
+  const iosAppUrl = useIosAppUrl();
   useEffect(() => {
     const meta = [["robots", "noindex, nofollow"], ["referrer", "no-referrer"]].map(([name, content]) => {
       const m = document.createElement("meta");
@@ -60,7 +63,15 @@ function Shell({ children }: { children: React.ReactNode }) {
       </header>
       <main className="mx-auto max-w-3xl px-4 py-6 sm:py-10">{children}</main>
       <footer className="border-t border-neutral-900 text-xs text-neutral-500">
-        <div className="mx-auto max-w-3xl px-4 py-4">Planned with <a href="/" className="underline underline-offset-2">Rivolt</a>. Rivolt is independent and not affiliated with Rivian.</div>
+        <div className="mx-auto max-w-3xl px-4 py-4">
+          Planned with <a href="/" className="underline underline-offset-2">Rivolt</a>. Rivolt is independent and not affiliated with Rivian.
+          {appLinkKind(iosAppUrl) === "store" && (
+            <>
+              {" "}
+              <a href={iosAppUrl} rel="noreferrer" className="underline underline-offset-2">Plan your own trips on iPhone</a>.
+            </>
+          )}
+        </div>
       </footer>
     </div>
   );

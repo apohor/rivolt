@@ -110,7 +110,7 @@ def app_info_localization_attrs(s, current_name=None):
 
 
 def app_info_rel():
-    return {"primaryCategory": rel("appCategories", "UTILITIES"), "secondaryCategory": rel("appCategories", "TRAVEL")}
+    return {"primaryCategory": rel("appCategories", "TRAVEL"), "secondaryCategory": rel("appCategories", "NAVIGATION")}
 
 
 def review_detail_attrs(s, env):

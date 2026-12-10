@@ -45,7 +45,7 @@ func spaHandler(fsys fs.FS, assetMiss func()) http.Handler {
 		}
 		noCacheIndex(w)
 		// /s opens a shared trip from the token in its fragment: nothing on it may leave in a Referer or be indexed.
-		if r.URL.Path == "/s" || r.URL.Path == "/s/" {
+		if isSharePagePath(r.URL.Path) {
 			w.Header().Set("Referrer-Policy", "no-referrer")
 		}
 		page, canon, ok := seoLookup(host, r.URL.Path)
@@ -67,6 +67,15 @@ func spaHandler(fsys fs.FS, assetMiss func()) http.Handler {
 				if r.Method == http.MethodGet {
 					_, _ = w.Write(injectSEO(b, host, page, canon))
 				}
+				return
+			}
+		}
+		// A shared trip is the page most often opened by someone who isn't a user yet, often on an iPhone: it carries the Smart
+		// App Banner too. The tag holds only the app id; the token stays in the fragment, which the server never sees.
+		if isSharePagePath(r.URL.Path) && r.Method == http.MethodGet {
+			if b, err := fs.ReadFile(fsys, "index.html"); err == nil {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				_, _ = w.Write(injectAppBanner(b))
 				return
 			}
 		}
@@ -192,3 +201,6 @@ func isOldSampleTripPath(p string) bool {
 	p = strings.TrimSuffix(p, "/")
 	return p == "/sample-trips" || strings.HasPrefix(p, "/sample-trips/")
 }
+
+// isSharePagePath reports whether path is the shared-trip page (/s, the token is in the fragment).
+func isSharePagePath(path string) bool { return path == "/s" || path == "/s/" }

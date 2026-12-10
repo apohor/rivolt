@@ -130,10 +130,10 @@ class BuilderTests(unittest.TestCase):
     def test_version_is_manual_release_with_the_llc_copyright(self):
         self.assertEqual(al.version_attrs(), {"copyright": "2026 ZERODOWNTIME LLC", "releaseType": "MANUAL"})
 
-    def test_categories_are_utilities_then_travel(self):
+    def test_categories_are_travel_then_navigation(self):
         r = al.app_info_rel()
-        self.assertEqual(r["primaryCategory"]["data"]["id"], "UTILITIES")
-        self.assertEqual(r["secondaryCategory"]["data"]["id"], "TRAVEL")
+        self.assertEqual(r["primaryCategory"]["data"]["id"], "TRAVEL")
+        self.assertEqual(r["secondaryCategory"]["data"]["id"], "NAVIGATION")
 
     def test_age_rating_is_all_none(self):
         self.assertTrue(all(v in ("NONE", False) for v in al.AGE_NONE.values()))

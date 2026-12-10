@@ -94,3 +94,30 @@ func TestIOSAppTestFlightLink(t *testing.T) {
 		t.Error("a TestFlight link produced a banner tag")
 	}
 }
+
+// The shared-trip page (/s) is not an SEO page but is opened by people who aren't users yet: it carries the banner tag, and only that.
+func TestIOSAppBannerOnSharedTrip(t *testing.T) {
+	shell, err := os.ReadFile("../../web/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := spaHandler(fstest.MapFS{"index.html": {Data: shell}}, nil)
+	t.Setenv("RIVOLT_IOS_APP_URL", appStoreLink)
+	for _, p := range []string{"/s", "/s/"} {
+		rec := seoGet(t, h, "rivolt.dev", p)
+		b := rec.Body.String()
+		if strings.Count(b, `<meta name="apple-itunes-app" content="app-id=1234567890" />`) != 1 {
+			t.Errorf("%s: want one Smart App Banner tag", p)
+		}
+		if rec.Header().Get("Referrer-Policy") != "no-referrer" || rec.Header().Get("X-Robots-Tag") != "noindex" {
+			t.Errorf("%s: privacy headers changed: %q %q", p, rec.Header().Get("Referrer-Policy"), rec.Header().Get("X-Robots-Tag"))
+		}
+		if strings.Contains(b, `rel="canonical"`) {
+			t.Errorf("%s: shared page gained SEO tags", p)
+		}
+	}
+	t.Setenv("RIVOLT_IOS_APP_URL", "https://testflight.apple.com/join/AbCdEf12")
+	if b := seoGet(t, h, "rivolt.dev", "/s").Body.String(); strings.Contains(b, "apple-itunes-app") {
+		t.Error("a TestFlight link produced a banner tag on /s")
+	}
+}

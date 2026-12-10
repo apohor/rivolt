@@ -395,13 +395,27 @@ func injectSEO(shell []byte, host string, page seoPage, canon string) []byte {
 			extra += "    " + el + "\n"
 		}
 	}
-	// Smart App Banner: only for an App Store link with an app id (the server must emit it;
-	// a tag added by script is unreliable on Safari). TestFlight links get none.
-	if id := iosapp.AppStoreID(iosapp.URL()); id != "" {
-		extra += `    <meta name="apple-itunes-app" content="app-id=` + e(id) + `" />` + "\n"
-	}
+	extra += appBannerTag()
 	rep(reHeadClose, `<link rel="canonical" href="`+e(url)+`" />`+"\n"+
 		`    <meta property="og:url" content="`+e(url)+`" />`+"\n"+extra+"  </head>")
 	rep(reRootDiv, `<div id="root"></div>`+"\n    <noscript><h1>Rivolt</h1><p>"+e(page.summary)+"</p></noscript>")
 	return []byte(out)
+}
+
+// appBannerTag is the Smart App Banner line for the head, or "": only for an App Store link with an app id (the server must emit
+// it; a tag added by script is unreliable on Safari). TestFlight links get none.
+func appBannerTag() string {
+	if id := iosapp.AppStoreID(iosapp.URL()); id != "" {
+		return `    <meta name="apple-itunes-app" content="app-id=` + html.EscapeString(id) + `" />` + "\n"
+	}
+	return ""
+}
+
+// injectAppBanner adds only the Smart App Banner tag to the shell's head (pages that are not public SEO pages, such as /s).
+func injectAppBanner(shell []byte) []byte {
+	tag := appBannerTag()
+	if tag == "" {
+		return shell
+	}
+	return []byte(reHeadClose.ReplaceAllLiteralString(string(shell), strings.TrimLeft(tag, " ")+"  </head>"))
 }
