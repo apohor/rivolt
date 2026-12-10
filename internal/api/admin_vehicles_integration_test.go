@@ -185,7 +185,7 @@ func TestAdminVehiclesList(t *testing.T) {
 			q = "limit=100&filter=" + filter + "&after=" + p.Next
 		}
 	}
-	if g := (db.AdminFleetNow{Streaming: fleetCount("streaming"), Driving: fleetCount("driving"), Charging: fleetCount("charging")}); *first.Now != g || g.Streaming < 3 || g.Driving < 1 || g.Charging < 1 {
+	if g := (db.AdminFleetNow{Streaming: fleetCount("streaming"), Driving: fleetCount("driving"), Charging: fleetCount("charging"), Quiet: fleetCount("quiet"), QuietAfterHours: 2}); *first.Now != g || g.Streaming < 3 || g.Driving < 1 || g.Charging < 1 || g.Quiet < 1 {
 		t.Fatalf("counts %+v, filters list %+v", *first.Now, g)
 	}
 	for _, bad := range []string{"filter=moon", "after=not-a-cursor"} {

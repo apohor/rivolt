@@ -156,25 +156,31 @@ SELECT p.*,
 	return q, args, nil
 }
 
-// AdminFleetNow is how many vehicles are streaming, driving and charging now: the Vehicles page's header. Each count
-// reads only the open rows or the live leases, never every vehicle. Each counts vehicle rows, the rows its filter
-// lists: one Rivian vehicle linked to two accounts is two rows, and two streamed (vehicles_rivian_vehicle_id_idx, 0141).
+// AdminFleetNow is how many vehicles are streaming, driving and charging now, and how many streamed ones are quiet:
+// the Vehicles page's header and status line. Each count reads only the open rows or the live leases, never every
+// vehicle. Each counts vehicle rows, the rows its filter lists: one Rivian vehicle linked to two accounts is two rows,
+// and two streamed (vehicles_rivian_vehicle_id_idx, 0141). Quiet is the "No data" filter's predicate, per vehicle.
 type AdminFleetNow struct {
-	Streaming int `json:"streaming"`
-	Driving   int `json:"driving"`
-	Charging  int `json:"charging"`
+	Streaming       int `json:"streaming"`
+	Driving         int `json:"driving"`
+	Charging        int `json:"charging"`
+	Quiet           int `json:"quiet"`
+	QuietAfterHours int `json:"quiet_after_hours"` // NoDataAfter, the quiet threshold
 }
 
-// fleetNowQuery is the header counts' query ($1 LiveMaxAge); the EXPLAIN check reads the same string.
+// fleetNowQuery is the header counts' query ($1 LiveMaxAge, $2 NoDataAfter); the EXPLAIN check reads the same string.
+// The quiet count probes the newest vehicle_state row of each streamed vehicle only (the quiet filter's predicate).
 var fleetNowQuery = `
 SELECT (SELECT count(*) FROM vehicles v WHERE v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())),
+       (SELECT count(*) FROM vehicles v WHERE v.rivian_vehicle_id IN (SELECT vehicle_id FROM subscription_leases WHERE expires_at > now())
+           AND COALESCE((SELECT at FROM vehicle_state WHERE vehicle_id = v.id ORDER BY at DESC LIMIT 1), '-infinity') < now() - $2::interval),
        (SELECT count(*) FROM (SELECT DISTINCT user_id, vehicle_id FROM (` + liveDrives("$1") + `) d) dd),
        (SELECT count(*) FROM (SELECT DISTINCT user_id, vehicle_id FROM (` + liveCharges("$1") + `) c) cc)`
 
 // CountFleetNowForAdmin returns the header counts.
 func CountFleetNowForAdmin(ctx context.Context, d *sql.DB) (AdminFleetNow, error) {
-	var c AdminFleetNow
-	err := d.QueryRowContext(ctx, fleetNowQuery, pgInterval(LiveMaxAge)).Scan(&c.Streaming, &c.Driving, &c.Charging)
+	c := AdminFleetNow{QuietAfterHours: int(NoDataAfter / time.Hour)}
+	err := d.QueryRowContext(ctx, fleetNowQuery, pgInterval(LiveMaxAge), pgInterval(NoDataAfter)).Scan(&c.Streaming, &c.Quiet, &c.Driving, &c.Charging)
 	if err != nil {
 		return c, fmt.Errorf("admin fleet now: %w", err)
 	}
