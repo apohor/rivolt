@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, type SignupRequest } from "../lib/api";
+import { type SignupRequest } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { Card, ErrorBox, Spinner } from "./ui";
 import { ChangedBy } from "./AdminFlagsNext";
+import { adminApi } from "../lib/adminApi";
 
 // Signups (new look): the cap with its usage up front, then the queue with approve and reject one
 // click away. Readable at phone width: the table scrolls inside its own box.
@@ -21,10 +22,10 @@ export function SignupsNext() {
 
 function CapCard() {
   const qc = useQueryClient();
-  const cap = useQuery({ queryKey: ["admin", "signup-cap"], queryFn: backend.adminSignupCapGet });
+  const cap = useQuery({ queryKey: ["admin", "signup-cap"], queryFn: adminApi.adminSignupCapGet });
   const [draft, setDraft] = useState("");
   const save = useMutation({
-    mutationFn: (limit: number) => backend.adminSignupCapPut(limit),
+    mutationFn: (limit: number) => adminApi.adminSignupCapPut(limit),
     onSuccess: (data) => {
       qc.setQueryData(["admin", "signup-cap"], data);
       qc.invalidateQueries({ queryKey: ["admin", "audit"] });
@@ -95,10 +96,10 @@ function Queue() {
   const qc = useQueryClient();
   const [filter, setFilter] = useState<Filter>("pending");
   const [approved, setApproved] = useState<{ email: string; link: string; sent: boolean } | null>(null);
-  const list = useQuery({ queryKey: ["admin", "signup-requests", filter], queryFn: () => backend.adminListSignupRequests(filter) });
-  const pendingCount = useQuery({ queryKey: ["admin", "signup-requests", "pending"], queryFn: () => backend.adminListSignupRequests("pending") });
+  const list = useQuery({ queryKey: ["admin", "signup-requests", filter], queryFn: () => adminApi.adminListSignupRequests(filter) });
+  const pendingCount = useQuery({ queryKey: ["admin", "signup-requests", "pending"], queryFn: () => adminApi.adminListSignupRequests("pending") });
   const approve = useMutation({
-    mutationFn: (id: string) => backend.adminApproveSignupRequest(id),
+    mutationFn: (id: string) => adminApi.adminApproveSignupRequest(id),
     onSuccess: (data) => {
       qc.invalidateQueries({ queryKey: ["admin", "signup-requests"] });
       qc.invalidateQueries({ queryKey: ["admin", "signup-cap"] });
@@ -106,7 +107,7 @@ function Queue() {
     },
   });
   const reject = useMutation({
-    mutationFn: (id: string) => backend.adminRejectSignupRequest(id),
+    mutationFn: (id: string) => adminApi.adminRejectSignupRequest(id),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin", "signup-requests"] }),
   });
   const busy = approve.isPending || reject.isPending;

@@ -1,10 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { useAdminOnly } from "../lib/config";
 import { drBadge, fetchDRStatus } from "../lib/drStatus";
-import { backend } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { checks, formatAge, funnelReturned, pctOf, rivianBreakerLines, rivianNowAlarm, rivianNowLine, verdict, type Check, type FunnelWeek, type HealthSummary, type Tone } from "../lib/adminHealth";
 import { Card, ErrorBox, Spinner } from "./ui";
+import { adminApi } from "../lib/adminApi";
 
 // Admin Home (new look): "Is everything OK?". One verdict up top, then the checks it is made of,
 // then the detail behind each. Refreshes by itself; a section the server could not read says so.
@@ -18,7 +18,7 @@ const TONE: Record<Tone, { chip: string; text: string; border: string; word: str
 export function HomeNext({ goTo }: { goTo: (tab: "operations" | "users") => void }) {
   const q = useQuery({
     queryKey: ["admin", "health-summary"],
-    queryFn: () => backend.adminHealthSummary(),
+    queryFn: () => adminApi.adminHealthSummary(),
     refetchInterval: 30_000,
     retry: 1,
   });
