@@ -24,7 +24,7 @@ const PAGE1 = [
   V("v1", "a1", { last_data_at: ago(60_000), streaming: true, pod: "rivolt-api-7c9", driving: true, power_state: "go" }),
   V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-api-2b1", quiet: true, power_state: "sleep" }),
 ];
-const NOW = { streaming: 2, driving: 1, charging: 1 };
+const NOW = { streaming: 2, driving: 1, charging: 1, quiet: 1, quiet_after_hours: 2 };
 const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true, power_state: "sleep" })];
 
 const PODS = {
@@ -219,7 +219,7 @@ test("each page's error state says so and passes axe", async ({ page }) => {
   await open(page, "/admin/fleet/vehicles", async (p) => {
     for (const u of ["**/api/admin/vehicles?**", "**/api/admin/fleet/activity**", "**/api/admin/fleet/errors"]) await p.route(u, (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   });
-  for (const [url, sel, title] of [["/admin/fleet/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/fleet/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/problems", "[data-admin-problems]", "Couldn't read: fleet errors."]]) {
+  for (const [url, sel, title] of [["/admin/fleet/vehicles", "[data-admin-vehicles]", "Couldn't read the vehicles"], ["/admin/fleet/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/problems", "[data-admin-problems]", "Couldn't read: fleet errors."]]) {
     await page.goto(url);
     const box = page.locator(sel).locator("[role=status], [role=alert]").filter({ hasText: title });
     await expect(box).toContainText(title);
@@ -338,11 +338,65 @@ test("vehicles: the line counts quiet vehicles and Show them filters to them; no
   await expect(list.getByRole("button", { name: "No data" })).toHaveAttribute("aria-pressed", "true");
   await expect(line.getByRole("button", { name: "Show them" })).toHaveCount(0);
   await expect(list.locator("[data-vehicle=v2]")).toHaveAttribute("data-tone", "warn");
-  await page.route("**/api/admin/fleet/errors", (r) => r.fulfill({ json: { sample: 20, import_window_hours: 168, no_data_after_hours: 2, kinds: [] } }));
+  // The count is the vehicles read's own (per vehicle, the No data filter's), not the accounts count Problems shows.
+  await page.route("**/api/admin/vehicles?**", (r) => r.fulfill({ json: { vehicles: [PAGE1[0]], now: { ...NOW, quiet: 0 } } }));
   await page.goto("/admin/fleet/vehicles");
   await expect(line).toHaveAttribute("data-status-line", "ok");
   await expect(line.getByRole("heading")).toHaveText("Every streamed vehicle is sending data");
   await axe(page);
+});
+
+test("vehicles: a failed reload shows no rows or counts from the last read", async ({ page }) => {
+  await open(page, "/admin/fleet/vehicles");
+  const list = page.locator("[data-admin-vehicles]");
+  const line = list.locator("[data-status-line]");
+  await expect(list.locator("[data-vehicle]")).toHaveCount(2);
+  await page.route("**/api/admin/vehicles?**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await list.getByRole("button", { name: "Charging" }).click(); // a new read that fails, with the last rows as placeholder
+  await expect(line).toHaveAttribute("data-status-line", "unknown");
+  await expect(line.getByRole("heading")).toHaveText("Couldn't read the vehicles");
+  await expect(list.locator("[data-vehicle]")).toHaveCount(0);
+  await expect(list.locator("[data-fleet-now]")).toHaveCount(0);
+});
+
+test("activity: a failed Refresh is said as one, and shows nothing from the last read", async ({ page }) => {
+  await open(page, "/admin/fleet/activity");
+  const feed = page.locator("[data-admin-activity]");
+  const line = feed.locator("[data-status-line]");
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+  await page.route("**/api/admin/fleet/activity**", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await line.getByRole("button", { name: "Refresh" }).click();
+  await expect(line).toHaveAttribute("data-status-line", "unknown");
+  await expect(line.getByRole("heading")).toHaveText("Couldn't refresh the activity");
+  await expect(feed.locator("li")).toHaveCount(0);
+  await expect(feed.locator("[data-load-failed]")).toHaveCount(0); // not worded as Load older
+});
+
+test("phone: a failed Load more or Load older is said by its button, in view", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  const page = await ctx.newPage();
+  const many = Array.from({ length: 30 }, (_, i) => ({ ...PAGE1[0], id: `m${i}`, rivian_id: `m${i}` }));
+  await open(page, "/admin/fleet/vehicles", async (p) => {
+    await p.route("**/api/admin/vehicles?**", (r) =>
+      new URL(r.request().url()).searchParams.get("after") ? r.fulfill({ status: 400, json: { error: "bad cursor" } }) : r.fulfill({ json: { vehicles: many, next: CUR, now: NOW } }),
+    );
+    await p.route("**/api/admin/fleet/activity**", (r) =>
+      new URL(r.request().url()).searchParams.get("before")
+        ? r.fulfill({ status: 400, json: { error: "bad cursor" } })
+        : r.fulfill({ json: { window_hours: 24, next_before: `2026-01-01T00:00:00Z~import~${CUR}`, items: many.map((v, i) => ({ at: ago(H + i), key: `d${i}`, kind: "drive", user_id: "u2", detail: { minutes: 5 } })) } }),
+    );
+  });
+  const list = page.locator("[data-admin-vehicles]");
+  await list.getByRole("button", { name: "Load more" }).click();
+  await expect(list.locator("[data-load-failed]")).toHaveText("Couldn't load more vehicles: bad cursor");
+  await expect(list.locator("[data-load-failed]")).toBeInViewport();
+  await expect(list.locator("[data-status-line]")).toHaveAttribute("data-status-line", "warn"); // page 1 is fine
+  await page.goto("/admin/fleet/activity");
+  const feed = page.locator("[data-admin-activity]");
+  await feed.getByRole("button", { name: "Load older" }).click();
+  await expect(feed.locator("[data-load-failed]")).toHaveText("Couldn't load older activity: bad cursor");
+  await expect(feed.locator("[data-load-failed]")).toBeInViewport();
+  await ctx.close();
 });
 
 test("vehicles: switching the filter shows it is loading", async ({ page }) => {
