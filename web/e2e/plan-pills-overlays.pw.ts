@@ -39,8 +39,16 @@ test("phone 393: the pills stay clear of the Chargers chips and the totals card,
         .map((o) => { const r = o.getBoundingClientRect(); return [r.left - here.left, r.top - here.top, r.right - here.left, r.bottom - here.top] as [number, number, number, number]; });
     });
   const pills = async (): Promise<Box[]> => JSON.parse((await map.getAttribute("data-pill-boxes")) ?? "[]");
+  // The pills under the overlays, as "pill under overlay" lines: empty once the pills are placed round them.
+  const clashes = async () => {
+    const os = await overlays();
+    const ps = await pills();
+    return os.flatMap((o) => ps.filter((p) => hit(p, o)).map((p) => `pill ${p} under overlay ${o}`));
+  };
   await expect.poll(async () => (await pills()).length).toBeGreaterThan(0);
-  for (const o of await overlays()) for (const p of await pills()) expect(hit(p, o), `pill ${p} under overlay ${o}`).toBe(false);
+  // Polled: the totals card and the chips can still settle (fonts, the sheet's first layout) after the first pills are
+  // drawn, and the pills are placed again round the new boxes (#2530). A one-shot check read that first frame.
+  await expect.poll(clashes).toEqual([]);
   // The person moves the map (the reframe on a chips resize no longer runs), then the chips grow by two lines.
   const b = (await map.boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
@@ -56,10 +64,8 @@ test("phone 393: the pills stay clear of the Chargers chips and the totals card,
     pad.style.height = `${Math.max(0, reach - (chips.getBoundingClientRect().bottom - here.top))}px`;
     chips.appendChild(pad);
   }, top + 8);
-  await page.waitForTimeout(600);
-  const after = await overlays();
-  expect(after.length).toBeGreaterThan(0);
-  for (const o of after) for (const p of await pills()) expect(hit(p, o), `pill ${p} under overlay ${o} after the chips grew`).toBe(false);
+  expect((await overlays()).length).toBeGreaterThan(0);
+  await expect.poll(clashes, { message: "pills under an overlay after the chips grew" }).toEqual([]);
 });
 
 test("phone 393, sheet at half: the destination label is not under the Chargers panel (the route leaves room above its pin)", async ({ page }) => {
