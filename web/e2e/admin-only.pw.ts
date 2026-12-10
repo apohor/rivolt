@@ -67,6 +67,8 @@ for (const theme of ["dark", "light"] as const) {
       for (const name of ["Overview", "Live", "Drives", "Charges", "Plan", "Now", "Activity", "Money", "Truck"]) {
         await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(0);
       }
+      // "Settings" is an admin page here, so check the driver app's Settings by where it points.
+      await expect(page.locator('a[href="/settings"]')).toHaveCount(0);
       await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
       await expect(page.getByText("checking…")).toHaveCount(0);
       await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();

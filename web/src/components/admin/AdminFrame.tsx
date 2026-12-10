@@ -94,17 +94,24 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
   const [open, setOpen] = useState(false);
   const { pathname } = useLocation();
   const ref = useRef<HTMLDivElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
-    const close = (e: MouseEvent | KeyboardEvent) => {
-      if (e instanceof KeyboardEvent ? e.key === "Escape" : !ref.current?.contains(e.target as Node)) setOpen(false);
+    // Escape closes it and puts focus back on More; a click outside closes it where the click went.
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
     };
-    document.addEventListener("mousedown", close);
-    document.addEventListener("keydown", close);
+    const click = (e: MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", click);
+    document.addEventListener("keydown", key);
     return () => {
-      document.removeEventListener("mousedown", close);
-      document.removeEventListener("keydown", close);
+      document.removeEventListener("mousedown", click);
+      document.removeEventListener("keydown", key);
     };
   }, [open]);
   const bar = ADMIN_PAGES.filter((p) => PHONE_BAR.includes(p.id));
@@ -112,11 +119,18 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
   const inMore = more.some((p) => p.id === current);
   return (
     <nav aria-label="Admin pages" data-admin-phone-bar className="adm-phonebar md:hidden">
-      <div ref={ref} className="relative mx-auto grid max-w-md grid-cols-5">
+      <div
+        ref={ref}
+        className="relative mx-auto grid max-w-md grid-cols-5"
+        // Tabbing out of the bar closes the menu.
+        onBlur={(e) => {
+          if (open && !ref.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+        }}
+      >
         {bar.map((p) => (
           <Link key={p.id} to={p.path} aria-current={current === p.id ? "page" : undefined}>{p.label}</Link>
         ))}
-        <button type="button" aria-expanded={open} aria-controls="adm-more" data-current={inMore ? "" : undefined} onClick={() => setOpen((o) => !o)}>
+        <button ref={button} type="button" aria-expanded={open} aria-controls="adm-more" data-current={inMore ? "" : undefined} onClick={() => setOpen((o) => !o)}>
           More
         </button>
         {open && (

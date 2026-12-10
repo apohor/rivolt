@@ -77,3 +77,12 @@ test("signed in as an admin goes straight in", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin$/);
   await expect(page.locator("[data-admin-status]")).toBeVisible();
 });
+
+test("a deep link signed out comes back to the same page, query and all, after signing in", async ({ page }) => {
+  const { started } = await setup(page);
+  await page.goto("/admin/fleet/vehicles?f=quiet");
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Ffleet%2Fvehicles%3Ff%3Dquiet$/);
+  await page.getByRole("button", { name: /Continue with Google/ }).click();
+  await expect(page).toHaveURL(/\/admin\/fleet\/vehicles\?f=quiet$/);
+  expect(started).toEqual(["/admin/fleet/vehicles?f=quiet"]);
+});

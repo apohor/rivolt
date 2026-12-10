@@ -42,6 +42,12 @@ test("phone: four pages and More in a bottom bar; More opens the rest and closes
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
   await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused(); // focus goes back to More, not to the page
+  // Tabbing out of the bar closes it too.
+  await more.click();
+  await bar.getByRole("link", { name: "Audit" }).focus();
+  await page.keyboard.press("Tab");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
   await more.click();
   await bar.getByRole("link", { name: "Audit" }).click();
   await expect(page).toHaveURL(/\/admin\/audit$/);
