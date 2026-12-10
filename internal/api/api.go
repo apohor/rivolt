@@ -211,6 +211,10 @@ type Deps struct {
 	// the SPA hides the link, and impersonation is off. Off by default;
 	// for the split to admin.rivolt.dev (scratchpad admin-split.md).
 	AdminDisabled bool
+	// AdminURL is $RIVOLT_ADMIN_URL: the admin site's origin (https://admin.rivolt.dev) when it runs apart from this
+	// install. The new-signup email to admins links there; with it unset, an install that serves its own /admin
+	// links to that, and one with the admin split off (AdminDisabled) names no link at all.
+	AdminURL string
 	// AdminOnly is RIVOLT_ADMIN_ONLY: the admin deployment. Every request
 	// must carry a valid Cloudflare Access JWT (Access; nil denies all),
 	// and only the admin surface exists under /api.
@@ -990,7 +994,7 @@ func New(d Deps) http.Handler {
 			signupReqLimiter, signupReqGlobal := newSignupRequestLimiters(ls, signupReqPerIPPerHour, signupReqGlobalPerHour)
 			r.With(signupReqLimiter.Middleware, signupReqGlobal.Middleware, maxBodyBytes(maxJSONBody)).Post(
 				"/signup/request",
-				handleSignupRequestCreate(d.SignupRequests, d.Email, d.Logger, newAutoApprove(d)),
+				handleSignupRequestCreate(d.SignupRequests, d.Email, d.Logger, newAutoApprove(d), signupReviewURL(d.BaseURL, d.AdminURL, d.AdminDisabled)),
 			)
 			// Magic-link prefill — the SPA hits this on /signup?token=…
 			// to resolve the token to its email before rendering the

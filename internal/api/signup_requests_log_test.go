@@ -40,7 +40,7 @@ func TestSignupRequestCreateLogsNoEmail(t *testing.T) {
 	defer d.Close()
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewJSONHandler(&buf, nil))
-	h := handleSignupRequestCreate(signuprequests.New(d), nil, logger, nil)
+	h := handleSignupRequestCreate(signuprequests.New(d), nil, logger, nil, "")
 
 	req := httptest.NewRequest(http.MethodPost, "/api/signup/request",
 		strings.NewReader(`{"email":"john.smith+qa@gmail.com"}`))
@@ -57,6 +57,27 @@ func TestSignupRequestCreateLogsNoEmail(t *testing.T) {
 	for _, bad := range []string{"@", "john", "smith"} {
 		if strings.Contains(out, bad) {
 			t.Errorf("log leaked %q: %s", bad, out)
+		}
+	}
+}
+
+// The new-signup email links admins to the waiting list where it is served: the admin site when it runs apart
+// (RIVOLT_ADMIN_URL), else this install's own /admin, and nowhere when the admin is split off and no admin URL is set
+// (the public site's /admin answers 404).
+func TestSignupReviewURL(t *testing.T) {
+	for _, c := range []struct {
+		base, admin string
+		disabled    bool
+		want        string
+	}{
+		{"https://rivolt.dev", "https://admin.rivolt.dev/", true, "https://admin.rivolt.dev/admin/signups"},
+		{"https://rivolt.dev", "", true, ""},
+		{"https://home.example/", "", false, "https://home.example/admin/signups"},
+		{"", "", false, ""},
+		{"https://preview.rivolt.dev", " https://admin-preview.rivolt.dev ", true, "https://admin-preview.rivolt.dev/admin/signups"},
+	} {
+		if got := signupReviewURL(c.base, c.admin, c.disabled); got != c.want {
+			t.Errorf("signupReviewURL(%q, %q, %v) = %q, want %q", c.base, c.admin, c.disabled, got, c.want)
 		}
 	}
 }

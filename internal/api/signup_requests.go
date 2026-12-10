@@ -76,12 +76,25 @@ func toSignupRequestRow(r signuprequests.Request) signupRequestRow {
 	return row
 }
 
+// signupReviewURL is where the new-signup email sends an admin: the waiting list on the admin site. RIVOLT_ADMIN_URL
+// when the admin site runs apart; else this install's own /admin, unless the admin is split off it (then no link:
+// the public site's /admin answers 404).
+func signupReviewURL(baseURL, adminURL string, adminDisabled bool) string {
+	if a := strings.TrimRight(strings.TrimSpace(adminURL), "/"); a != "" {
+		return a + "/admin/signups"
+	}
+	if b := strings.TrimRight(strings.TrimSpace(baseURL), "/"); b != "" && !adminDisabled {
+		return b + "/admin/signups"
+	}
+	return ""
+}
+
 // handleSignupRequestCreate — POST /api/signup/request (public)
 //
 // Body: {"email": "...", "message": "..."}
 // 201 on success. Returns a generic 200 even on already-pending so
 // requesters can't enumerate prior submissions.
-func handleSignupRequestCreate(store *signuprequests.Store, mailer *email.Client, logger *slog.Logger, auto *autoApprove) http.HandlerFunc {
+func handleSignupRequestCreate(store *signuprequests.Store, mailer *email.Client, logger *slog.Logger, auto *autoApprove, reviewURL string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if store == nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "signup requests disabled"})
@@ -129,7 +142,12 @@ func handleSignupRequestCreate(store *signuprequests.Store, mailer *email.Client
 						}
 						return "  Message: " + message + "\n"
 					})()+
-					"\nReview at https://rivolt.dev/admin\n",
+					(func() string {
+						if reviewURL == "" {
+							return ""
+						}
+						return "\nReview at " + reviewURL + "\n"
+					})(),
 			)
 			writeJSON(w, http.StatusCreated, map[string]any{"ok": true})
 		case errors.Is(err, signuprequests.ErrAlreadyPending):

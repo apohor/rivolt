@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
@@ -42,6 +42,13 @@ const PODS_STALE = {
   pods: [...PODS.pods, { pod: "rivolt-api-5b2a1c9d7-gone2", generation: "5b2a1c9d7", started_at: ago(30 * H), seen_at: ago(10 * 60_000), draining: false, stale: true, vehicles: 1, accounts: 1, moved_in: 0, late: 0 }],
 };
 
+const okPart = { status: "ok" };
+const HEALTH = {
+  generated_at: ago(5_000), version: "0.36.20", alerts: { ...okPart, items: [] }, kill_switch: { ...okPart, paused: false },
+  rivian: { ...okPart, window: "24h", results: { success: 10 }, error_rate: 0, breaker_state: 0, breaker_trips: {}, rate_limited: {} },
+  vehicles: { ...okPart, leased: 1, streaming: 1 }, disk: { ...okPart, used_pct: 30 }, backup: { ...okPart, age_seconds: 3600 },
+};
+
 async function open(page: Page, url: string, setup?: (page: Page, calls: string[]) => Promise<void>) {
   const calls: string[] = [];
   await stubApi(page);
@@ -78,6 +85,10 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
     ] } }),
   );
   await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: PODS }));
+  // Problems also reads alerts, failed sign-in removals and unreadable settings: none here.
+  await page.route("**/api/admin/health-summary", (r) => r.fulfill({ json: HEALTH }));
+  await page.route("**/api/admin/idp-delete-failures", (r) => r.fulfill({ json: [] }));
+  await page.route("**/api/admin/config", (r) => r.fulfill({ json: { items: [], refresh_seconds: 10 } }));
   if (setup) await setup(page, calls); // registered last, so these routes win
   await page.goto(url);
   return calls;
@@ -85,7 +96,7 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
 
 for (const theme of ["dark", "light"] as const) {
   for (const w of [390, 1280] as const) {
-    for (const [name, url, sel] of [["pods", "/admin/fleet", "[data-admin-pods]"], ["vehicles", "/admin/fleet/vehicles", "[data-admin-vehicles]"], ["activity", "/admin/fleet/activity", "[data-admin-activity]"], ["errors", "/admin/problems", "[data-admin-errors]"]] as const) {
+    for (const [name, url, sel] of [["pods", "/admin/fleet", "[data-admin-pods]"], ["vehicles", "/admin/fleet/vehicles", "[data-admin-vehicles]"], ["activity", "/admin/fleet/activity", "[data-admin-activity]"], ["problems", "/admin/problems", "[data-admin-problems]"]] as const) {
       test(`fleet ${name} · ${w}px · ${theme}`, async ({ browser }) => {
         const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, colorScheme: theme });
         const page = await ctx.newPage();
@@ -147,22 +158,23 @@ test("activity: newest first with owners, a failed import marked, Load older pas
   await expect(feed.getByRole("button", { name: "Load older" })).toHaveCount(0);
 });
 
-test("errors: counts, reauth reasons, the accounts, and the full list in Users", async ({ page }) => {
+test("problems: counts, reauth reasons, the accounts, and the full list in Users", async ({ page }) => {
   await open(page, "/admin/problems");
   const reauth = page.locator("[data-error-kind=reauth_needed]");
-  const title = (kind: Locator) => page.locator("section").filter({ has: kind }).getByRole("heading");
-  await expect(title(reauth)).toHaveText("Rivian sign-in needed (31)");
+  const title = (kind: string) => page.locator(`[data-row=kind-${kind}] th`);
+  await expect(page.locator("[data-status-line]").getByRole("heading")).toHaveText("4 open problems");
+  await expect(title("reauth_needed")).toHaveText("Rivian sign-in needed (31)");
   await expect(reauth).toContainText("29× refresh token rejected");
   await expect(reauth).toContainText("2× no reason recorded");
   await expect(reauth).toContainText("1 of 31 shown.");
   await expect(page.locator("[data-error-kind=import_failed]")).toContainText("None.");
   await expect(page.locator("[data-error-kind=receipts_failed]").getByRole("link", { name: "Owner" })).toBeVisible();
   const stuck = page.locator("[data-error-kind=stuck_session]");
-  await expect(title(stuck)).toHaveText("Stuck drives or charges (2)");
+  await expect(title("stuck_session")).toHaveText("Stuck drives or charges (2)");
   await expect(stuck).toContainText("not updated for 1 h 30 min or more");
   await expect(stuck.getByRole("link", { name: "Quiet" })).toBeVisible();
-  await expect(stuck.getByRole("link", { name: "See all in Users" })).toHaveCount(0);
-  await reauth.getByRole("link", { name: "See all in Users" }).click();
+  await expect(page.locator("[data-row=kind-stuck_session]").getByRole("link", { name: "See all in Users" })).toHaveCount(0);
+  await page.locator("[data-row=kind-reauth_needed]").getByRole("link", { name: "See all in Users" }).click();
   await expect(page).toHaveURL(/\/admin\/users\?f=reauth$/);
 });
 
@@ -179,7 +191,7 @@ test("the sidebar and Fleet's tabs reach the fleet pages, and Problems", async (
   await expect(page).toHaveURL(/\/admin\/fleet\/activity$/);
   await nav.getByRole("link", { name: "Problems", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/problems$/);
-  await expect(page.locator("[data-admin-errors]")).toBeVisible();
+  await expect(page.locator("[data-admin-problems]")).toBeVisible();
 });
 
 const axe = async (page: Page) => {
@@ -204,10 +216,11 @@ test("each page's error state says so and passes axe", async ({ page }) => {
   await open(page, "/admin/fleet/vehicles", async (p) => {
     for (const u of ["**/api/admin/vehicles?**", "**/api/admin/fleet/activity**", "**/api/admin/fleet/errors"]) await p.route(u, (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
   });
-  for (const [url, sel, title] of [["/admin/fleet/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/fleet/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/problems", "[data-admin-errors]", "Couldn't load the errors"]]) {
+  for (const [url, sel, title] of [["/admin/fleet/vehicles", "[data-admin-vehicles]", "Couldn't load the vehicles"], ["/admin/fleet/activity", "[data-admin-activity]", "Couldn't load the activity"], ["/admin/problems", "[data-admin-problems]", "Couldn't read: fleet errors."]]) {
     await page.goto(url);
-    await expect(page.locator(sel).getByRole("alert")).toContainText(title);
-    await expect(page.locator(sel).getByRole("alert")).toContainText("boom");
+    const box = url === "/admin/problems" ? page.locator(sel).getByRole("status") : page.locator(sel).getByRole("alert");
+    await expect(box).toContainText(title);
+    await expect(box).toContainText("boom");
     await axe(page);
   }
 });
@@ -306,7 +319,7 @@ test("390: long unbroken names and texts never widen the page", async ({ browser
   await expect(page.locator("[data-admin-activity] li")).toContainText(long);
   await noSideScroll(page);
   await page.goto("/admin/problems");
-  await expect(page.locator("[data-admin-errors]")).toContainText(long);
+  await expect(page.locator("[data-admin-problems]")).toContainText(long);
   await noSideScroll(page);
   await ctx.close();
 });

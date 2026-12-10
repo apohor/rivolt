@@ -1,13 +1,13 @@
 import { useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { agoFrom } from "../../lib/adminFormat";
-import { activityText, errorKindInfo, fleet, VEHICLE_FILTERS, vehicleFilter, vehicleName, type ActivityItem } from "../../lib/adminFleet";
+import { activityText, fleet, VEHICLE_FILTERS, vehicleFilter, vehicleName, type ActivityItem } from "../../lib/adminFleet";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
 import { Card, ErrorBox, Spinner } from "../ui";
 
-// The admin site's fleet pages: every vehicle (/admin/vehicles), what happened across all accounts in the last
-// day (/admin/activity) and what is failing now (/admin/errors). Owners are shown by name, looked up only for the
+// The admin site's fleet pages: every vehicle (/admin/fleet/vehicles) and what happened across all accounts in the
+// last day (/admin/fleet/activity); what is failing now is on Problems. Owners are shown by name, looked up only for the
 // rows on screen, and each links to that user's page.
 
 const errText = (e: unknown) => String((e as Error).message);
@@ -157,68 +157,5 @@ export function ActivityPage() {
         )}
       </div>
     </Card>
-  );
-}
-
-export function ErrorsPage() {
-  const q = useQuery({ queryKey: ["admin", "fleet", "errors"], queryFn: fleet.errors, retry: 0 });
-  const names = useUsersByIds(q.data?.kinds.flatMap((k) => k.user_ids) ?? []).byId;
-  return (
-    <div data-admin-errors className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
-      {q.isLoading && <Spinner />}
-      {q.isError && <ErrorBox title="Couldn't load the errors" detail={errText(q.error)} />}
-      {q.data && (
-        <p className="text-xs text-neutral-400">
-          What is failing across the fleet now. Firing alerts are on <Link to="/admin" className={link}>Status</Link>.
-        </p>
-      )}
-      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-        {q.data?.kinds.map((k) => {
-          const info = errorKindInfo(k.kind, q.data);
-          return (
-            <Card key={k.kind} title={`${info.title} (${k.count})`}>
-              <div data-error-kind={k.kind} className="space-y-2 text-sm">
-                <p className="text-xs text-neutral-400">{info.about}</p>
-                {k.count === 0 ? (
-                  <p className="text-emerald-300">None.</p>
-                ) : (
-                  <>
-                    {k.reasons && k.reasons.length > 0 && (
-                      <ul aria-label="Reasons" className="space-y-0.5 text-xs text-neutral-300 [overflow-wrap:anywhere]">
-                        {k.reasons.map((r) => (
-                          <li key={r.reason}>
-                            <span className="tabular-nums text-neutral-400">{r.count}×</span> {r.reason || "no reason recorded"}
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <ul aria-label="Accounts" className="flex flex-wrap gap-x-3 gap-y-1 [overflow-wrap:anywhere]">
-                      {k.user_ids.map((id) => (
-                        <li key={id}>
-                          <Owner id={id} names={names} />
-                        </li>
-                      ))}
-                    </ul>
-                    {k.count > k.user_ids.length && (
-                      <p className="text-xs text-neutral-400">
-                        {k.user_ids.length} of {k.count} shown.
-                        {info.listPath && (
-                          <>
-                            {" "}
-                            <Link to={info.listPath} className={link}>
-                              See all in Users
-                            </Link>
-                          </>
-                        )}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            </Card>
-          );
-        })}
-      </div>
-    </div>
   );
 }
