@@ -26,7 +26,8 @@ export type StatusInputs = {
 const RANK: Record<StatusTone, number> = { bad: 3, warn: 2, unknown: 1, ok: 0 };
 const worst = (...ts: StatusTone[]): StatusTone => ts.reduce((a, b) => (RANK[b] > RANK[a] ? b : a), "ok");
 const plural = (n: number, one: string, many: string) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
-const SETTINGS = "/admin/settings";
+// The kill switch's editor on Settings › Runtime, opened by the link.
+const SETTINGS = "/admin/settings?edit=rivian_upstream_paused";
 
 function byId(cs: Check[], id: string): Check {
   return cs.find((c) => c.id === id)!;
@@ -180,7 +181,7 @@ export function statusLine(rows: StatusRow[], x: Pick<StatusInputs, "health" | "
       return { tone, text: `Open problems${others}`, detail: first.text, action: { label: "Open Problems", to: "/admin/problems" } };
     case "signups": {
       const waiting = !!x.signups && x.signups.pending > 0;
-      return { tone, text: `${waiting ? "Signups are waiting" : "The signup cap is reached"}${others}`, detail: first.text, action: waiting ? { label: "Review signups", to: "/admin/signups" } : { label: "Change the cap", to: "/admin/signups" } };
+      return { tone, text: `${waiting ? "Signups are waiting" : "The signup cap is reached"}${others}`, detail: first.text, action: waiting ? { label: "Review signups", to: "/admin/signups" } : { label: "Change the cap", to: "/admin/settings?edit=signup_cap" } };
     }
     default:
       return { tone, text: `${first.label} needs a look${others}`, detail: first.text, ...(first.action ? { action: first.action } : {}) };

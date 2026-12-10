@@ -14,7 +14,6 @@ export type AdminSection =
   | "vehicles"
   | "activity"
   | "settings"
-  | "flags"
   | "ai"
   | "tuning"
   | "deploy"
@@ -52,7 +51,6 @@ export const ADMIN_PAGES: AdminPageDef[] = [
     path: "/admin/settings",
     tabs: [
       { id: "settings", label: "Runtime", path: "/admin/settings" },
-      { id: "flags", label: "Kill switch and flags", path: "/admin/settings/flags" },
       { id: "ai", label: "AI providers", path: "/admin/settings/ai" },
       { id: "tuning", label: "Tuning", path: "/admin/settings/tuning" },
       { id: "deploy", label: "Deploy", path: "/admin/settings/deploy" },
@@ -91,7 +89,9 @@ const MOVED: Record<string, string> = {
   "/admin/activity": "/admin/fleet/activity",
   "/admin/errors": "/admin/problems",
   "/admin/config": "/admin/settings",
-  "/admin/config/flags": "/admin/settings/flags",
+  // The kill switch and flags page is gone: every setting is edited on Settings › Runtime, through the registry.
+  "/admin/config/flags": "/admin/settings",
+  "/admin/settings/flags": "/admin/settings",
   "/admin/config/ai": "/admin/settings/ai",
   "/admin/config/tuning": "/admin/settings/tuning",
   "/admin/config/deploy": "/admin/settings/deploy",
@@ -103,7 +103,7 @@ const LEGACY_HASH: Record<string, AdminSection> = {
   signups: "signups",
   users: "users",
   ai: "ai",
-  operations: "flags",
+  operations: "settings",
   tuning: "tuning",
   audit: "audit",
 };

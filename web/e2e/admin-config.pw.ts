@@ -418,7 +418,12 @@ test("the kill switch, planner and caps are edited here, through the registry", 
   await ks.getByRole("textbox", { name: /Reason/ }).fill("Rivian is blocking us");
   await ks.getByRole("button", { name: "Review change…" }).click();
   await expect(ks.locator("tr[data-changed]")).toHaveText(["Rivian calls: flowingRivian calls: pausedchanges", "Reason: noneReason: Rivian is blocking uschanges"]);
-  await ks.locator("[data-typed-confirm] input").fill("rivian_upstream_paused");
+  // Typed exactly, so a phone keyboard must not capitalize or correct it (iOS capitalizes the first letter by default).
+  const typed = ks.locator("[data-typed-confirm] input");
+  await expect(typed).toHaveAttribute("autocapitalize", "none");
+  await expect(typed).toHaveAttribute("autocorrect", "off");
+  await expect(typed).toHaveAttribute("spellcheck", "false");
+  await typed.fill("rivian_upstream_paused");
   await ks.getByRole("button", { name: "Save change" }).click();
   await expect(ks.locator("[data-setting-state]")).toHaveText("Paused: Rivian is blocking us");
   expect(puts).toEqual([
@@ -427,4 +432,45 @@ test("the kill switch, planner and caps are edited here, through the registry", 
   ]);
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(res.violations.map((v) => v.id)).toEqual([]);
+});
+
+test("the status line names an unreadable setting first and its button opens that editor", async ({ page }) => {
+  await open(page);
+  const line = page.locator("[data-admin-settings] [data-status-line]");
+  await expect(line).toHaveAttribute("data-status-line", "unknown");
+  await expect(line.getByRole("heading")).toHaveText("1 setting's stored value can't be read");
+  await expect(line).toContainText("Sleep-safe vehicles: the running code doesn't use it.");
+  await line.getByRole("button", { name: "Fix Sleep-safe vehicles" }).click();
+  await expect(page).toHaveURL(/\?edit=sleep_safe_vehicles$/);
+  await expect(row(page, "sleep_safe_vehicles").getByRole("button", { name: "Close" })).toBeVisible();
+  await expect(line.getByRole("button", { name: "Fix Sleep-safe vehicles" })).toHaveCount(0);
+  await row(page, "sleep_safe_vehicles").getByRole("button", { name: "Close" }).click();
+  await expect(page).toHaveURL(/\/admin\/settings$/); // closing takes ?edit off
+});
+
+test("a paused kill switch is the line, with Resume; ?edit= opens a setting's editor from a link", async ({ page }) => {
+  const clean = ITEMS().filter((x) => !x.malformed && x.name !== "rivian_upstream_paused");
+  const items = MOVED().map((x) => (x.name === "rivian_upstream_paused" ? { ...x, value: { paused: true, reason: "Rivian is blocking us" }, effective: { paused: true, reason: "Rivian is blocking us" } } : x));
+  await open(page, { extra: [...items, ...clean], to: "/admin/settings?edit=signup_cap" });
+  await page.route("**/api/admin/config", (r) => r.fulfill({ json: { items: [...items, ...clean], refresh_seconds: 10 } }));
+  await page.reload();
+  const line = page.locator("[data-admin-settings] [data-status-line]");
+  await expect(row(page, "signup_cap").getByRole("textbox", { name: /Accounts allowed/ })).toBeVisible();
+  await expect(line).toHaveAttribute("data-status-line", "bad");
+  await expect(line.getByRole("heading")).toHaveText("Rivian calls are paused for every user");
+  await line.getByRole("button", { name: "Resume Rivian calls…" }).click();
+  await expect(page).toHaveURL(/\?edit=rivian_upstream_paused$/);
+  await expect(row(page, "rivian_upstream_paused").getByRole("checkbox", { name: /Pause every Rivian call/ })).toBeChecked();
+  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(res.violations.map((v) => v.id)).toEqual([]);
+});
+
+test("with every setting readable and calls flowing, the line is OK", async ({ page }) => {
+  const items = [...MOVED(), ...ITEMS().filter((x) => !x.malformed && x.name !== "rivian_upstream_paused")];
+  await open(page);
+  await page.route("**/api/admin/config", (r) => r.fulfill({ json: { items, refresh_seconds: 10 } }));
+  await page.reload();
+  const line = page.locator("[data-admin-settings] [data-status-line]");
+  await expect(line).toHaveAttribute("data-status-line", "ok");
+  await expect(line.getByRole("heading")).toHaveText(`All ${items.length} settings read cleanly`);
 });

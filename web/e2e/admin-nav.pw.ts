@@ -8,11 +8,12 @@ const MOVED: [string, string][] = [
   ["/admin/activity", "/admin/fleet/activity"],
   ["/admin/errors", "/admin/problems"],
   ["/admin/config?revert=41", "/admin/settings?revert=41"],
-  ["/admin/config/flags", "/admin/settings/flags"],
+  ["/admin/config/flags", "/admin/settings"],
+  ["/admin/settings/flags", "/admin/settings"],
   ["/admin/config/ai", "/admin/settings/ai"],
   ["/admin/config/tuning", "/admin/settings/tuning"],
   ["/admin/config/deploy", "/admin/settings/deploy"],
-  ["/admin#operations", "/admin/settings/flags"],
+  ["/admin#operations", "/admin/settings"],
 ];
 
 test("old admin URLs open the same view at its new place", async ({ page }) => {
