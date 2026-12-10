@@ -32,7 +32,7 @@ func TestAdminDisabled404s(t *testing.T) {
 		return rec.Code
 	}
 	off := newAdminTestRouter(t, Deps{AdminDisabled: true})
-	for _, p := range []string{"/admin", "/admin/", "/admin/users", "/api/admin", "/api/admin/users", "/api/admin/kill-switch"} {
+	for _, p := range []string{"/admin", "/admin/", "/admin/users", "/api/admin", "/api/admin/users", "/api/admin/config"} {
 		if code := get(off, p); code != http.StatusNotFound {
 			t.Errorf("disabled: GET %s = %d, want 404", p, code)
 		}

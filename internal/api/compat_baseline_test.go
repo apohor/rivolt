@@ -45,7 +45,15 @@ const (
 var compatRetiredFixtures = map[string]string{}
 
 // compatRetiredRoutes ("METHOD path") are routes an old build calls that were retired on purpose, each with why.
-var compatRetiredRoutes = map[string]string{}
+var compatRetiredRoutes = map[string]string{
+	"GET /api/admin/kill-switch":            "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+	"PUT /api/admin/kill-switch":            "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+	"PUT /api/admin/flags/trip-planner":     "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+	"PUT /api/admin/flags/statement-email":  "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+	"PUT /api/admin/flags/live-destination": "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+	"PUT /api/admin/flags/ai-call-cap":      "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+	"PUT /api/admin/signup-cap":             "the admin site's own flag routes, replaced by the settings registry (PUT /api/admin/config/flags/{name}) in the admin refactor; only the admin page called them, and an open old admin tab reloads to the new build",
+}
 
 // requestFixtureTargets maps a baseline request fixture to the server request type it must decode into. Request fixtures are the bodies the
 // clients send (the iPhone app's encoders, recorded by its tests). An old-build request fixture with no entry here fails, so none is skipped.
