@@ -143,7 +143,7 @@ function SettingRow({ item, byName, revert, onRevertDone, startOpen, onClosed }:
   }, [shown]);
   const label = stateLabel(item);
   return (
-    <li ref={rowRef} data-setting={item.name} className="scroll-mt-4 py-3">
+    <li ref={rowRef} data-setting={item.name} className="scroll-mt-24 py-3">
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
         <div className="min-w-[220px] flex-1">
           <div className="flex flex-wrap items-center gap-2 text-[var(--adm-ink)]">
