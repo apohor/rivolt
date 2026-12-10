@@ -15,9 +15,12 @@ import { UserAuditHistory } from "../../components/AdminAuditNext";
 import { useUserActions } from "../../components/admin/useUserActions";
 import { UserErrorsCard, UserSessionsCard, UserTimelineCard } from "../../components/admin/UserActivity";
 import { adminApi } from "../../lib/adminApi";
+import { userLine, userRows, type UserFix } from "../../lib/adminUserStatus";
+import { AdminButton, HealthRows, Section, StatusLine } from "../../components/admin/kit";
 
-// /admin/users/:id: one user, as a page. Identity, the Rivian connection and last data, what is failing,
-// live sessions, the Timeline, vehicles, activity, purge status, the admin history about them, and the actions. The list is the page before
+// /admin/users/:id: one user, as a page in the /dr shape. A status line with what is wrong with the account and the
+// action that fits, health rows, what is failing, live sessions and the timeline; identity, activity, vehicles, signup
+// origin and admin history in one Details block; then the other actions and a danger zone. The list is the page before
 // this one, so the browser's back button returns to it.
 export default function UserPage({ currentUserID }: { currentUserID: string }) {
   const { id = "" } = useParams();
@@ -54,21 +57,53 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
   const data = lastData(row, now);
   const quiet = noDataAlert(row, now);
   const pg = purge(row, now);
+  const acts = useUserActions();
+  const rivianActions = useRivianActions();
+  const impersonationDisabled = useImpersonationDisabled();
+  const line = userLine(row, d, now);
+  const busy = acts.busyID === row.id;
+  const viewAs = row.role !== "admin" && !impersonationDisabled;
   return (
     <>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="break-words text-2xl font-semibold tracking-tight text-neutral-50">{name}</h1>
-          <p className="break-all text-sm text-neutral-400">{row.email || row.username}</p>
+          <h1 className="break-words text-2xl font-semibold tracking-tight text-[var(--adm-ink)]">{name}</h1>
+          <p className="break-all text-sm text-[var(--adm-dim)]">
+            {row.email || row.username} · {row.role} · joined {new Date(row.created_at).toLocaleDateString()}
+          </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span className={`rounded-full border px-2 py-0.5 ${row.role === "admin" ? "border-emerald-700 bg-emerald-950 text-emerald-300" : "border-neutral-700 text-neutral-300"}`}>{row.role}</span>
-          {row.disabled && <span className="rounded-full border border-amber-700 px-2 py-0.5 text-amber-300">disabled</span>}
-          {conn.state === "reauth" && <span className="rounded-full border border-rose-700 px-2 py-0.5 text-rose-300">needs re-auth</span>}
+          {row.disabled && <span className="adm-chip adm-tone-warn">disabled</span>}
+          {conn.state === "reauth" && <span className="adm-chip adm-tone-bad">needs re-auth</span>}
         </div>
       </header>
       {detailError && <ErrorBox title="Couldn't load the details" detail={detailError} />}
 
+      <StatusLine tone={line.tone} text={line.text} detail={line.detail}>
+        {line.fix === "sync" && rivianActions && <AdminButton kind="main" disabled={busy} onClick={() => void acts.sync(row)}>Sync Rivian</AdminButton>}
+        {line.fix === "refresh" && rivianActions && <AdminButton kind="main" disabled={busy} onClick={() => void acts.refreshSession(row)}>Refresh session</AdminButton>}
+        {viewAs && (
+          <AdminButton onClick={() => { startImpersonation({ id: row.id, email: row.email || row.username }); window.location.assign("/"); }}>
+            View as {name}
+          </AdminButton>
+        )}
+      </StatusLine>
+      {acts.note && <p role="status" className="text-xs text-[var(--adm-dim)]">{acts.note}</p>}
+
+      <Section title="Health" id="user-health">
+        <HealthRows label="This account's health" rows={userRows(row, d, now)} />
+      </Section>
+
+      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+        <UserErrorsCard userID={row.id} />
+        <UserSessionsCard userID={row.id} name={name} />
+      </div>
+
+      <UserTimelineCard userID={row.id} />
+
+      <details data-user-details className="adm-card p-4">
+        <summary className="cursor-pointer text-sm font-medium text-[var(--adm-ink)]">Details: identity, activity, vehicles, signup origin, admin history</summary>
+        <div className="mt-4 space-y-4">
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <Card title="Identity">
           <Facts>
@@ -128,13 +163,6 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
         </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-        <UserErrorsCard userID={row.id} />
-        <UserSessionsCard userID={row.id} name={name} />
-      </div>
-
-      <UserTimelineCard userID={row.id} />
-
       <Card title={`Vehicles (${d ? d.vehicles.length : "…"})`}>
         {!d ? <Spinner /> : d.vehicles.length === 0 ? <p className="text-sm text-neutral-400">No vehicles on file.</p> : (
           <ul className="space-y-2">
@@ -177,7 +205,10 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
 
       <Card title="Admin history"><UserAuditHistory userID={row.id} bare /></Card>
 
-      <ActionsCard back={back} row={row} adminCount={adminCount} currentUserID={currentUserID} needsReauth={conn.state === "reauth"} />
+        </div>
+      </details>
+
+      <ActionsCard back={back} row={row} adminCount={adminCount} currentUserID={currentUserID} needsReauth={conn.state === "reauth"} acts={acts} lineFix={line.fix} />
     </>
   );
 }
@@ -211,11 +242,11 @@ function TelemetrySpan({ id, d }: { id: string; d: AdminUserDetail | undefined }
 
 type Pending = null | "promote" | "demote" | "toggle" | "delete";
 
-function ActionsCard({ back, row, adminCount, currentUserID, needsReauth }: { back: string; row: AdminUserRow; adminCount: number; currentUserID: string; needsReauth: boolean }) {
+// The account's actions: the everyday ones, then a danger zone (disable, delete) apart from them. Each asks first.
+// The status line already carries its fix (Sync or Refresh) and View as; they aren't offered twice.
+function ActionsCard({ back, row, adminCount, currentUserID, needsReauth, acts, lineFix }: { back: string; row: AdminUserRow; adminCount: number; currentUserID: string; needsReauth: boolean; acts: ReturnType<typeof useUserActions>; lineFix: UserFix }) {
   const navigate = useNavigate();
-  const acts = useUserActions();
   const rivianActions = useRivianActions();
-  const impersonationDisabled = useImpersonationDisabled();
   const [pending, setPending] = useState<Pending>(null);
   const busy = acts.busyID === row.id;
   const isSelf = row.id === currentUserID;
@@ -230,45 +261,50 @@ function ActionsCard({ back, row, adminCount, currentUserID, needsReauth }: { ba
       </div>
     </div>
   );
-  const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-40";
   return (
-    <Card title="Actions">
-      <div data-user-actions className="flex flex-wrap items-center gap-2">
-        {row.role === "user" ? (
-          <button type="button" disabled={busy} className={btn} onClick={() => setPending("promote")}>Promote to admin…</button>
-        ) : (
-          <button type="button" disabled={busy || lastAdmin} title={lastAdmin ? "Cannot demote the last admin" : ""} className={btn} onClick={() => setPending("demote")}>Demote to user…</button>
-        )}
-        <button type="button" disabled={busy || (!row.disabled && (isSelf || lastAdmin))} title={!row.disabled && isSelf ? "Cannot disable your own account" : !row.disabled && lastAdmin ? "Cannot disable the last admin" : ""} className={btn} onClick={() => setPending("toggle")}>
-          {row.disabled ? "Enable account…" : "Disable account…"}
-        </button>
-        {rivianActions && <button type="button" disabled={busy} className={btn} onClick={() => void acts.sync(row)}>Sync Rivian</button>}
-        {rivianActions && needsReauth && <button type="button" disabled={busy} className={btn} onClick={() => void acts.refreshSession(row)}>Refresh session</button>}
-        {row.role !== "admin" && !impersonationDisabled && (
-          <button type="button" className={btn} onClick={() => { startImpersonation({ id: row.id, email: row.email || row.username }); window.location.assign("/"); }}>View as {name}</button>
-        )}
-        <ResetAccess row={row} disabled={busy || isSelf} />
-        <button type="button" disabled={busy || isSelf || lastAdmin} title={isSelf ? "Cannot delete your own account" : lastAdmin ? "Cannot delete the last admin" : ""} className="ml-auto rounded-md border border-rose-800 px-3 py-1.5 text-sm text-rose-300 hover:border-rose-600 disabled:opacity-40" onClick={() => setPending("delete")}>
-          Delete user…
-        </button>
-      </div>
-      {!rivianActions && <p data-rivian-actions-note className="mt-2 text-xs text-neutral-400">Rivian actions run on rivolt.dev only</p>}
-      {pending === "promote" && ask(`Make ${name} an admin?`, () => void acts.setRole(row, "admin"))}
-      {pending === "demote" && ask(`Remove admin from ${name}?`, () => void acts.setRole(row, "user"))}
-      {pending === "toggle" && ask(row.disabled ? `Let ${name} sign in again?` : `Block ${name} from signing in?`, () => void acts.toggleDisabled(row))}
-      {pending === "delete" && (
-        <div className="mt-3">
-          <TypedConfirmDialog
-            title={`Delete ${name}?`}
-            detail="Their drives, charges and settings are removed permanently."
-            phrase={row.email || row.username}
-            confirmLabel="Delete user"
-            onCancel={() => setPending(null)}
-            onConfirm={() => { setPending(null); void acts.remove(row).then((ok) => ok && navigate(back)); }}
-          />
+    <div data-user-actions className="space-y-5">
+      <Section title="Other actions" id="user-actions">
+        <div className="adm-card p-4">
+          <div className="flex flex-wrap items-center gap-2">
+            {row.role === "user" ? (
+              <AdminButton disabled={busy} onClick={() => setPending("promote")}>Promote to admin…</AdminButton>
+            ) : (
+              <AdminButton disabled={busy || lastAdmin} title={lastAdmin ? "Cannot demote the last admin" : ""} onClick={() => setPending("demote")}>Demote to user…</AdminButton>
+            )}
+            {rivianActions && lineFix !== "sync" && <AdminButton disabled={busy} onClick={() => void acts.sync(row)}>Sync Rivian</AdminButton>}
+            {rivianActions && needsReauth && lineFix !== "refresh" && <AdminButton disabled={busy} onClick={() => void acts.refreshSession(row)}>Refresh session</AdminButton>}
+            <ResetAccess row={row} disabled={busy || isSelf} />
+          </div>
+          {!rivianActions && <p data-rivian-actions-note className="mt-2 text-xs text-[var(--adm-dim)]">Rivian actions run on rivolt.dev only</p>}
+          {pending === "promote" && ask(`Make ${name} an admin?`, () => void acts.setRole(row, "admin"))}
+          {pending === "demote" && ask(`Remove admin from ${name}?`, () => void acts.setRole(row, "user"))}
         </div>
-      )}
-      {acts.note && <p role="status" className="mt-3 text-xs text-neutral-300">{acts.note}</p>}
-    </Card>
+      </Section>
+      <Section title="Danger zone" id="user-danger">
+        <div className="adm-card p-4" data-danger-zone>
+          <div className="flex flex-wrap items-center gap-2">
+            <AdminButton kind="danger" disabled={busy || (!row.disabled && (isSelf || lastAdmin))} title={!row.disabled && isSelf ? "Cannot disable your own account" : !row.disabled && lastAdmin ? "Cannot disable the last admin" : ""} onClick={() => setPending("toggle")}>
+              {row.disabled ? "Enable account…" : "Disable account…"}
+            </AdminButton>
+            <AdminButton kind="danger" disabled={busy || isSelf || lastAdmin} title={isSelf ? "Cannot delete your own account" : lastAdmin ? "Cannot delete the last admin" : ""} onClick={() => setPending("delete")}>
+              Delete user…
+            </AdminButton>
+          </div>
+          {pending === "toggle" && ask(row.disabled ? `Let ${name} sign in again?` : `Block ${name} from signing in?`, () => void acts.toggleDisabled(row))}
+          {pending === "delete" && (
+            <div className="mt-3">
+              <TypedConfirmDialog
+                title={`Delete ${name}?`}
+                detail="Their drives, charges and settings are removed permanently."
+                phrase={row.email || row.username}
+                confirmLabel="Delete user"
+                onCancel={() => setPending(null)}
+                onConfirm={() => { setPending(null); void acts.remove(row).then((ok) => ok && navigate(back)); }}
+              />
+            </div>
+          )}
+        </div>
+      </Section>
+    </div>
   );
 }

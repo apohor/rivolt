@@ -74,6 +74,16 @@ for (const theme of ["dark", "light"] as const) {
       const pg = onPage(page, "u2");
       await expect(pg.getByRole("heading", { name: "Quiet", level: 1 })).toBeVisible();
       await expect(pg).toContainText("quiet@example.com");
+      // The page opens like the rest of the admin site: what is wrong, with the fix, then the rows.
+      const line = pg.locator("[data-status-line]");
+      await expect(line).toHaveAttribute("data-status-line", "bad");
+      await expect(line.getByRole("heading")).toHaveText("Leased to a pod, but no data for 5 h");
+      await expect(line.getByRole("button", { name: "Sync Rivian" })).toBeVisible();
+      await expect(pg.locator("[data-row=recording]")).toHaveAttribute("data-tone", "bad");
+      await expect(pg.locator("[data-row=rivian]")).toContainText("connected · session 3h ago");
+      // The rest is in one Details block, closed until asked for.
+      await expect(pg.getByText("User ID")).toBeHidden();
+      await pg.locator("[data-user-details] > summary").click();
       await expect(pg.getByText("User ID")).toBeVisible();
       await expect(pg).toContainText("Connected · session 3h ago");
       await expect(pg.locator("[data-no-data-alert]")).toHaveText("Leased, no data 2h+");
@@ -140,6 +150,7 @@ test("asleep shows only on a vehicle a pod streams now, not on the account's oth
     ] } }));
   });
   const pg = onPage(page, "u2");
+  await pg.locator("[data-user-details] > summary").click();
   await expect(pg.locator("li", { hasText: "Alpha R1T" }).locator("[data-now=asleep]")).toHaveText("asleep");
   await expect(pg.locator("li", { hasText: "Bravo R1S" })).toBeVisible();
   await expect(pg.locator("[data-now=asleep]")).toHaveCount(1);
@@ -174,7 +185,7 @@ test("actions ask first: role, disable, then delete needs the typed email and re
   await acts.getByRole("button", { name: /Promote to admin/ }).click();
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect.poll(() => calls).toEqual([`role {"role":"admin"}`]);
-  await expect(page.getByRole("status")).toContainText("quiet@example.com is now an admin.");
+  await expect(page.getByRole("status").filter({ hasText: "quiet@example.com is now an admin." })).toBeVisible();
   await acts.getByRole("button", { name: /Disable account/ }).click();
   await expect(page.getByRole("alertdialog", { name: "Confirm" })).toContainText("Block Quiet from signing in?");
   await page.getByRole("button", { name: "Confirm" }).click();

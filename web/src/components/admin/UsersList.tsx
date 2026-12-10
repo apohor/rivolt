@@ -2,21 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useLocation, useSearchParams } from "react-router-dom";
 import type { AdminUserCounts, AdminUserRow } from "../../lib/api";
 import { connection, lastData, noDataAlert, purge, type UserFilter } from "../../lib/adminUsers";
-import { useImpersonationDisabled, useRivianActions } from "../../lib/config";
-import { startImpersonation } from "../../lib/impersonation";
-import { TypedConfirmDialog } from "../TypedConfirmDialog";
 
 // The admin Users list: one dense row per user with the things an operator scans for:
 // is Rivian connected, when did data last arrive (red when a leased truck has gone quiet), when was
-// the user last seen, and the inactive-account purge countdown. Row actions sit in the row; delete
-// asks for the account's name to be typed first. The server searches, filters and pages (rows are the
+// the user last seen, and the inactive-account purge countdown. No buttons in the rows: a click opens the
+// user's page, where the actions are (and the destructive ones sit apart, in a danger zone). The server searches, filters and pages (rows are the
 // pages loaded so far, for the search and filter in the URL); the chip counts are the server's.
-export type UserActions = {
-  sync: (u: AdminUserRow) => void;
-  refresh: (u: AdminUserRow) => void;
-  toggleDisabled: (u: AdminUserRow) => void;
-  remove: (u: AdminUserRow) => void;
-};
 
 export const USER_CHIPS: { id: UserFilter; label: string }[] = [
   { id: "all", label: "All" },
@@ -40,16 +31,13 @@ function ago(iso: string | null | undefined, now: number): string {
 }
 
 export function UsersList({
-  rows, counts, more, loading = false, onSelect, busyID, adminCount, actions, now = Date.now(),
+  rows, counts, more, loading = false, onSelect, now = Date.now(),
 }: {
   rows: AdminUserRow[];
   counts?: AdminUserCounts;
   more?: { loading: boolean; load: () => void } | null; // set when the server has another page
   loading?: boolean; // the search or filter changed and its first page is on the way
   onSelect: (id: string, from: string) => void;
-  busyID: string | null;
-  adminCount: number;
-  actions: UserActions;
   now?: number;
 }) {
   // Search and filter live in the URL (?q= and ?f=), so opening a user and pressing Back, a reload or a
@@ -102,9 +90,6 @@ export function UsersList({
   else fromParams.delete("q");
   const fromSearch = fromParams.toString();
   const from = `${here.pathname}${fromSearch ? `?${fromSearch}` : ""}`;
-  const [deleting, setDeleting] = useState<AdminUserRow | null>(null);
-  const impersonationDisabled = useImpersonationDisabled();
-  const rivianActions = useRivianActions();
   const shown = rows;
 
   return (
@@ -146,7 +131,6 @@ export function UsersList({
           <span>Last data</span>
           <span>Last seen</span>
           <span>Purge</span>
-          <span className="text-right">Actions</span>
         </div>
         <ul className="divide-y divide-neutral-800">
           {shown.map((u) => (
@@ -161,9 +145,6 @@ export function UsersList({
               <Cell label="Last data"><LastDataCell u={u} now={now} /></Cell>
               <Cell label="Last seen"><span className="tabular-nums text-neutral-300" title={u.last_seen_at ?? ""}>{ago(u.last_seen_at, now)}</span></Cell>
               <Cell label="Purge"><PurgeCell u={u} now={now} /></Cell>
-              <div className="col-span-2 flex flex-wrap gap-1.5 @3xl:col-span-1 @3xl:justify-end">
-                <RowActions u={u} busy={busyID === u.id} adminCount={adminCount} actions={actions} impersonationDisabled={impersonationDisabled} rivianActions={rivianActions} onDelete={setDeleting} />
-              </div>
             </li>
           ))}
           {shown.length === 0 && !loading && <li className="px-3 py-6 text-center text-sm text-neutral-400">No users match.</li>}
@@ -181,20 +162,6 @@ export function UsersList({
         </button>
       )}
 
-      {deleting && (
-        <TypedConfirmDialog
-          title={`Delete ${deleting.display_name || deleting.username}?`}
-          detail="Their drives, charges and settings are removed permanently."
-          phrase={deleting.email || deleting.username}
-          confirmLabel="Delete user"
-          onCancel={() => setDeleting(null)}
-          onConfirm={() => {
-            const u = deleting;
-            setDeleting(null);
-            actions.remove(u);
-          }}
-        />
-      )}
     </div>
   );
 }
@@ -207,9 +174,9 @@ const opensUser = (onSelect: (id: string, from: string) => void, id: string, fro
 };
 
 // One tree for every width: a row is a grid. At phone width (the list's container under 48 rem) it
-// stacks as a card (name, then the status cells two across, then the actions); wider, the cells line up
+// stacks as a card (name, then the status cells two across); wider, the cells line up
 // under the header. Container queries, not the viewport, so it also fits a narrow column.
-const COLS = "@3xl:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.8fr)_minmax(0,1.6fr)]";
+const COLS = "@3xl:grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,.8fr)_minmax(0,.8fr)]";
 
 // A status cell. Its label shows when the row is stacked; wide, the header above names the column and
 // the label stays for screen readers.
@@ -293,46 +260,5 @@ function PurgeCell({ u, now }: { u: AdminUserRow; now: number }) {
         <span className="text-neutral-500">—</span>
       )}
     </span>
-  );
-}
-
-function RowActions({ u, busy, adminCount, actions, impersonationDisabled, rivianActions, onDelete }: { u: AdminUserRow; busy: boolean; adminCount: number; actions: UserActions; impersonationDisabled: boolean; rivianActions: boolean; onDelete: (u: AdminUserRow) => void }) {
-  const name = u.display_name || u.username;
-  return (
-    <>
-      {rivianActions && <RowButton label={`Sync ${name}`} onClick={() => actions.sync(u)} disabled={busy}>Sync</RowButton>}
-      {rivianActions && <RowButton label={`Refresh Rivian session for ${name}`} onClick={() => actions.refresh(u)} disabled={busy}>Refresh</RowButton>}
-      <RowButton label={`${u.disabled ? "Enable" : "Disable"} ${name}`} onClick={() => actions.toggleDisabled(u)} disabled={busy || (u.role === "admin" && !u.disabled && adminCount <= 1)}>
-        {u.disabled ? "Enable" : "Disable"}
-      </RowButton>
-      {u.role !== "admin" && !impersonationDisabled && (
-        <RowButton
-          label={`View as ${name}`}
-          onClick={() => {
-            startImpersonation({ id: u.id, email: u.email || u.username });
-            window.location.assign("/");
-          }}
-        >
-          View as
-        </RowButton>
-      )}
-      <RowButton label={`Delete ${name}`} tone="danger" onClick={() => onDelete(u)} disabled={busy || (u.role === "admin" && adminCount <= 1)}>Delete…</RowButton>
-    </>
-  );
-}
-
-function RowButton({ children, label, onClick, disabled, tone }: { children: React.ReactNode; label: string; onClick: () => void; disabled?: boolean; tone?: "danger" }) {
-  return (
-    <button
-      type="button"
-      aria-label={label}
-      onClick={onClick}
-      disabled={disabled}
-      className={`rounded-md border px-2 py-1 text-xs disabled:opacity-40 ${
-        tone === "danger" ? "border-rose-800 text-rose-300 hover:border-rose-600" : "border-neutral-700 text-neutral-200 hover:border-neutral-500"
-      }`}
-    >
-      {children}
-    </button>
   );
 }

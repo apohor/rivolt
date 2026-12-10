@@ -36,12 +36,10 @@ for (const w of [390, 1280] as const) {
     await expect(page.getByRole("button", { name: "Refresh session" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: /Disable account/ })).toBeVisible();
     await expect(page.getByRole("button", { name: /Delete user/ })).toBeVisible();
-    // The list's row actions.
+    // The list has no row buttons at all: every action is on the user's page.
     await page.goto("/admin/users");
-    const row = page.locator("[data-user-row=u1]");
-    await expect(row.getByRole("button", { name: "Disable Ann" })).toBeVisible();
-    await expect(row.getByRole("button", { name: /^Sync/ })).toHaveCount(0);
-    await expect(row.getByRole("button", { name: /^Refresh/ })).toHaveCount(0);
+    await expect(page.locator("[data-user-row=u1]")).toBeVisible();
+    await expect(page.locator("[data-user-row]").getByRole("button")).toHaveCount(0);
     expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
     await ctx.close();
   });
@@ -53,9 +51,5 @@ for (const v of [true, "absent"] as const) {
     await expect(page.getByRole("button", { name: "Sync Rivian" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Refresh session" })).toBeVisible();
     await expect(page.locator("[data-rivian-actions-note]")).toHaveCount(0);
-    await page.goto("/admin/users");
-    const row = page.locator("[data-user-row=u1]");
-    await expect(row.getByRole("button", { name: "Sync Ann" })).toBeVisible();
-    await expect(row.getByRole("button", { name: "Refresh Rivian session for Ann" })).toBeVisible();
   });
 }
