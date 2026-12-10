@@ -1887,7 +1887,6 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// sleep_gate.go). For other vehicles the gate only observes.
 	go m.sleepGate(refreshCtx, vehicleID, func(wctx context.Context) {
 		go m.periodicRefresh(wctx, vehicleID)
-		go m.chargingSessionMetadataFetcher(wctx, vehicleID)
 		go m.chargingScheduleLoop(wctx, vehicleID)
 		go m.chargingSessionSubscriber(wctx, vehicleID)
 		go m.batteryStateSubscriber(wctx, vehicleID)
@@ -2410,100 +2409,6 @@ func wakeWorthyTransition(prev, curr *State) bool {
 		return true
 	}
 	return false
-}
-
-// chargingSessionMetadataFetcher pulls session-immutable metadata
-// (IsRivianCharger, StartTime) from Rivian's REST getLiveSessionHistory
-// endpoint exactly once per charging session. Live telemetry (power,
-// energy, SoC, time/range) comes via the Parallax and ChargingSession
-// WS subscriptions, so repeated REST polling is wasted work and — for
-// home-AC / L2 sessions where REST returns zero-filled bodies — risks
-// clobbering WS values on race.
-//
-// Lifecycle: watches charger_state; on transition into an active
-// session fetches REST once and merges via applyLiveSession; on
-// transition out, resets so the next session gets a fresh fetch.
-func (m *StateMonitor) chargingSessionMetadataFetcher(ctx context.Context, vehicleID string) {
-	m.chargingSessionMetadataLoop(ctx, vehicleID, 5*time.Second, m.client.LiveSession)
-}
-
-// chargingSessionMetadataLoop is the fetcher with its tick and fetch call
-// injectable. A user_action refusal (Rivian says the user must act) is
-// permanent for the session: it is logged once and not retried until charging
-// ends. Any other error retries with a doubling backoff (every, 2x, ... up to
-// 12x every), reset by success or by the next session.
-func (m *StateMonitor) chargingSessionMetadataLoop(ctx context.Context, vehicleID string, every time.Duration, fetch func(context.Context, string) (*LiveSession, error)) {
-	t := time.NewTicker(every)
-	defer t.Stop()
-	fetched := false
-	var (
-		backoff  time.Duration
-		retryAt  time.Time
-		maxDelay = 12 * every
-	)
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			m.mu.RLock()
-			st := m.cache[vehicleID]
-			m.mu.RUnlock()
-			if st == nil {
-				continue
-			}
-			cs := strings.ToLower(strings.TrimSpace(st.ChargerState))
-			charging := cs == "charging_active" || cs == "charging_connecting"
-			if !charging {
-				fetched = false
-				backoff, retryAt = 0, time.Time{}
-				continue
-			}
-			if fetched || time.Now().Before(retryAt) {
-				continue
-			}
-			lctx, lcancel, ok := m.rivianCtx(ctx, vehicleID, CallSiteLiveSession)
-			if !ok {
-				continue
-			}
-			sess, err := fetch(lctx, vehicleID)
-			lcancel()
-			if err != nil {
-				if ctx.Err() != nil {
-					continue
-				}
-				if IsUpstream(err, ClassUserAction) {
-					// Permanent for this session: stop until charging ends.
-					fetched = true
-					// Only the classifier's fixed fields are logged: never
-					// Cause, which can carry response text.
-					attrs := []any{"vehicle", vehicleID}
-					var ue *UpstreamError
-					if errors.As(err, &ue) {
-						attrs = append(attrs, "op", ue.Op, "http_status", ue.HTTPStatus, "ext_code", ue.ExtCode, "reason", ue.Reason)
-					}
-					m.logger.Warn("rivian live-session fetch refused; not retrying this charging session", attrs...)
-					continue
-				}
-				if backoff == 0 {
-					backoff = every
-				} else if backoff *= 2; backoff > maxDelay {
-					backoff = maxDelay
-				}
-				retryAt = time.Now().Add(backoff)
-				m.logger.Debug("rivian live-session fetch failed", "vehicle", vehicleID, "err", err.Error())
-				continue
-			}
-			if sess == nil {
-				continue
-			}
-			// Mark fetched even when sess.Active is false — REST
-			// reports active=false for home-AC sessions, but the
-			// StartTime / IsRivianCharger fields are still usable.
-			fetched = true
-			m.applyLiveSession(ctx, vehicleID, sess)
-		}
-	}
 }
 
 // chargingSessionSubscriber runs a WebSocket ChargingSession
@@ -3725,8 +3630,8 @@ func (m *StateMonitor) applyLiveSession(ctx context.Context, vehicleID string, s
 	}
 	if prev != nil {
 		// Preserve IsRivianCharger once any source has reported it.
-		// Only the REST poller selects this field; WS subscribers
-		// leave it false, so we keep prev's true value across pushes.
+		// The WS subscribers never report this field, so we keep
+		// prev's true value across their pushes.
 		if prev.IsRivianCharger {
 			sess.IsRivianCharger = true
 		}
@@ -4220,8 +4125,8 @@ func (m *StateMonitor) VehicleStateFrameAt(ctx context.Context, vehicleID string
 
 // LatestLiveSession returns the last charging-session snapshot
 // observed for the vehicle, whichever source got there first — the
-// WebSocket ChargingSession subscription or the REST
-// getLiveSessionHistory poller. Callers should treat the result as
+// WebSocket ChargingSession subscription or the Parallax
+// charge breakdown. Callers should treat the result as
 // read-only; it may be nil if no session has ever been seen for
 // this vehicle.
 func (m *StateMonitor) LatestLiveSession(vehicleID string) *LiveSession {

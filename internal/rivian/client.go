@@ -277,7 +277,7 @@ type LiveSession struct {
 	IsFreeSession   bool    `json:"is_free_session"`
 	IsRivianCharger bool    `json:"is_rivian_charger"`
 	// RivianChargerKnown is true when a source reported isRivianCharger
-	// (only the REST getLiveSessionHistory fetch does), so a false
+	// (today only replayed sample frames do), so a false
 	// IsRivianCharger means "another network", not "not reported".
 	RivianChargerKnown bool `json:"rivian_charger_known,omitempty"`
 	// Network is the display name of the charging network billing the

@@ -2225,7 +2225,7 @@ func (m *StateMonitor) buildChargeRow(vehicleID string, c *liveCharge, peer bool
 	}
 	// What Rivian says about the session (its own charger, its price)
 	// belongs to this charge only if the session is this charge's:
-	// getLiveSessionHistory can still return the previous session.
+	// the cached session can still be the previous one.
 	stale := sessionPredatesCharge(liveSess, c)
 	if liveSess != nil && !stale && liveSess.RivianChargerKnown {
 		v := liveSess.IsRivianCharger
