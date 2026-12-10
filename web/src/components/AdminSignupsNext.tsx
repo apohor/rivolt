@@ -34,7 +34,7 @@ export function SignupsNext() {
   return (
     <div data-admin-signups className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
       <StatusLine tone={line.tone} text={line.text} detail={line.detail}>
-        {!n && full && (
+        {line.tone === "warn" && !n && full && (
           <Link to={CAP_EDIT} className="adm-btn" data-kind="main">
             Change the cap
           </Link>

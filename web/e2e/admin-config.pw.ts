@@ -418,7 +418,12 @@ test("the kill switch, planner and caps are edited here, through the registry", 
   await ks.getByRole("textbox", { name: /Reason/ }).fill("Rivian is blocking us");
   await ks.getByRole("button", { name: "Review change…" }).click();
   await expect(ks.locator("tr[data-changed]")).toHaveText(["Rivian calls: flowingRivian calls: pausedchanges", "Reason: noneReason: Rivian is blocking uschanges"]);
-  await ks.locator("[data-typed-confirm] input").fill("rivian_upstream_paused");
+  // Typed exactly, so a phone keyboard must not capitalize or correct it (iOS capitalizes the first letter by default).
+  const typed = ks.locator("[data-typed-confirm] input");
+  await expect(typed).toHaveAttribute("autocapitalize", "none");
+  await expect(typed).toHaveAttribute("autocorrect", "off");
+  await expect(typed).toHaveAttribute("spellcheck", "false");
+  await typed.fill("rivian_upstream_paused");
   await ks.getByRole("button", { name: "Save change" }).click();
   await expect(ks.locator("[data-setting-state]")).toHaveText("Paused: Rivian is blocking us");
   expect(puts).toEqual([
