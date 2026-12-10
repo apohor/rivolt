@@ -128,3 +128,45 @@ html[data-theme="light"] [data-admin-frame] {
 .adm-nav a:hover { color: var(--adm-ink); background: var(--adm-panel); }
 .adm-nav a[aria-current="page"] { color: var(--adm-ink); background: var(--adm-panel); box-shadow: inset 0 0 0 1px var(--adm-line); }
 .adm-nav .adm-group { padding: 0 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--adm-label); }
+
+/* A page's tabs, under the header, above the page. */
+.adm-tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--adm-line); padding-bottom: 8px; }
+.adm-tabs a { border-radius: 8px; padding: 5px 10px; font-size: 14px; color: var(--adm-dim); white-space: nowrap; }
+.adm-tabs a:hover { color: var(--adm-ink); background: var(--adm-panel); }
+.adm-tabs a[aria-current="page"] { color: var(--adm-ink); background: var(--adm-panel); box-shadow: inset 0 0 0 1px var(--adm-line); }
+.adm-tabs a:focus-visible { outline: 2px solid var(--adm-act); outline-offset: 2px; }
+
+/* The phone's bottom bar (below 768 px). */
+.adm-phonebar {
+  position: fixed;
+  inset: auto 0 0 0;
+  z-index: 1100;
+  border-top: 1px solid var(--adm-line);
+  background: var(--adm-bg);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.adm-phonebar a, .adm-phonebar button {
+  display: flex;
+  min-height: 52px;
+  align-items: center;
+  justify-content: center;
+  font: inherit;
+  font-size: 13px;
+  color: var(--adm-dim);
+  background: none;
+  border: 0;
+}
+.adm-phonebar a[aria-current="page"], .adm-phonebar button[data-current] { color: var(--adm-ink); font-weight: 600; }
+.adm-phonebar a:focus-visible, .adm-phonebar button:focus-visible { outline: 2px solid var(--adm-act); outline-offset: -2px; }
+.adm-more {
+  position: absolute;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  min-width: 11rem;
+  border: 1px solid var(--adm-line);
+  border-radius: 10px;
+  background: var(--adm-panel);
+  padding: 4px;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
+}
+.adm-more a { justify-content: flex-start; min-height: 44px; padding: 0 12px; border-radius: 8px; }

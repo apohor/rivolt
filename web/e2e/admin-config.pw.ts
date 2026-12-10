@@ -3,7 +3,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
-// Admin > All settings (/admin/config): the registry with each setting's state as the running code
+// Admin > All settings (/admin/settings): the registry with each setting's state as the running code
 // reads it. An editable setting is changed in an editor, reviewed as before and after, and saved with
 // the version that was read; a high-risk one needs its name typed; a change made meanwhile is a 409.
 // Times on the page are local: the file pins UTC so a version's clock time reads the same anywhere.
@@ -19,7 +19,7 @@ const V = "2026-12-01T10:00:00.123456Z";
 
 const base = { affects: "users", risk: "normal", editable: true, updated_by: U1, updated_at: V };
 const ITEMS = () => [
-  { name: "rivian_upstream_paused", label: "Rivian kill switch", group: "Service", description: "Pauses every call to Rivian.", affects: "everyone", risk: "high", shape: "other", editable: false, edited_at: "/admin/config/flags", value: { paused: true }, updated_at: V },
+  { name: "rivian_upstream_paused", label: "Rivian kill switch", group: "Service", description: "Pauses every call to Rivian.", affects: "everyone", risk: "high", shape: "other", editable: false, edited_at: "/admin/settings/flags", value: { paused: true }, updated_at: V },
   // Stored with a stray key: the code reads it as on for everyone.
   { ...base, name: "rivian_receipts", label: "Rivian charging receipts", group: "Features", description: "Syncs what Rivian billed.", shape: "audience", value: { all: true, note: "x" }, effective: { all: true }, warnings: ['json: unknown field "note"'] },
   { ...base, name: "dcfc_auto_network", label: "DC fast charge network detection", group: "Features", description: "Detects the network.", shape: "audience", value: { users: [U2] }, effective: { users: [U2] } },
@@ -81,7 +81,7 @@ async function open(page: Page, opts: Opts = {}) {
     }
     return r.fulfill({ json: { saved: true, item: it } });
   });
-  await page.goto(opts.to ?? "/admin/config");
+  await page.goto(opts.to ?? "/admin/settings");
   if (!opts.to) await expect(page.locator("[data-setting]").first()).toBeVisible();
   return puts;
 }
@@ -89,7 +89,7 @@ const row = (page: Page, name: string) => page.locator(`[data-setting=${name}]`)
 
 test("lists every setting with its state as the code reads it", async ({ page }) => {
   await open(page);
-  await expect(page.getByRole("link", { name: "All settings" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("navigation", { name: "Settings tabs" }).getByRole("link", { name: "Runtime" })).toHaveAttribute("aria-current", "page");
   // A stray key doesn't make an on-for-everyone flag look off: the state is from `effective`, with a warning.
   await expect(row(page, "rivian_receipts").locator("[data-setting-state]")).toHaveText("Everyone");
   await expect(row(page, "rivian_receipts").locator("[data-setting-warning]")).toContainText('unknown field "note"');
@@ -101,7 +101,7 @@ test("lists every setting with its state as the code reads it", async ({ page })
   await expect(row(page, "dcfc_auto_network")).toContainText("by Owner");
   // A listed-only setting shows no state here and links to the page that edits it.
   await expect(row(page, "rivian_upstream_paused").locator("[data-setting-state]")).toHaveCount(0);
-  await expect(row(page, "rivian_upstream_paused").getByRole("link", { name: "Edited on its own page" })).toHaveAttribute("href", "/admin/config/flags");
+  await expect(row(page, "rivian_upstream_paused").getByRole("link", { name: "Edited on its own page" })).toHaveAttribute("href", "/admin/settings/flags");
   await expect(row(page, "rivian_upstream_paused").getByRole("button")).toHaveCount(0);
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(res.violations.map((v) => v.id)).toEqual([]);
@@ -326,7 +326,7 @@ test("Revert… on an audit row opens the editor at the value before, and saves 
   const puts = await open(page, { to: "/admin/audit", audit: [auditRow(41, "dcfc_auto_network", true), auditRow(40, "rivian_receipts", false)], history: { "41": HIST({ users: [U1] }) } });
   await expect(page.locator('[data-audit-row="40"]').getByRole("link", { name: /Revert/ })).toHaveCount(0);
   await page.locator('[data-audit-row="41"]').getByRole("link", { name: "Revert this change to dcfc_auto_network" }).click();
-  await expect(page).toHaveURL(/\/admin\/config\?revert=41$/);
+  await expect(page).toHaveURL(/\/admin\/settings\?revert=41$/);
   const r = row(page, "dcfc_auto_network");
   await expect(r.locator("[data-setting-revert]")).toContainText("Reverting the change of");
   await expect(r.locator("[data-setting-revert]")).toContainText("Review it against the value stored now.");
@@ -340,22 +340,22 @@ test("Revert… on an audit row opens the editor at the value before, and saves 
   expect(puts[0]).toEqual({ name: "dcfc_auto_network", body: { value: { users: [U1] }, if_updated_at: V, revert_of: 41 } });
   // Done: the editor closes and the URL drops the revert, so a reload doesn't reopen it.
   await expect(r.locator("[data-setting-editor]")).toHaveCount(0);
-  await expect(page).toHaveURL(/\/admin\/config$/);
+  await expect(page).toHaveURL(/\/admin\/settings$/);
 });
 
 test("a revert to the value already stored has nothing to save", async ({ page }) => {
-  await open(page, { to: "/admin/config?revert=41", history: { "41": HIST({ users: [U2] }) } });
+  await open(page, { to: "/admin/settings?revert=41", history: { "41": HIST({ users: [U2] }) } });
   const r = row(page, "dcfc_auto_network");
   await expect(r.locator("[data-setting-revert]")).toContainText("The setting already has that value.");
   await expect(r.locator("[data-setting-revert]")).not.toContainText("changed again");
   await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
   await r.getByRole("button", { name: "Close" }).click();
-  await expect(page).toHaveURL(/\/admin\/config$/);
+  await expect(page).toHaveURL(/\/admin\/settings$/);
   await expect(r.getByRole("button", { name: "Change DC fast charge network detection" })).toBeFocused();
 });
 
 test("reverting the change that first set a setting goes back to the default", async ({ page }) => {
-  const puts = await open(page, { to: "/admin/config?revert=41", history: { "41": HIST(null) } });
+  const puts = await open(page, { to: "/admin/settings?revert=41", history: { "41": HIST(null) } });
   const r = row(page, "dcfc_auto_network");
   await expect(r.locator("[data-setting-revert]")).toContainText("(never set, the default)");
   await expect(r.getByRole("radio", { name: "Nobody" })).toBeChecked();
@@ -366,13 +366,13 @@ test("reverting the change that first set a setting goes back to the default", a
 });
 
 test("a change that can't be reverted says so and opens no editor", async ({ page }) => {
-  await open(page, { to: "/admin/config?revert=99" });
+  await open(page, { to: "/admin/settings?revert=99" });
   await expect(page.getByText("Can't revert that change")).toBeVisible();
   await expect(page.locator("[data-setting-editor]")).toHaveCount(0);
 });
 
 test("reverting a change that was changed again says so, and editing back to the stored value can't be saved", async ({ page }) => {
-  await open(page, { to: "/admin/config?revert=41", history: { "41": HIST({ users: [U1] }, true) } });
+  await open(page, { to: "/admin/settings?revert=41", history: { "41": HIST({ users: [U1] }, true) } });
   const r = row(page, "dcfc_auto_network");
   await expect(r.locator("[data-setting-revert]")).toContainText("reverting it also undoes those later changes");
   await expect(r.getByRole("button", { name: "Review change…" })).toBeEnabled();

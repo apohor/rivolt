@@ -169,7 +169,7 @@ export function ErrorsPage() {
       {q.isError && <ErrorBox title="Couldn't load the errors" detail={errText(q.error)} />}
       {q.data && (
         <p className="text-xs text-neutral-400">
-          What is failing across the fleet now. Firing alerts are on <Link to="/admin" className={link}>Home</Link>.
+          What is failing across the fleet now. Firing alerts are on <Link to="/admin" className={link}>Status</Link>.
         </p>
       )}
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">

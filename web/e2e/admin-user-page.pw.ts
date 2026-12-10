@@ -87,7 +87,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(pg.locator("[data-purge]")).toContainText("Not in scope");
       await expect(pg).toContainText("Signup origin");
       await expect(pg.locator("[data-user-audit]")).toContainText("Sync Rivian");
-      await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Users", exact: true })).toBeVisible();
+      await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "People", exact: true })).toHaveAttribute("aria-current", "page");
       expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
       const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
       const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
@@ -152,11 +152,14 @@ test("an unknown user says so, with a way back", async ({ page }) => {
   await expect(page).toHaveURL(/\/admin\/users$/);
 });
 
-test("the sidebar: from a user page to another section and back to Users", async ({ page }) => {
+test("the tabs: from a user page to Signups and back to Users, and People in the sidebar", async ({ page }) => {
   await open(page, "/admin/users/u2");
-  await page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Signups", exact: true }).click();
+  const tabs = page.getByRole("navigation", { name: "People tabs" });
+  await expect(tabs.getByRole("link", { name: "Users", exact: true })).toHaveAttribute("aria-current", "page");
+  await tabs.getByRole("link", { name: "Signups", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/signups$/);
-  await page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "Users", exact: true }).click();
+  await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: "People", exact: true })).toHaveAttribute("aria-current", "page");
+  await tabs.getByRole("link", { name: "Users", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/users$/);
   await expect(page.locator("[data-admin-users]")).toBeVisible();
 });
