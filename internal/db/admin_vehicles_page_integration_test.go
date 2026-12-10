@@ -245,7 +245,7 @@ func TestFleetNowStreamingPlan(t *testing.T) {
 		t.Fatal(err)
 	}
 	var raw []byte
-	if err := pool.QueryRowContext(ctx, "EXPLAIN (FORMAT JSON) "+db.FleetNowQueryForTest(), "900 seconds").Scan(&raw); err != nil {
+	if err := pool.QueryRowContext(ctx, "EXPLAIN (FORMAT JSON) "+db.FleetNowQueryForTest(), "900 seconds", "7200 seconds").Scan(&raw); err != nil {
 		t.Fatal(err)
 	}
 	var plan []struct {

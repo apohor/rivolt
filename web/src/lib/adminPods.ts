@@ -57,3 +57,47 @@ export function podNotes(x: AdminPod, now: number = Date.now()): { text: string;
   if (x.late > 0) out.push({ text: `${x.late} ${x.late === 1 ? "lease" : "leases"} renewed late`, tone: "warn" });
   return out;
 }
+
+// The Pods tab's status line: the worst thing about streaming now, in words, and whether it points at Vehicles.
+export type PodsLine = { tone: "ok" | "warn" | "bad"; text: string; detail: string; toVehicles: boolean };
+
+const within = (h: number) => (h === 1 ? "the last hour" : `the last ${h} h`);
+
+export function unheldLine(p: AdminPods): string {
+  const n = p.unheld;
+  if (n === 0) return `No vehicle lost its pod in ${within(p.moved_within_hours)}.`;
+  return `${n} ${n === 1 ? "vehicle" : "vehicles"} lost ${n === 1 ? "its pod" : "their pod"} in ${within(p.moved_within_hours)} and ${n === 1 ? "is" : "are"} not streamed now.`;
+}
+
+export function podsLine(p: AdminPods, now: number = Date.now()): PodsLine {
+  const s = podSummary(p);
+  const look = p.pods.filter((x) => podTone(x, now) === "warn");
+  if (p.unheld > 0) {
+    return {
+      tone: "bad",
+      text: `${p.unheld} ${p.unheld === 1 ? "vehicle is" : "vehicles are"} not streamed`,
+      detail: `${unheldLine(p)} If the count stays, check the pods below and the vehicles that are not streaming.`,
+      toVehicles: true,
+    };
+  }
+  if (s.vehicles > 0 && s.running === 0) {
+    return { tone: "bad", text: "No running pod", detail: `${summaryLine(s)}. Every pod holding vehicles is draining, stale or not registered.`, toVehicles: false };
+  }
+  if (look.length > 0) {
+    return {
+      tone: "warn",
+      text: `${look.length} ${look.length === 1 ? "pod needs" : "pods need"} a look`,
+      detail: `${summaryLine(s)}. ${look.map((x) => `${x.pod}: ${podNotes(x, now).filter((n) => n.tone === "warn").map((n) => n.text).join(", ")}`).join("; ")}.`,
+      toVehicles: false,
+    };
+  }
+  if (p.pods.length === 0) return { tone: "warn", text: "No pod is streaming", detail: unheldLine(p), toVehicles: false };
+  return { tone: "ok", text: "Streaming looks OK", detail: `${summaryLine(s)}. ${unheldLine(p)}`, toVehicles: false };
+}
+
+// podTone is a pod's row mark: LOOK when it is not registered, stopped registering, or renews late; draining is
+// expected during a roll, so it is shown but not flagged.
+export function podTone(x: AdminPod, now: number = Date.now()): "ok" | "warn" | "unknown" {
+  if (podNotes(x, now).some((n) => n.tone === "warn")) return "warn";
+  return x.draining ? "unknown" : "ok";
+}

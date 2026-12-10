@@ -170,3 +170,18 @@ html[data-theme="light"] [data-admin-frame] {
   box-shadow: 0 8px 24px rgb(0 0 0 / 0.3);
 }
 .adm-more a { justify-content: flex-start; min-height: 44px; padding: 0 12px; border-radius: 8px; }
+
+/* A list of rows in a card (Fleet's vehicles and activity): a mark, the item, and its facts at the right. */
+.adm-list { list-style: none; margin: 0; padding: 4px 16px; }
+.adm-list > li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding: 9px 0; border-bottom: 1px solid var(--adm-line); font-size: 14px; }
+.adm-list > li:last-child { border-bottom: 0; }
+.adm-list > li[data-tone="bad"] { box-shadow: inset 3px 0 0 var(--adm-bad); padding-left: 10px; }
+.adm-list .adm-m { width: 3rem; flex: none; font: 600 13px var(--adm-mono); }
+/* Filter chips: pressed is the one shown. */
+.adm-filter { cursor: pointer; }
+.adm-filter:hover { color: var(--adm-ink); }
+.adm-filter[aria-pressed="true"] { color: var(--adm-ink); border-color: var(--adm-fill); }
+.adm-chip.adm-tone-ok { color: var(--adm-ok); }
+.adm-chip.adm-tone-warn { color: var(--adm-warn); border-color: var(--adm-warn); }
+.adm-chip.adm-tone-bad { color: var(--adm-bad); border-color: var(--adm-bad); }
+.adm-chip.adm-tone-act { color: var(--adm-act); }
