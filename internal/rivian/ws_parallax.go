@@ -147,7 +147,7 @@ func (c *LiveClient) runParallaxChargingSubscription(ctx context.Context, vehicl
 				}
 				msgs += e.Message
 			}
-			return fmt.Errorf("ws parallax subscription error: %s", msgs)
+			return &wsTextError{kind: "ws parallax subscription error", text: msgs}
 		}
 		msg := payload.Data.ParallaxMessages
 		if msg.RVM != rvmChargeSessionBreakdown || msg.Payload == "" {
