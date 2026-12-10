@@ -1,6 +1,7 @@
 package rivian
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -138,3 +140,12 @@ func TestSubEndLogsKindNotServerPayload(t *testing.T) {
 		t.Errorf("sub end leaks the server payload:\n%s", out)
 	}
 }
+
+// syncBuf is a bytes.Buffer safe for the logger goroutine and the test.
+type syncBuf struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (s *syncBuf) Write(p []byte) (int, error) { s.mu.Lock(); defer s.mu.Unlock(); return s.b.Write(p) }
+func (s *syncBuf) String() string              { s.mu.Lock(); defer s.mu.Unlock(); return s.b.String() }
