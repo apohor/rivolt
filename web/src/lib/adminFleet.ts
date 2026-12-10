@@ -32,7 +32,8 @@ export type AdminVehicleRow = {
   sleep_safe: boolean;
   quiet: boolean;
 };
-export type FleetNow = { streaming: number; driving: number; charging: number };
+// quiet: streamed vehicles with no data for quiet_after_hours, the No data filter's count.
+export type FleetNow = { streaming: number; driving: number; charging: number; quiet: number; quiet_after_hours: number };
 export type AdminVehiclesPage = { vehicles: AdminVehicleRow[]; next?: string; now?: FleetNow };
 
 export type ActivityKind = "signup" | "drive" | "charge" | "import";

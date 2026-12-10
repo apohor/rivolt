@@ -1,6 +1,6 @@
 import { useMemo, useRef, type ReactNode } from "react";
 import { Link, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
 import { agoFrom } from "../../lib/adminFormat";
 import { activityText, fleet, VEHICLE_FILTERS, vehicleFilter, vehicleName, type ActivityItem, type AdminVehicleRow } from "../../lib/adminFleet";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
@@ -23,10 +23,10 @@ function Owner({ id, names }: { id: string; names: ReturnType<typeof useUsersByI
   );
 }
 
-// A failed read under rows that stay: said once, in words, with the reason.
+// A failed next page, said by its button (the rows already loaded stay): in words, with the reason.
 function LoadFailed({ what, e }: { what: string; e: unknown }) {
   return (
-    <p role="alert" className="adm-card adm-tone-bad mb-3 text-sm">
+    <p role="alert" data-load-failed className="mt-3 text-sm adm-tone-bad">
       Couldn't load {what}: {errText(e)}
     </p>
   );
@@ -54,26 +54,29 @@ export function VehiclesPage() {
     placeholderData: keepPreviousData,
     retry: 0,
   });
-  // How many streamed vehicles sent nothing lately: the same count Problems shows, for the line's verdict.
-  const errors = useQuery({ queryKey: ["admin", "fleet", "errors"], queryFn: fleet.errors, refetchInterval: 30_000, retry: 0 });
-  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.vehicles) ?? [], [q.data]);
+  // A failed first page or reload keeps the last read in the cache (or another filter's rows): none of it is shown as
+  // current. A failed next page keeps the rows already loaded, and says so by its button.
+  const stale = q.isError && !q.isFetchNextPageError;
+  const rows = useMemo(() => (stale ? [] : (q.data?.pages.flatMap((p) => p.vehicles) ?? [])), [q.data, stale]);
   const names = useUsersByIds(rows.map((v) => v.user_id)).byId;
-  const now = q.data?.pages[0]?.now;
-  const quiet = errors.data ? (errors.data.kinds.find((k) => k.kind === "no_data")?.count ?? 0) : undefined;
-  const hours = errors.data?.no_data_after_hours ?? 2;
+  // The counts come with the first page, from the same read as the rows (the quiet count is the No data filter's).
+  const now = stale ? undefined : q.data?.pages[0]?.now;
+  const hours = now?.quiet_after_hours ?? 2;
   const setFilter = (id: string) => setParams(id === "all" ? {} : { f: id }, { replace: true });
 
-  const line: { tone: AdminTone; text: string } = errors.isError || quiet === undefined
-    ? { tone: "unknown", text: errors.isLoading ? "Checking the vehicles…" : "Couldn't read which vehicles are quiet" }
-    : quiet > 0
-      ? { tone: "warn", text: `${quiet} streamed ${quiet === 1 ? "vehicle has" : "vehicles have"} sent no data for ${hours} h` }
-      : { tone: "ok", text: "Every streamed vehicle is sending data" };
+  const line: { tone: AdminTone; text: string; detail?: string } = stale
+    ? { tone: "unknown", text: "Couldn't read the vehicles", detail: errText(q.error) }
+    : !now
+      ? { tone: "unknown", text: q.isLoading || q.isFetching ? "Checking the vehicles…" : "No counts in this read" }
+      : now.quiet > 0
+        ? { tone: "warn", text: `${now.quiet} streamed ${now.quiet === 1 ? "vehicle has" : "vehicles have"} sent no data for ${hours} h` }
+        : { tone: "ok", text: now.streaming > 0 ? "Every streamed vehicle is sending data" : "No vehicle is streaming" };
   return (
     <div data-admin-vehicles className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
       <StatusLine
         tone={line.tone}
         text={line.text}
-        detail={now ? <span data-fleet-now className="tabular-nums">Now: {now.streaming} streaming · {now.driving} driving · {now.charging} charging</span> : undefined}
+        detail={now ? <span data-fleet-now className="tabular-nums">Now: {now.streaming} streaming · {now.driving} driving · {now.charging} charging</span> : line.detail}
       >
         {line.tone === "warn" && f !== "quiet" && (
           <button type="button" className="adm-btn" data-kind="main" onClick={() => setFilter("quiet")}>
@@ -94,8 +97,7 @@ export function VehiclesPage() {
             <Spinner />
           </div>
         )}
-        {q.isError && <LoadFailed what="the vehicles" e={q.error} />}
-        {q.data && rows.length === 0 && <p className="text-sm text-[var(--adm-label)]">No vehicles match.</p>}
+        {q.data && !stale && rows.length === 0 && <p className="text-sm text-[var(--adm-label)]">No vehicles match.</p>}
         {rows.length > 0 && (
           <ul aria-label="Vehicles" className="adm-card adm-list">
             {rows.map((v) => {
@@ -130,6 +132,7 @@ export function VehiclesPage() {
             {q.isFetchingNextPage ? "Loading…" : "Load more"}
           </button>
         )}
+        {q.isFetchNextPageError && <LoadFailed what="more vehicles" e={q.error} />}
       </Section>
     </div>
   );
@@ -146,7 +149,9 @@ export function ActivityPage() {
     getNextPageParam: (last) => last.next_before ?? undefined,
     retry: 0,
   });
-  const items = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  // A failed first read or Refresh shows nothing from the last read; a failed Load older keeps what is loaded.
+  const stale = q.isError && !q.isFetchNextPageError;
+  const items = useMemo(() => (stale ? [] : (q.data?.pages.flatMap((p) => p.items) ?? [])), [q.data, stale]);
   const names = useUsersByIds(items.map((i) => i.user_id)).byId;
   // One reload at a time: a double click must not start a second before the button re-renders disabled.
   const reloading = useRef(false);
@@ -160,8 +165,8 @@ export function ActivityPage() {
   };
   const hours = q.data?.pages[0]?.window_hours ?? 24;
   const bad = items.filter(failed).length;
-  const line: { tone: AdminTone; text: string } = q.isError && !q.data
-    ? { tone: "unknown", text: "Couldn't load the activity" }
+  const line: { tone: AdminTone; text: string } = stale
+    ? { tone: "unknown", text: q.data ? "Couldn't refresh the activity" : "Couldn't load the activity" }
     : bad > 0
       ? { tone: "warn", text: `${bad} ${bad === 1 ? "import" : "imports"} failed in the last ${hours} h` }
       : { tone: "act", text: `What happened in the last ${hours} h` };
@@ -170,7 +175,7 @@ export function ActivityPage() {
       <StatusLine
         tone={line.tone}
         text={line.text}
-        detail={q.isError && !q.data ? errText(q.error) : `Signups, drives, charges and imports across every account, newest first.${bad > 0 ? " Failed imports are marked." : ""}`}
+        detail={stale ? `${errText(q.error)}. Nothing from the last read is shown.` : `Signups, drives, charges and imports across every account, newest first.${bad > 0 ? " Failed imports are marked." : ""}`}
       >
         {bad > 0 && (
           <Link to="/admin/problems" className="adm-btn" data-kind="main">
@@ -183,8 +188,7 @@ export function ActivityPage() {
       </StatusLine>
       <Section title="Activity" id="fleet-activity">
         {q.isLoading && <Spinner />}
-        {q.isError && q.data && <LoadFailed what="older activity" e={q.error} />}
-        {q.data && items.length === 0 && <p className="text-sm text-[var(--adm-label)]">Nothing in the last {hours} h.</p>}
+        {q.data && !stale && items.length === 0 && <p className="text-sm text-[var(--adm-label)]">Nothing in the last {hours} h.</p>}
         {items.length > 0 && (
           <ol aria-label="Activity, newest first" className="adm-card adm-list">
             {items.map((it) => {
@@ -208,6 +212,7 @@ export function ActivityPage() {
             {q.isFetchingNextPage ? "Loading…" : "Load older"}
           </button>
         )}
+        {q.isFetchNextPageError && <LoadFailed what="older activity" e={q.error} />}
       </Section>
     </div>
   );
