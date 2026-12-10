@@ -61,7 +61,7 @@ export function useUserActions() {
       const ok = await run(u, async () => {
         const r = await del.mutateAsync(u.id);
         void qc.invalidateQueries({ queryKey: ["admin", "idp-failures"] });
-        return r.idp === "failed" ? `${u.username} deleted, but sign-in removal failed (see Sign-in removal failures${r.idp_error ? `: ${r.idp_error}` : ""}).` : `${u.username} deleted.`;
+        return r.idp === "failed" ? `${u.username} deleted, but sign-in removal failed (see Problems${r.idp_error ? `: ${r.idp_error}` : ""}).` : `${u.username} deleted.`;
       }, "Delete failed");
       return ok;
     },

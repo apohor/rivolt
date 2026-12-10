@@ -39,18 +39,32 @@ export default function UserPage({ currentUserID }: { currentUserID: string }) {
         ← All users
       </Link>
       {list.isLoading && <Spinner />}
-      {list.isError && <ErrorBox title="Failed to load the user" detail={String((list.error as Error).message)} />}
+      {list.isError && !row && <ErrorBox title="Failed to load the user" detail={String((list.error as Error).message)} />}
       {!list.isLoading && !list.isError && !row && (
         <Card title="User not found">
           <p className="text-sm text-neutral-400">There is no user with this id. They may have been deleted.</p>
         </Card>
       )}
-      {row && <UserBody back={back} row={row} d={detail.data} detailError={detail.isError ? String((detail.error as Error).message) : null} adminCount={counts.data?.active_admins ?? 0} currentUserID={currentUserID} />}
+      {row && (
+        <UserBody
+          back={back}
+          row={row}
+          // A failed refetch keeps the last row in the cache: the page must not read it as the account's state now.
+          readError={list.isError ? String((list.error as Error).message) : null}
+          d={detail.data}
+          detailError={detail.isError ? String((detail.error as Error).message) : null}
+          adminCount={counts.data?.active_admins ?? 0}
+          currentUserID={currentUserID}
+        />
+      )}
     </div>
   );
 }
 
-function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { back: string; row: AdminUserRow; d: AdminUserDetail | undefined; detailError: string | null; adminCount: number; currentUserID: string }) {
+// Where the last action was started, so its result (or failure) shows next to that button, not off-screen.
+export type NoteAt = "line" | "other" | "danger";
+
+function UserBody({ back, row, readError, d, detailError, adminCount, currentUserID }: { back: string; row: AdminUserRow; readError: string | null; d: AdminUserDetail | undefined; detailError: string | null; adminCount: number; currentUserID: string }) {
   const now = Date.now();
   const name = row.display_name || row.username;
   const conn = connection(row);
@@ -60,7 +74,10 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
   const acts = useUserActions();
   const rivianActions = useRivianActions();
   const impersonationDisabled = useImpersonationDisabled();
-  const line = userLine(row, d, now);
+  const [noteAt, setNoteAt] = useState<NoteAt>("line");
+  const line = readError
+    ? { tone: "unknown" as const, text: "Can't read this account", detail: `${readError}. What follows is from the last read and may be out of date.`, fix: null }
+    : userLine(row, d, now);
   const busy = acts.busyID === row.id;
   const viewAs = row.role !== "admin" && !impersonationDisabled;
   return (
@@ -80,19 +97,21 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
       {detailError && <ErrorBox title="Couldn't load the details" detail={detailError} />}
 
       <StatusLine tone={line.tone} text={line.text} detail={line.detail}>
-        {line.fix === "sync" && rivianActions && <AdminButton kind="main" disabled={busy} onClick={() => void acts.sync(row)}>Sync Rivian</AdminButton>}
-        {line.fix === "refresh" && rivianActions && <AdminButton kind="main" disabled={busy} onClick={() => void acts.refreshSession(row)}>Refresh session</AdminButton>}
+        {line.fix === "sync" && rivianActions && <AdminButton kind="main" disabled={busy} onClick={() => { setNoteAt("line"); void acts.sync(row); }}>Sync Rivian</AdminButton>}
+        {line.fix === "refresh" && rivianActions && <AdminButton kind="main" disabled={busy} onClick={() => { setNoteAt("line"); void acts.refreshSession(row); }}>Refresh session</AdminButton>}
         {viewAs && (
           <AdminButton onClick={() => { startImpersonation({ id: row.id, email: row.email || row.username }); window.location.assign("/"); }}>
             View as {name}
           </AdminButton>
         )}
       </StatusLine>
-      {acts.note && <p role="status" className="text-xs text-[var(--adm-dim)]">{acts.note}</p>}
+      {acts.note && noteAt === "line" && <ActionNote text={acts.note} />}
 
-      <Section title="Health" id="user-health">
-        <HealthRows label="This account's health" rows={userRows(row, d, now)} />
-      </Section>
+      {!readError && (
+        <Section title="Health" id="user-health">
+          <HealthRows label="This account's health" rows={userRows(row, d, now)} />
+        </Section>
+      )}
 
       <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
         <UserErrorsCard userID={row.id} />
@@ -208,7 +227,7 @@ function UserBody({ back, row, d, detailError, adminCount, currentUserID }: { ba
         </div>
       </details>
 
-      <ActionsCard back={back} row={row} adminCount={adminCount} currentUserID={currentUserID} needsReauth={conn.state === "reauth"} acts={acts} lineFix={line.fix} />
+      <ActionsCard back={back} row={row} adminCount={adminCount} currentUserID={currentUserID} needsReauth={conn.state === "reauth"} acts={acts} lineFix={line.fix} noteAt={noteAt} onAct={setNoteAt} />
     </>
   );
 }
@@ -244,7 +263,16 @@ type Pending = null | "promote" | "demote" | "toggle" | "delete";
 
 // The account's actions: the everyday ones, then a danger zone (disable, delete) apart from them. Each asks first.
 // The status line already carries its fix (Sync or Refresh) and View as; they aren't offered twice.
-function ActionsCard({ back, row, adminCount, currentUserID, needsReauth, acts, lineFix }: { back: string; row: AdminUserRow; adminCount: number; currentUserID: string; needsReauth: boolean; acts: ReturnType<typeof useUserActions>; lineFix: UserFix }) {
+// An action's result or failure, shown where the action was started.
+function ActionNote({ text }: { text: string }) {
+  return (
+    <p role="status" data-action-note className="mt-2 text-xs text-[var(--adm-dim)]">
+      {text}
+    </p>
+  );
+}
+
+function ActionsCard({ back, row, adminCount, currentUserID, needsReauth, acts, lineFix, noteAt, onAct }: { back: string; row: AdminUserRow; adminCount: number; currentUserID: string; needsReauth: boolean; acts: ReturnType<typeof useUserActions>; lineFix: UserFix; noteAt: NoteAt; onAct: (at: NoteAt) => void }) {
   const navigate = useNavigate();
   const rivianActions = useRivianActions();
   const [pending, setPending] = useState<Pending>(null);
@@ -271,13 +299,14 @@ function ActionsCard({ back, row, adminCount, currentUserID, needsReauth, acts, 
             ) : (
               <AdminButton disabled={busy || lastAdmin} title={lastAdmin ? "Cannot demote the last admin" : ""} onClick={() => setPending("demote")}>Demote to user…</AdminButton>
             )}
-            {rivianActions && lineFix !== "sync" && <AdminButton disabled={busy} onClick={() => void acts.sync(row)}>Sync Rivian</AdminButton>}
-            {rivianActions && needsReauth && lineFix !== "refresh" && <AdminButton disabled={busy} onClick={() => void acts.refreshSession(row)}>Refresh session</AdminButton>}
+            {rivianActions && lineFix !== "sync" && <AdminButton disabled={busy} onClick={() => { onAct("other"); void acts.sync(row); }}>Sync Rivian</AdminButton>}
+            {rivianActions && needsReauth && lineFix !== "refresh" && <AdminButton disabled={busy} onClick={() => { onAct("other"); void acts.refreshSession(row); }}>Refresh session</AdminButton>}
             <ResetAccess row={row} disabled={busy || isSelf} />
           </div>
           {!rivianActions && <p data-rivian-actions-note className="mt-2 text-xs text-[var(--adm-dim)]">Rivian actions run on rivolt.dev only</p>}
-          {pending === "promote" && ask(`Make ${name} an admin?`, () => void acts.setRole(row, "admin"))}
-          {pending === "demote" && ask(`Remove admin from ${name}?`, () => void acts.setRole(row, "user"))}
+          {pending === "promote" && ask(`Make ${name} an admin?`, () => { onAct("other"); void acts.setRole(row, "admin"); })}
+          {pending === "demote" && ask(`Remove admin from ${name}?`, () => { onAct("other"); void acts.setRole(row, "user"); })}
+          {acts.note && noteAt === "other" && <ActionNote text={acts.note} />}
         </div>
       </Section>
       <Section title="Danger zone" id="user-danger">
@@ -290,7 +319,7 @@ function ActionsCard({ back, row, adminCount, currentUserID, needsReauth, acts, 
               Delete user…
             </AdminButton>
           </div>
-          {pending === "toggle" && ask(row.disabled ? `Let ${name} sign in again?` : `Block ${name} from signing in?`, () => void acts.toggleDisabled(row))}
+          {pending === "toggle" && ask(row.disabled ? `Let ${name} sign in again?` : `Block ${name} from signing in?`, () => { onAct("danger"); void acts.toggleDisabled(row); })}
           {pending === "delete" && (
             <div className="mt-3">
               <TypedConfirmDialog
@@ -299,10 +328,11 @@ function ActionsCard({ back, row, adminCount, currentUserID, needsReauth, acts, 
                 phrase={row.email || row.username}
                 confirmLabel="Delete user"
                 onCancel={() => setPending(null)}
-                onConfirm={() => { setPending(null); void acts.remove(row).then((ok) => ok && navigate(back)); }}
+                onConfirm={() => { setPending(null); onAct("danger"); void acts.remove(row).then((ok) => ok && navigate(back)); }}
               />
             </div>
           )}
+          {acts.note && noteAt === "danger" && <ActionNote text={acts.note} />}
         </div>
       </Section>
     </div>
