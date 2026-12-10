@@ -127,3 +127,16 @@ test("the user detail shows that user's admin history", async ({ page }) => {
   await expect(history).toContainText("Delete user");
   expect(seen.some((s) => s.includes(`target_user=${USER.id}`) && s.includes("limit=10"))).toBe(true);
 });
+
+test("the status line counts failed or refused actions in the list, else names the last one", async ({ page }) => {
+  await open(page);
+  const line = page.locator("[data-admin-audit] [data-status-line]");
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+  await expect(line.getByRole("heading")).toHaveText("1 action in this list failed or was refused");
+  await page.getByLabel("Action").selectOption("flag.kill_switch");
+  await expect(line).toHaveAttribute("data-status-line", "act");
+  await expect(line.getByRole("heading")).toHaveText(/^Last matching action 1h ago: /);
+  await expect(line).toContainText("By Owner.");
+  await line.getByRole("button", { name: "Clear filters" }).click();
+  await expect(line).toHaveAttribute("data-status-line", "warn");
+});
