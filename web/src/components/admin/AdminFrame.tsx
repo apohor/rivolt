@@ -95,6 +95,19 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
   const { pathname } = useLocation();
   const ref = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
+  // A pointer press inside the bar is under way: the blur it causes is a click's, not focus leaving.
+  const pressing = useRef(false);
+  useEffect(() => {
+    // The blur a press causes comes at pointerdown/mousedown, before pointerup, so the press can end at pointerup.
+    // Listened for always: the press that opens the menu ends before the menu is open.
+    const up = () => (pressing.current = false);
+    document.addEventListener("pointerup", up);
+    document.addEventListener("pointercancel", up);
+    return () => {
+      document.removeEventListener("pointerup", up);
+      document.removeEventListener("pointercancel", up);
+    };
+  }, []);
   useEffect(() => setOpen(false), [pathname]);
   useEffect(() => {
     if (!open) return;
@@ -122,9 +135,13 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
       <div
         ref={ref}
         className="relative mx-auto grid max-w-md grid-cols-5"
-        // Tabbing out of the bar closes the menu.
+        onPointerDown={() => (pressing.current = true)}
+        // Tabbing out of the bar (to the page, or out of the document) closes the menu. Not during a pointer press in
+        // the bar: WebKit doesn't focus a clicked link, so the blur has no relatedTarget, and closing then would
+        // unmount the link before its click lands. Presses outside are handled by mousedown above.
         onBlur={(e) => {
-          if (open && !ref.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
+          if (!open || pressing.current) return;
+          if (!ref.current?.contains(e.relatedTarget as Node | null)) setOpen(false);
         }}
       >
         {bar.map((p) => (
