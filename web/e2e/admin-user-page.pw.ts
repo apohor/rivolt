@@ -342,3 +342,41 @@ test("390: server text is shown as text and long tokens never widen the page", a
   expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
   await ctx.close();
 });
+
+test("phone: a failed disable or delete says so next to its button, in view", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 852 } });
+  const page = await ctx.newPage();
+  await open(page, "/admin/users/u2", async (p) => {
+    await p.route("**/api/admin/users/*/disabled", (r) => r.fulfill({ status: 500, json: { error: "database unavailable" } }));
+    await p.route("**/api/admin/users/u2", (r) => (r.request().method() === "DELETE" ? r.fulfill({ status: 500, json: { error: "database unavailable" } }) : r.fallback()));
+  });
+  const pg = onPage(page, "u2");
+  const danger = pg.locator("[data-danger-zone]");
+  await danger.getByRole("button", { name: "Disable account…" }).click();
+  await danger.getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  const note = danger.locator("[data-action-note]");
+  await expect(note).toContainText("Update failed: database unavailable");
+  await expect(note).toBeInViewport();
+  await expect(pg.locator("[data-status-line] ~ [data-action-note]")).toHaveCount(0); // not up at the top
+  await danger.getByRole("button", { name: "Delete user…" }).click();
+  await danger.locator("[data-typed-confirm] input").fill("quiet@example.com");
+  await danger.getByRole("button", { name: "Delete user", exact: true }).click();
+  await expect(note).toContainText("Delete failed: database unavailable");
+  await expect(note).toBeInViewport();
+  await ctx.close();
+});
+
+test("a failed read of the account is ?, never OK, even with the last read cached", async ({ page }) => {
+  await open(page, "/admin/users/u2");
+  const pg = onPage(page, "u2");
+  const line = pg.locator("[data-status-line]");
+  await expect(pg.locator("[data-row]").first()).toBeVisible();
+  // The next read of the list fails: an action refreshes it.
+  await page.route((u) => u.pathname === "/api/admin/users", (r) => r.fulfill({ status: 500, json: { error: "boom" } }));
+  await pg.locator("[data-danger-zone]").getByRole("button", { name: "Disable account…" }).click();
+  await pg.locator("[data-danger-zone]").getByRole("alertdialog").getByRole("button", { name: "Confirm" }).click();
+  await expect(line).toHaveAttribute("data-status-line", "unknown");
+  await expect(line.getByRole("heading")).toHaveText("Can't read this account");
+  await expect(pg.getByRole("table", { name: "This account's health" })).toHaveCount(0);
+  await expect(pg.getByText("Everything looks OK for this account")).toHaveCount(0);
+});
