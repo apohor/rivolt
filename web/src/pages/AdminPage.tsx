@@ -15,12 +15,13 @@ import { useSystemTheme } from "../lib/theme";
 import { FlagsNext } from "../components/AdminFlagsNext";
 import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
-import { HomeNext } from "../components/AdminHomeNext";
+import { StatusPage } from "../components/admin/StatusPage";
+import { UsagePage } from "../components/admin/UsagePage";
 import { ConfigSettings } from "../components/admin/ConfigSettings";
 import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
 import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
-import { redirectPath, sectionForPath, sectionPath } from "../lib/adminNav";
+import { redirectPath, sectionForPath } from "../lib/adminNav";
 import { useAdminOnly } from "../lib/config";
 import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "../components/admin/RuntimePanels";
 import { adminApi } from "../lib/adminApi";
@@ -76,7 +77,8 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
             </p>
           </Card>
         )}
-        {section === "status" && <HomeNext goTo={(t) => navigate(sectionPath(t === "operations" ? "flags" : "users"))} />}
+        {section === "status" && <StatusPage />}
+        {section === "usage" && <UsagePage />}
         {section === "problems" && (
           <>
             <ErrorsPage />

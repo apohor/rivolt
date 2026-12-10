@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { drBadge, fetchDRStatus } from "../../lib/drStatus";
 import { backend } from "../../lib/api";
 import Logo from "../Logo";
 import { SignOutButton } from "../SignOutButton";
@@ -37,6 +38,7 @@ export function AdminFrame({ adminOnly, nav = true, children }: { adminOnly: boo
           <span data-admin-where className="adm-chip" title="This host and the running version">
             {host || "admin"}{version ? ` · ${version}` : ""}
           </span>
+          {adminOnly && <FailoverChip />}
           <span className="flex-1" />
           {!adminOnly && (
             <Link to="/" className="text-sm text-[var(--adm-dim)] underline-offset-2 hover:text-[var(--adm-ink)] hover:underline">
@@ -133,5 +135,20 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
         )}
       </div>
     </nav>
+  );
+}
+
+// The failover state on every page of the admin host (where /dr lives), as the /dr page reports it; it opens /dr.
+// Loading, an error or a stale status read as "?", never as normal.
+const CHIP = { ok: "normal", bad: "needs attention", unknown: "?" } as const;
+function FailoverChip() {
+  const q = useQuery({ queryKey: ["admin", "dr-status"], queryFn: ({ signal }) => fetchDRStatus(signal), refetchInterval: 30_000, retry: 0 });
+  const b = q.isLoading ? null : drBadge(q.data ?? null);
+  const tone = b?.tone ?? "unknown";
+  return (
+    <a href="/dr" target="_blank" rel="noopener noreferrer" data-failover-chip={tone} className="adm-chip" title={b ? [b.text, b.problem].filter(Boolean).join(": ") : "Failover status"}>
+      <span className={`adm-tone-${tone === "bad" ? "bad" : tone === "ok" ? "ok" : "unknown"}`}>●</span>
+      Failover: {b ? CHIP[tone] : "…"} ↗
+    </a>
   );
 }

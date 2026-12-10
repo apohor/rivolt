@@ -62,7 +62,7 @@ for (const theme of ["dark", "light"] as const) {
       // The failover status page is its own edge page on this host: a link only, never an action here.
       await expect(nav.getByRole("link", { name: /Failover status/ })).toHaveAttribute("href", "/dr");
       if (w < 768) await page.keyboard.press("Escape");
-      await expect(page.locator("[data-admin-home]")).toBeVisible();
+      await expect(page.locator("[data-admin-status]")).toBeVisible();
       // No user navigation, no status pill, no footer links to pages that do not exist here.
       for (const name of ["Overview", "Live", "Drives", "Charges", "Plan", "Now", "Activity", "Money", "Truck"]) {
         await expect(page.getByRole("link", { name, exact: true }), name).toHaveCount(0);
@@ -118,7 +118,7 @@ test("a self-hosted install (no admin host): /admin opens in the admin frame, wi
   await open(page, { adminOnly: "absent", url: "/admin" });
   await expect(page.locator("[data-admin-frame]")).toBeVisible();
   await expect(page.locator("[data-admin-only-shell]")).toHaveCount(0);
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
   // Not inside the driver app's tab shell, and no Failover link: /dr exists only on the admin host.
   await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: /Failover status/ })).toHaveCount(0);
@@ -131,7 +131,7 @@ test("a self-hosted install (no admin host): /admin opens in the admin frame, wi
 // authorized, and the view-as banner's Exit is the way out (not Sign out, which would end the admin's own session).
 test("admin site: still viewing as a user on /admin, Exit is there and gets out", async ({ page }) => {
   await open(page, { url: "/admin" });
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
   await page.route("**/api/auth/me", (r) =>
     r.request().headers()["x-rivolt-impersonate"]
       ? r.fulfill({ json: { user_id: "22222222-2222-2222-2222-222222222222", username: "ann@example.com", role: "user" } })
@@ -147,5 +147,5 @@ test("admin site: still viewing as a user on /admin, Exit is there and gets out"
   await expect(page).toHaveURL(/\/admin$/);
   expect(await page.evaluate(() => sessionStorage.getItem("rivolt.impersonate"))).toBeNull();
   await expect(page.getByText("Viewing as")).toHaveCount(0);
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
 });

@@ -9,6 +9,7 @@ export type AdminSection =
   | "problems"
   | "users"
   | "signups"
+  | "usage"
   | "pods"
   | "vehicles"
   | "activity"
@@ -32,6 +33,7 @@ export const ADMIN_PAGES: AdminPageDef[] = [
     tabs: [
       { id: "users", label: "Users", path: "/admin/users" },
       { id: "signups", label: "Signups", path: "/admin/signups" },
+      { id: "usage", label: "Usage", path: "/admin/usage" },
     ],
   },
   {

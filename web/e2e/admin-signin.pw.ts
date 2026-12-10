@@ -49,7 +49,7 @@ for (const w of [390, 1280] as const) {
     await expect(page).toHaveURL(/\/admin$/);
     expect(started).toEqual(["/admin"]);
     await expect(page.locator("[data-admin-only-shell]")).toBeVisible();
-    await expect(page.locator("[data-admin-home]")).toBeVisible();
+    await expect(page.locator("[data-admin-status]")).toBeVisible();
     await ctx.close();
   });
 }
@@ -72,8 +72,8 @@ test("signed in as an admin goes straight in", async ({ page }) => {
   await setup(page);
   await page.goto("/login?next=/admin");
   await page.getByRole("button", { name: /Continue with Google/ }).click();
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
 });
