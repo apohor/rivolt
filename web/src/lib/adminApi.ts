@@ -7,7 +7,6 @@ import {
   type AdminConfigHistory,
   type AdminConfigItem,
   type AdminConfigList,
-  type AdminFlagsState,
   type AdminSignupCapState,
   type AdminSimRun,
   type AdminUserDetail,
@@ -16,7 +15,6 @@ import {
   type AIProvider,
   type AISettings,
   type AISettingsUpdate,
-  type AudienceFlag,
   type GPSSettings,
   type GPSSettingsUpdate,
   type IdpDeleteFailure,
@@ -56,27 +54,11 @@ export const adminApi = {
     api.get<GPSSettings>("/api/admin/settings/gps"),
   updateGPSSettings: (patch: GPSSettingsUpdate) =>
     api.put<GPSSettings>("/api/admin/settings/gps", patch),
-  // Operational flags. GET returns both flags' state (kill switch
-  // + trip planner); each PUT flips one. Admin-only on the server.
-  adminFlagsGet: () => api.get<AdminFlagsState>("/api/admin/kill-switch"),
   // Preview's simulated drive and charge (the routes exist on the preview admin site only; elsewhere both answer 404).
   adminSimGet: () => api.get<{ active: AdminSimRun | null }>("/api/admin/sim"),
   adminSampleHistory: (username: string) =>
     api.post<{ from: string; before: string; drives: number; charges: number }>("/api/admin/sample-history", { username }),
   adminSimStart: (kind: "drive" | "charge") => api.post<{ active: AdminSimRun | null }>(`/api/admin/sim/${kind}`),
-  adminFlagsKillPut: (paused: boolean, reason: string) =>
-    api.put<AdminFlagsState>("/api/admin/kill-switch", { paused, reason }),
-  adminFlagsTripPlannerPut: (enabled: boolean) =>
-    api.put<{ trip_planner: { enabled: boolean; actor?: string } }>(
-      "/api/admin/flags/trip-planner",
-      { enabled },
-    ),
-  adminFlagsStatementEmailPut: (all: boolean, users: string[]) =>
-    api.put<{ statement_email: AudienceFlag }>("/api/admin/flags/statement-email", { all, users }),
-  adminFlagsLiveDestinationPut: (all: boolean, users: string[]) =>
-    api.put<{ live_destination: AudienceFlag }>("/api/admin/flags/live-destination", { all, users }),
-  adminFlagsAICallCapPut: (dailyLimit: number) =>
-    api.put<{ ai_call_cap: { daily_limit: number; actor?: string } }>("/api/admin/flags/ai-call-cap", { daily_limit: dailyLimit }),
   adminConfig: () => api.get<AdminConfigList>("/api/admin/config"),
   // if_updated_at: the item's updated_at exactly as read ("" when there was no row); a 409 carries `current`.
   adminConfigFlagPut: (name: string, body: { value: unknown; if_updated_at: string; confirm?: string; revert_of?: number }) =>
@@ -92,10 +74,9 @@ export const adminApi = {
   },
   // The admin home's health summary. Always 200; each section may be {status:"unavailable"}.
   adminHealthSummary: () => api.get<import("./adminHealth").HealthSummary>("/api/admin/health-summary"),
+  // The signup cap and the live account count. The cap itself is changed through the registry (adminConfigFlagPut).
   adminSignupCapGet: () =>
     api.get<AdminSignupCapState>("/api/admin/signup-cap"),
-  adminSignupCapPut: (limit: number) =>
-    api.put<AdminSignupCapState>("/api/admin/signup-cap", { limit }),
   // Admin user management. Same gating as the AI endpoints.
   // One page of users, newest first, searched and filtered on the server (?q, ?f), or the rows of the
   // given ids. The first page also carries the filter counts.

@@ -2529,21 +2529,9 @@ export type UnitsPatch = { distance_unit?: "mi" | "km"; temperature_unit?: "c" |
 // required: only new accounts (created after the terms took effect) must accept; existing users never see the gate.
 export type TermsState = { current: string; accepted: string | null; accepted_at: string | null; required?: boolean };
 
-// AdminFlagsState is the response shape from GET /api/admin/kill-switch.
-// Carries every operational flag — currently the Rivian-upstream kill
-// switch and the trip-planner feature flag — with their audit fields.
+// A preview simulated drive or charge run (GET /api/admin/sim).
 export type AdminSimRun = { id: string; kind: "drive" | "charge"; start: string; end: string; added_mi: number };
 
-export type AdminFlagsState = {
-  kill_switch: { paused: boolean; reason?: string; actor?: string };
-  trip_planner: { enabled: boolean; actor?: string };
-  // Who a feature is on for: everyone, or the listed user ids (empty: nobody).
-  statement_email?: AudienceFlag;
-  ai_call_cap?: { daily_limit: number; actor?: string }; // <= 0: no cap
-  // Users the car's navigation frames are decoded for. Never "all".
-  live_destination?: AudienceFlag;
-};
-export type AudienceFlag = { all?: boolean; users?: string[]; actor?: string };
 
 // One setting from GET /api/admin/config (internal/adminconfig's registry with its stored row).
 export type AdminConfigItem = {

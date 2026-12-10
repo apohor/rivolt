@@ -1566,21 +1566,6 @@ func New(d Deps) http.Handler {
 					auditStore = adminaudit.New(d.SystemDB)
 				}
 				audit := adminAudit(auditStore)
-				flagBefore := func(f func(*flags.Store) map[string]any) func() map[string]any {
-					return func() map[string]any {
-						if d.Flags == nil {
-							return nil
-						}
-						return f(d.Flags)
-					}
-				}
-				usersCount := func(b map[string]any) map[string]any {
-					n := 0
-					if us, ok := b["users"].([]any); ok {
-						n = len(us)
-					}
-					return map[string]any{"users_count": n}
-				}
 				r.Get("/audit", handleAdminAuditList(auditStore))
 				if d.ReplaySim != nil {
 					r.Get("/sim", handleAdminSimGet(d.ReplaySim))
@@ -1599,30 +1584,9 @@ func New(d Deps) http.Handler {
 				r.With(audit(auditSpec{action: "archive.restore", targetType: "archive_month", bodyUser: "user_id", userTarget: true,
 					keys: []string{"vehicle_id", "month", "dry_run"}})).
 					Post("/archive/restore", handleAdminArchiveRestore(d.ArchiveRestorer))
-				r.Get("/kill-switch", handleFlagsGet(d.Flags))
-				r.With(audit(auditSpec{action: "flag.kill_switch", targetType: "flag", targetID: "kill_switch", keys: []string{"paused"},
-					before: flagBefore(func(f *flags.Store) map[string]any { return map[string]any{"paused": f.KillSwitch().Paused} })})).
-					Put("/kill-switch", handleFlagsKillPut(d.Flags))
-				r.With(audit(auditSpec{action: "flag.trip_planner", targetType: "flag", targetID: "trip_planner", keys: []string{"enabled"},
-					before: flagBefore(func(f *flags.Store) map[string]any { return map[string]any{"enabled": f.TripPlanner().Enabled} })})).
-					Put("/flags/trip-planner", handleFlagsTripPlannerPut(d.Flags))
-				r.With(audit(auditSpec{action: "flag.statement_email", targetType: "flag", targetID: "statement_email", keys: []string{"all"}, custom: usersCount,
-					before: flagBefore(func(f *flags.Store) map[string]any {
-						return map[string]any{"all": f.StatementEmail().All, "users_count": len(f.StatementEmail().Users)}
-					})})).
-					Put("/flags/statement-email", handleFlagsStatementEmailPut(d.Flags))
-				r.With(audit(auditSpec{action: "flag.live_destination", targetType: "flag", targetID: "live_destination", keys: []string{"all"}, custom: usersCount,
-					before: flagBefore(func(f *flags.Store) map[string]any {
-						return map[string]any{"all": f.LiveDestination().All, "users_count": len(f.LiveDestination().Users)}
-					})})).
-					Put("/flags/live-destination", handleFlagsLiveDestinationPut(d.Flags))
+				// The signup cap with the live account count, for Status and People › Signups. Every operator flag,
+				// the cap included, is changed only through the settings registry below.
 				r.Get("/signup-cap", handleSignupCapGet(d.Flags, d.SystemDB))
-				r.With(audit(auditSpec{action: "flag.signup_cap", targetType: "flag", targetID: "signup_cap", keys: []string{"limit"},
-					before: flagBefore(func(f *flags.Store) map[string]any { return map[string]any{"limit": f.SignupCap().Limit} })})).
-					Put("/signup-cap", handleSignupCapPut(d.Flags, d.SystemDB))
-				r.With(audit(auditSpec{action: "flag.ai_call_cap", targetType: "flag", targetID: "ai_call_cap", keys: []string{"daily_limit"},
-					before: flagBefore(func(f *flags.Store) map[string]any { return map[string]any{"daily_limit": f.AICallCap().DailyLimit} })})).
-					Put("/flags/ai-call-cap", handleAICallCapPut(d.Flags))
 				// The settings registry (internal/adminconfig): every operator flag with its stored value and version, and one
 				// audited, version-checked route per editable entry.
 				var cfgStore configFlagStore
