@@ -2066,7 +2066,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 				"hint", "if persistent, user re-login may be required")
 		case err != nil:
 			m.logger.Warn("rivian ws subscribe ended, retrying",
-				"vehicle", vehicleID, "err", err.Error(),
+				"vehicle", vehicleID, "err", Describe(err),
 				"frames", frames, "session_dur", sessionDur.Round(time.Second).String(),
 				"backoff", backoff.String())
 		default:
@@ -2516,7 +2516,7 @@ func (m *StateMonitor) chargingSessionSubscriber(ctx context.Context, vehicleID 
 					})
 					if err != nil && subCtx.Err() == nil {
 						m.logger.Warn("rivian charging-session ws ended",
-							"vehicle", vehicleID, "err", err.Error())
+							"vehicle", vehicleID, "err", Describe(err))
 					}
 				}()
 				go func() {
@@ -2537,7 +2537,7 @@ func (m *StateMonitor) chargingSessionSubscriber(ctx context.Context, vehicleID 
 					})
 					if err != nil && subCtx.Err() == nil {
 						m.logger.Warn("rivian parallax ws ended",
-							"vehicle", vehicleID, "err", err.Error())
+							"vehicle", vehicleID, "err", Describe(err))
 					}
 				}()
 			} else if !want && subActive {
@@ -2617,7 +2617,7 @@ func (m *StateMonitor) batteryStateSubscriber(ctx context.Context, vehicleID str
 		}
 	})
 	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-		m.logger.Warn("battery_state subscription ended", "vehicle", vehicleID, "err", err.Error())
+		m.logger.Warn("battery_state subscription ended", "vehicle", vehicleID, "err", Describe(err))
 	}
 }
 
@@ -2645,7 +2645,7 @@ func (m *StateMonitor) dynamicsGNSSSubscriber(ctx context.Context, vehicleID str
 	}
 	err := m.client.SubscribeDynamicsGNSS(ctx, vehicleID, func(g *DynamicsGNSS) { m.applyDynamicsGNSS(ctx, vehicleID, g) })
 	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-		m.logger.Warn("dynamics gnss subscription ended", "vehicle", vehicleID, "err", err.Error())
+		m.logger.Warn("dynamics gnss subscription ended", "vehicle", vehicleID, "err", Describe(err))
 	}
 }
 
@@ -2731,7 +2731,7 @@ func (m *StateMonitor) driveDynamicsSubscriber(ctx context.Context, vehicleID st
 		m.onDriveDynamicsFrame(ctx, vehicleID, f)
 	})
 	if err != nil && ctx.Err() == nil && !errors.Is(err, context.Canceled) {
-		m.logger.Warn("drive-dynamics shadow subscription ended", "vehicle", vehicleID, "err", err.Error())
+		m.logger.Warn("drive-dynamics shadow subscription ended", "vehicle", vehicleID, "err", Describe(err))
 	}
 }
 

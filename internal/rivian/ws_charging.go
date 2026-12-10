@@ -151,7 +151,7 @@ func (c *LiveClient) runChargingSubscription(ctx context.Context, vehicleID, use
 				}
 				msgs += e.Message
 			}
-			return errors.New("ws charging-session subscription error: " + msgs)
+			return &wsTextError{kind: "ws charging-session subscription error", text: msgs}
 		}
 		ld := payload.Data.ChargingSession.LiveData
 		// Derive SoC from the most recent chartData bucket when available.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -240,7 +239,7 @@ func (c *LiveClient) runSubscription(ctx context.Context, vehicleID, userTok str
 			for _, e := range payload.Errors {
 				msgs = append(msgs, e.Message)
 			}
-			return fmt.Errorf("ws subscription error: %s", strings.Join(msgs, "; "))
+			return &wsTextError{kind: "ws subscription error", text: strings.Join(msgs, "; ")}
 		}
 		cb(stateFromVehicleStateData(vehicleID, payload.Data))
 		return nil
@@ -305,7 +304,7 @@ func (c *LiveClient) runGenericSubscription(ctx context.Context, userTok string,
 		attrs := []any{"op", params.operationName, "vehicle", params.vehicleID, "topics", topics,
 			"reason", reason, "dur", time.Since(started).Round(time.Second).String(), "frames", frames}
 		if err != nil {
-			attrs = append(attrs, "err", err.Error())
+			attrs = append(attrs, "err", Describe(err))
 		}
 		slog.InfoContext(context.WithoutCancel(ctx), "rivian sub end", attrs...)
 	}

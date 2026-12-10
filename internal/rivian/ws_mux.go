@@ -347,7 +347,7 @@ func (m *wsMux) receive() {
 			if strings.Contains(string(frame.Payload), "Unauthenticated") {
 				termErr = errWSUnauthenticated
 			} else {
-				termErr = fmt.Errorf("ws connection_error: %s", string(frame.Payload))
+				termErr = &wsTextError{kind: "ws connection_error", text: string(frame.Payload)}
 			}
 			m.close(termErr)
 			return
@@ -514,6 +514,6 @@ func (c *LiveClient) noteWSClose(code websocket.StatusCode, err error) {
 	}
 	switch code {
 	case websocket.StatusTryAgainLater, 4401, 4410:
-		slog.Warn("rivian ws closed by the server", "code", int(code), "class", class, "err", err.Error())
+		slog.Warn("rivian ws closed by the server", "code", int(code), "class", class, "err", Describe(err))
 	}
 }

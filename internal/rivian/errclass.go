@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"strings"
+
+	"github.com/coder/websocket"
 )
 
 // ErrorClass buckets every upstream failure into one of five
@@ -170,6 +172,23 @@ func Describe(err error) string {
 		errors.Is(err, ErrNeedsReauth) || errors.Is(err, ErrNotAuthenticated) {
 		return err.Error()
 	}
+	// A WebSocket close: the code and the short close reason are what ops reads (1013, 4401, 4410, 4420), and the reason is a status phrase
+	// of at most 123 bytes in the close frame, not response text.
+	var ce websocket.CloseError
+	if errors.As(err, &ce) {
+		return fmt.Sprintf("ws close code=%d reason=%q", int(ce.Code), truncateRunes(ce.Reason, 64))
+	}
+	// A frame from the server that carried text: only the kind of frame, never the payload.
+	var wte *wsTextError
+	if errors.As(err, &wte) {
+		return wte.kind
+	}
+	if errors.Is(err, errWSServerError) {
+		return errWSServerError.Error()
+	}
+	if errors.Is(err, errWSUnauthenticated) {
+		return errWSUnauthenticated.Error()
+	}
 	var rl *ErrRateLimited
 	if errors.As(err, &rl) {
 		return "rate limited, retry after " + rl.RetryAfter.String()
@@ -191,6 +210,22 @@ func Describe(err error) string {
 		root = next
 	}
 	return fmt.Sprintf("error (%T)", root)
+}
+
+// wsTextError is a subscription failure whose message carries text the server sent (GraphQL error messages, a connection_error payload).
+// Error() keeps the full text for the stored charging-event ring; Describe renders only kind.
+type wsTextError struct {
+	kind string
+	text string
+}
+
+func (e *wsTextError) Error() string { return e.kind + ": " + e.text }
+
+func truncateRunes(s string, n int) string {
+	if r := []rune(s); len(r) > n {
+		return string(r[:n]) + "..."
+	}
+	return s
 }
 
 // IsUpstream reports whether err is an *UpstreamError with the
