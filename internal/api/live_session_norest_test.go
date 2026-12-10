@@ -23,7 +23,7 @@ func TestLiveSessionWithoutMonitorSendsNoRequest(t *testing.T) {
 	lc := rivian.NewLive().WithEndpoint(srv.URL + "/gateway").WithChargingEndpoint(srv.URL + "/charging")
 	lc.Restore(rivian.Session{UserSessionToken: "u", AppSessionToken: "a", CSRFToken: "c", AuthenticatedAt: time.Now()})
 
-	rec := stateGet(handleLiveSession(lc, nil, nil))
+	rec := stateGet(handleLiveSessionForwarded(lc, nil, nil, nil))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d, want 200: %s", rec.Code, rec.Body.String())
 	}

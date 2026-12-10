@@ -41,7 +41,7 @@ func TestVehicleStateServesTheDerivedUpdateStep(t *testing.T) {
 	} {
 		client := &restStateClient{st: rivian.State{VehicleID: "veh-1", OtaStatus: c.status, OtaInstallProgress: c.progress}}
 		r := chi.NewRouter()
-		r.Get("/api/state/{vehicleID}", handleVehicleState(client, nil, nil))
+		r.Get("/api/state/{vehicleID}", handleVehicleStateForwarded(client, nil, nil, nil))
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/state/veh-1", nil))
 		if rec.Code != http.StatusOK {

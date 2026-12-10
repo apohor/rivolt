@@ -37,7 +37,7 @@ func meGet(t *testing.T, svc *auth.Service, mutate func(*http.Request) *http.Req
 		req = mutate(req)
 	}
 	rec := httptest.NewRecorder()
-	handleMeEnriched(svc, nil, false)(rec, req)
+	handleMeEnrichedPlan(svc, nil, false, nil, false, nil, false, 0, nil)(rec, req)
 	var body map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &body)
 	return rec.Code, body
@@ -110,7 +110,7 @@ func TestAuthMe_SignedInIsUnchangedPlusAuthenticated(t *testing.T) {
 func TestAuthMe_SignedOutResponseIsNoStore(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 	rec := httptest.NewRecorder()
-	handleMeEnriched(newMeAuth(t), nil, false)(rec, req)
+	handleMeEnrichedPlan(newMeAuth(t), nil, false, nil, false, nil, false, 0, nil)(rec, req)
 	if rec.Code != http.StatusOK || rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("code %d Cache-Control %q, want 200 no-store", rec.Code, rec.Header().Get("Cache-Control"))
 	}
@@ -123,7 +123,7 @@ func TestAuthMe_PasskeysFlag(t *testing.T) {
 		req := httptest.NewRequest(http.MethodGet, "/api/auth/me", nil)
 		req = req.WithContext(auth.WithUser(req.Context(), uuid.New()))
 		rec := httptest.NewRecorder()
-		handleMeEnrichedWith(newMeAuth(t), nil, false, nil, on)(rec, req)
+		handleMeEnrichedPlan(newMeAuth(t), nil, false, nil, on, nil, false, 0, nil)(rec, req)
 		var body map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &body)
 		return body

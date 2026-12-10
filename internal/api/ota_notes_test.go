@@ -33,7 +33,7 @@ func (f *fakeOTA) OTAUpdateDetails(context.Context, string) (*rivian.OTAInfo, er
 func notesRouter(src rivian.OTASource, cache *otaNotesCache, uid uuid.UUID, logs *bytes.Buffer) http.Handler {
 	r := chi.NewRouter()
 	logger := slog.New(slog.NewTextHandler(logs, nil))
-	h := handleOTANotes(func(uuid.UUID) rivian.OTASource { return src }, cache, logger)
+	h := handleOTANotesForwarded(func(uuid.UUID) rivian.OTASource { return src }, cache, logger, nil)
 	r.Get("/vehicles/{vehicleID}/ota/notes", func(w http.ResponseWriter, req *http.Request) { h(uid, w, req) })
 	return r
 }

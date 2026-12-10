@@ -221,11 +221,6 @@ func handleSignup(d *sql.DB, srs *signuprequests.Store, ac idp.UserProvider, iss
 	}
 }
 
-// handleMeEnriched replaces auth.Service.Me with a version that
-// additionally includes onboarding_completed from the DB. The auth
-// logic (session resolution, role lookup) is unchanged; we read the
-// DB row ourselves for the extra column rather than changing the auth
-// package interface.
 // meRole is the role /api/auth/me reports: "user" when unknown, and for an
 // admin when the deployment hides the admin surface.
 func meRole(role string, hideAdmin bool) string {
@@ -233,12 +228,6 @@ func meRole(role string, hideAdmin bool) string {
 		return "user"
 	}
 	return role
-}
-
-// hideAdmin (RIVOLT_ADMIN_DISABLED) reports an admin's role as "user": the
-// public site has no admin surface, so the SPA mustn't link to one.
-func handleMeEnriched(svc *auth.Service, d *sql.DB, hideAdmin bool) http.HandlerFunc {
-	return handleMeEnrichedWith(svc, d, hideAdmin, nil, false)
 }
 
 // meResponse is GET /api/auth/me for a signed-in user. Units is the account's resolved display units (a settings.Units) when
@@ -368,12 +357,11 @@ type meSignedOut struct {
 	Authenticated bool `json:"authenticated"`
 }
 
-// handleMeEnrichedWith is handleMeEnriched plus `units`, the account's resolved display units, when unitsFor is set, and `passkeys`.
-func handleMeEnrichedWith(svc *auth.Service, d *sql.DB, hideAdmin bool, unitsFor func(ctx context.Context, uid uuid.UUID) *settings.Units, passkeys bool) http.HandlerFunc {
-	return handleMeEnrichedPlan(svc, d, hideAdmin, unitsFor, passkeys, nil, false, 0, nil)
-}
-
-// handleMeEnrichedPlan is handleMeEnrichedWith plus the plan fields, from e (nil: none). The iPhone app (a bearer token) is told
+// handleMeEnrichedPlan replaces auth.Service.Me with a version that also includes onboarding_completed from the DB. The auth
+// logic (session resolution, role lookup) is unchanged; we read the DB row ourselves for the extra column rather than changing
+// the auth package interface. It is also enriched with `units` (the account's resolved display units, when unitsFor is set),
+// `passkeys`, and the plan fields, from e (nil: none). hideAdmin (RIVOLT_ADMIN_DISABLED) reports an admin's role as "user": the
+// public site has no admin surface, so the SPA mustn't link to one. The iPhone app (a bearer token) is told
 // billing_enabled false unless iosBilling (RIVOLT_BILLING_IOS) is on: its purchase UI stays hidden while the web sells, and the
 // plan and history fields still say what the account has, so the limits are unchanged. With iosMinBuild above 0 (RIVOLT_APPLE_IAP_MIN_BUILD) the switch
 // holds only for builds from that one up; a build without the header, or older, is told billing_enabled false. The app reads the field it already reads.

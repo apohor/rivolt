@@ -75,7 +75,7 @@ func TestLiveSessionOnAPeerPodMatchesTheOwner(t *testing.T) {
 	peer := rivian.NewStateMonitor(nil, nil)
 	peer.SetLiveStateStore(shared)
 
-	h := handleLiveSession(&rivian.LiveClient{}, peer, store)
+	h := handleLiveSessionForwarded(&rivian.LiveClient{}, peer, store, nil)
 	get := func() map[string]any {
 		r := chi.NewRouteContext()
 		r.URLParams.Add("vehicleID", vid)
@@ -109,7 +109,7 @@ func TestLiveSessionOnAPeerPodMatchesTheOwner(t *testing.T) {
 	_ = shared.Save(ctx, vid, stale, time.Hour)
 	fresh := rivian.NewStateMonitor(nil, nil) // a new viewer pod: no read cache
 	fresh.SetLiveStateStore(shared)
-	h = handleLiveSession(&rivian.LiveClient{}, fresh, store)
+	h = handleLiveSessionForwarded(&rivian.LiveClient{}, fresh, store, nil)
 	out = get()
 	if _, has := out["estimated_cost"]; has {
 		t.Errorf("a stale snapshot priced a charge: %v", out)

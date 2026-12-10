@@ -42,10 +42,10 @@ func postOvernight(h http.HandlerFunc, body any) *httptest.ResponseRecorder {
 
 func TestOvernightCandidatesEndpoint(t *testing.T) {
 	noLoad := func(context.Context) error { return nil }
-	h := overnightHandler(hotelArchive{pois: []chargers.POI{
+	h := overnightHandlerWith(hotelArchive{pois: []chargers.POI{
 		{Name: "Roadside Inn", EntityID: "e1", Lat: 34 + 800/111.195, Lon: -118.003, IsL2: true, MaxPowerKW: 7.2, FacilityType: "HOTEL"},
 		{Name: "Fast only", Lat: 34 + 800/111.195, Lon: -118, IsDCFC: true},
-	}}, noLoad)
+	}}, nil, nil, noLoad)
 	rec := postOvernight(h, map[string]any{"path": straight(1000), "drive_sec": 36000, "budget_hours": 8})
 	if rec.Code != 200 {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
@@ -74,7 +74,7 @@ func TestOvernightCandidatesEndpoint(t *testing.T) {
 		t.Errorf("the caveat must travel with the list: %q", out.Source)
 	}
 	// An empty list is [] not null.
-	empty := postOvernight(overnightHandler(hotelArchive{}, noLoad), map[string]any{"path": straight(500), "budget_hours": 4})
+	empty := postOvernight(overnightHandlerWith(hotelArchive{}, nil, nil, noLoad), map[string]any{"path": straight(500), "budget_hours": 4})
 	if !strings.Contains(empty.Body.String(), `"candidates":[]`) {
 		t.Errorf("empty = %s", empty.Body.String())
 	}
@@ -86,7 +86,7 @@ func TestOvernightCandidatesEndpoint(t *testing.T) {
 
 func TestOvernightCandidatesRefusals(t *testing.T) {
 	noLoad := func(context.Context) error { return nil }
-	h := overnightHandler(hotelArchive{}, noLoad)
+	h := overnightHandlerWith(hotelArchive{}, nil, nil, noLoad)
 	for name, body := range map[string]any{
 		"one point":       map[string]any{"path": [][2]float64{{34, -118}}},
 		"bad latitude":    map[string]any{"path": [][2]float64{{95, -118}, {34, -118}}},
@@ -104,7 +104,7 @@ func TestOvernightCandidatesRefusals(t *testing.T) {
 		t.Errorf("bad json = %d", rec.Code)
 	}
 	// The listing failing to load is a 503 with a plain message, not a leak.
-	down := overnightHandler(hotelArchive{}, func(context.Context) error { return errors.New("pmtiles: http 500 at s3://secret") })
+	down := overnightHandlerWith(hotelArchive{}, nil, nil, func(context.Context) error { return errors.New("pmtiles: http 500 at s3://secret") })
 	rec = postOvernight(down, map[string]any{"path": straight(100)})
 	if rec.Code != 503 || strings.Contains(rec.Body.String(), "s3://") || strings.Contains(rec.Body.String(), "pmtiles") {
 		t.Errorf("archive down = %d %s", rec.Code, rec.Body.String())
@@ -121,9 +121,9 @@ func TestOvernightCandidatesRefusals(t *testing.T) {
 // travels with the list, and a bad kind is a 400.
 func TestOvernightCandidatesCampgrounds(t *testing.T) {
 	noLoad := func(context.Context) error { return nil }
-	h := overnightHandler(hotelArchive{camps: []chargers.POI{
+	h := overnightHandlerWith(hotelArchive{camps: []chargers.POI{
 		{Name: "Tule", EntityID: "ridb/232709", RIDBID: "232709", Source: "ridb", Reservable: true, HookupAmps: 50, FacilityType: "CAMPGROUND", Lat: 34 + 800/111.195, Lon: -118.003, AsOf: "2026-10-20"},
-	}}, noLoad)
+	}}, nil, nil, noLoad)
 	var out struct {
 		Candidates []struct {
 			Kind                string `json:"kind"`
@@ -166,7 +166,7 @@ func TestOvernightCandidatesCampgrounds(t *testing.T) {
 // A route polyline over the suggestion's point limit is thinned, not refused (the page would show no stays).
 func TestOvernightCandidatesTakesALongRoutePolyline(t *testing.T) {
 	noLoad := func(context.Context) error { return nil }
-	h := overnightHandler(hotelArchive{}, noLoad)
+	h := overnightHandlerWith(hotelArchive{}, nil, nil, noLoad)
 	var path [][2]float64
 	for i := 0; i < 30_000; i++ {
 		path = append(path, [2]float64{34 + 9*float64(i)/29_999, -118})
