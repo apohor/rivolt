@@ -2475,7 +2475,14 @@ func (m *StateMonitor) chargingSessionMetadataLoop(ctx context.Context, vehicleI
 				if IsUpstream(err, ClassUserAction) {
 					// Permanent for this session: stop until charging ends.
 					fetched = true
-					m.logger.Warn("rivian live-session fetch refused (user action needed); not retrying this charging session", "vehicle", vehicleID)
+					// Only the classifier's fixed fields are logged: never
+					// Cause, which can carry response text.
+					attrs := []any{"vehicle", vehicleID}
+					var ue *UpstreamError
+					if errors.As(err, &ue) {
+						attrs = append(attrs, "op", ue.Op, "http_status", ue.HTTPStatus, "ext_code", ue.ExtCode, "reason", ue.Reason)
+					}
+					m.logger.Warn("rivian live-session fetch refused; not retrying this charging session", attrs...)
 					continue
 				}
 				if backoff == 0 {
