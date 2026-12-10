@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { backend, type AdminUserDetail, type AdminUserRow } from "../../lib/api";
+import { type AdminUserDetail, type AdminUserRow } from "../../lib/api";
 import { agoFrom } from "../../lib/adminFormat";
 import { connection, lastData, noDataAlert, purge } from "../../lib/adminUsers";
 import { grafanaUserExploreURL } from "../../lib/adminGrafana";
@@ -14,6 +14,7 @@ import { ResetAccess } from "../../components/admin/ResetAccess";
 import { UserAuditHistory } from "../../components/AdminAuditNext";
 import { useUserActions } from "../../components/admin/useUserActions";
 import { UserErrorsCard, UserSessionsCard, UserTimelineCard } from "../../components/admin/UserActivity";
+import { adminApi } from "../../lib/adminApi";
 
 // /admin/users/:id: one user, as a page. Identity, the Rivian connection and last data, what is failing,
 // live sessions, the Timeline, vehicles, activity, purge status, the admin history about them, and the actions. The list is the page before
@@ -26,7 +27,7 @@ export default function UserPage({ currentUserID }: { currentUserID: string }) {
   // This user's list row (status), and the count of active admins (the last one can't be demoted).
   const list = useUsersByIds([id]);
   const counts = useUserCounts();
-  const detail = useQuery({ queryKey: ["admin", "user", id], queryFn: () => backend.adminUserDetail(id), enabled: !!id, retry: 0 });
+  const detail = useQuery({ queryKey: ["admin", "user", id], queryFn: () => adminApi.adminUserDetail(id), enabled: !!id, retry: 0 });
   const row = list.byId.get(id);
 
   return (

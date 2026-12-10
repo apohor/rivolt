@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { backend, type AdminSimRun } from "../lib/api";
+import { type AdminSimRun } from "../lib/api";
 import { Card } from "./ui";
+import { adminApi } from "../lib/adminApi";
 
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
@@ -11,16 +12,16 @@ export function AdminSimCard() {
   const qc = useQueryClient();
   const sim = useQuery({
     queryKey: ["admin", "sim"],
-    queryFn: backend.adminSimGet,
+    queryFn: adminApi.adminSimGet,
     retry: 0,
     refetchInterval: (q) => (q.state.data?.active ? 15_000 : false),
   });
   const start = useMutation({
-    mutationFn: (kind: "drive" | "charge") => backend.adminSimStart(kind),
+    mutationFn: (kind: "drive" | "charge") => adminApi.adminSimStart(kind),
     onSuccess: (data) => qc.setQueryData(["admin", "sim"], data),
   });
   const [name, setName] = useState("");
-  const history = useMutation({ mutationFn: () => backend.adminSampleHistory(name.trim()) });
+  const history = useMutation({ mutationFn: () => adminApi.adminSampleHistory(name.trim()) });
   if (!sim.data) return null;
   const run: AdminSimRun | null = sim.data.active;
   const busy = start.isPending || run !== null;

@@ -3,7 +3,8 @@
 // the counts. Every key starts with ["admin", "users"], which the user actions invalidate.
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { backend, type AdminUserRow } from "./api";
+import { type AdminUserRow } from "./api";
+import { adminApi } from "./adminApi";
 
 export const SEARCH_LIMIT = 20;
 // The server's cap on a page and on an ?ids lookup (db.MaxAdminUsersPage).
@@ -32,7 +33,7 @@ export function useUsersByIds(ids: (string | null | undefined)[]) {
   const want = [...new Set(ids.filter((x): x is string => !!x))].sort().slice(0, MAX_USERS_PAGE);
   const q = useQuery({
     queryKey: ["admin", "users", "ids", want.join(",")],
-    queryFn: () => backend.adminListUsers({ ids: want }),
+    queryFn: () => adminApi.adminListUsers({ ids: want }),
     enabled: want.length > 0,
     placeholderData: keepPreviousData,
     retry: 0,
@@ -48,7 +49,7 @@ export function useUserSearch(q: string, f = "all", enabled = true, limit = SEAR
   const text = useDebounced(q.trim());
   return useQuery({
     queryKey: ["admin", "users", "search", f, text, limit],
-    queryFn: () => backend.adminListUsers({ q: text, f, limit }),
+    queryFn: () => adminApi.adminListUsers({ q: text, f, limit }),
     enabled,
     placeholderData: keepPreviousData,
     retry: 0,
@@ -60,7 +61,7 @@ export function useUserSearch(q: string, f = "all", enabled = true, limit = SEAR
 export function useUserCounts() {
   return useQuery({
     queryKey: ["admin", "users", "counts"],
-    queryFn: async () => (await backend.adminListUsers({ limit: 1 })).counts,
+    queryFn: async () => (await adminApi.adminListUsers({ limit: 1 })).counts,
     retry: 0,
     staleTime: 30_000,
   });

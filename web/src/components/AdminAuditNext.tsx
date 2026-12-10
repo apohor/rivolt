@@ -1,11 +1,12 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { backend, type AdminAuditRow } from "../lib/api";
+import { type AdminAuditRow } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { AUDIT_ACTIONS, actionLabel, detailPairs, outcome } from "../lib/adminAudit";
 import { displayName, MAX_USERS_PAGE, useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
 import { Card, ErrorBox, Spinner } from "./ui";
+import { adminApi } from "../lib/adminApi";
 
 // Admin > Audit (new look): every admin write, newest first, read-only. Filter by action, by who
 // did it, or by the user it was about; "Load older" follows the server's cursor.
@@ -32,7 +33,7 @@ export function AuditNext() {
   const found = useUserSearch(find);
   const q = useInfiniteQuery({
     queryKey: ["admin", "audit", "page", action, actor, target],
-    queryFn: ({ pageParam }) => backend.adminAudit({ action, actor, target_user: target, limit: PAGE, before: pageParam }),
+    queryFn: ({ pageParam }) => adminApi.adminAudit({ action, actor, target_user: target, limit: PAGE, before: pageParam }),
     initialPageParam: undefined as number | undefined,
     getNextPageParam: (last) => last.next_before ?? undefined,
     retry: 0,
@@ -154,7 +155,7 @@ function AuditRow({ r, name, compact }: { r: AdminAuditRow; name: (id?: string |
 
 // The per-user history on the user detail: the last few actions taken about this user.
 export function UserAuditHistory({ userID, bare = false }: { userID: string; bare?: boolean }) {
-  const q = useQuery({ queryKey: ["admin", "audit", "user", userID], queryFn: () => backend.adminAudit({ target_user: userID, limit: 10 }), retry: 0 });
+  const q = useQuery({ queryKey: ["admin", "audit", "user", userID], queryFn: () => adminApi.adminAudit({ target_user: userID, limit: 10 }), retry: 0 });
   const name = useNames(q.data?.items ?? []);
   if (q.isLoading) return <Spinner />;
   if (q.isError) return null;

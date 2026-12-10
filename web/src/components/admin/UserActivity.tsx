@@ -173,7 +173,7 @@ export function UserSessionsCard({ userID, name }: { userID: string; name: strin
             {done}
           </p>
         )}
-        {q.data && !q.data.can_revoke && items.length > 0 && <p className="text-xs text-neutral-400">Revoking sessions is not available on this server.</p>}
+        {q.data && !q.data.can_revoke && items.length > 0 && <p className="text-xs text-neutral-400">Revoking sessions is not available on this install.</p>}
       </div>
     </Card>
   );
