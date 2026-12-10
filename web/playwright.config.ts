@@ -27,8 +27,10 @@ export default defineConfig({
   outputDir: "./e2e/__results__",
   use: {
     baseURL: LIVE || `http://127.0.0.1:${PORT}`,
-    // CI keeps a trace and a screenshot of every failed attempt in e2e/__results__ (uploaded with the report); a green test leaves neither.
-    ...(process.env.CI ? { trace: "retain-on-failure" as const, screenshot: "only-on-failure" as const } : {}),
+    // CI keeps a screenshot of every failed attempt and a trace of the retry of a failed test in e2e/__results__ (uploaded with the report);
+    // a green test leaves neither. Not "retain-on-failure": that records a trace for every test and discards it on a pass, which took each
+    // chromium test from about 0.59 s to 0.80 s of wall time (the Playwright step from about 320 s to 440 s a shard, Dec 3 to Dec 10).
+    ...(process.env.CI ? { trace: "on-first-retry" as const, screenshot: "only-on-failure" as const } : {}),
   },
   // Chromium runs everything. WebKit (the engine behind iPhone Safari, where
   // users are) runs the phone specs only, and only where it is installed:
