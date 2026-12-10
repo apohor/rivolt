@@ -2726,9 +2726,11 @@ export type AdminConfigItem = {
   description: string;
   affects: string; // users, vehicles, everyone
   risk: "normal" | "high"; // high: the setting's name must be typed to save
-  shape: "audience" | "vehicle_set" | "wake_safety" | "inactive_purge" | "other";
+  shape: "audience" | "vehicle_set" | "wake_safety" | "inactive_purge" | "kill_switch" | "switch" | "limit" | "other";
   editable: boolean; // false: listed only, edited on the page at edited_at
   edited_at?: string;
+  limit_field?: string; // shape "limit": the value's one number ("limit", "daily_limit")
+  limit_min?: number;
   value: unknown; // as stored (null: no row)
   // The row's version, exactly as the server sent it. Send it back as this string: a Date would drop the
   // microseconds and every save would be refused as stale.

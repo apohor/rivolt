@@ -3,8 +3,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, backend, type AdminConfigHistory, type AdminConfigItem } from "../../lib/api";
 import {
-  WAKE_SETS, audienceValue, isOn, parseIDs, purgeMode, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
-  type AudienceValue, type PurgeValue, type VehicleSetValue, type WakeValue,
+  WAKE_SETS, audienceValue, isOn, limitNumber, parseIDs, purgeMode, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
+  type AudienceValue, type KillSwitchValue, type LimitValue, type PurgeValue, type SwitchValue, type VehicleSetValue, type WakeValue,
 } from "../../lib/adminConfig";
 import { displayName, useUsersByIds } from "../../lib/adminUsersQuery";
 import { formatDateTime } from "../../lib/format";
@@ -162,6 +162,12 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
       { all: boolean; vehicles: string; except: string }
     >,
   );
+  const ks = start as KillSwitchValue;
+  const [paused, setPaused] = useState(!!ks.paused);
+  const [reason, setReason] = useState(ks.reason ?? "");
+  const [enabled, setEnabled] = useState(!!(start as SwitchValue).enabled);
+  const field = item.limit_field ?? "limit";
+  const [limit, setLimit] = useState(String((start as LimitValue)[field] ?? 0));
   // Durations start empty (the default) unless the stored value sets them; then they start at what the
   // code applies (clamped). An untouched default is never written into the stored value.
   // Go reads JSON keys case-insensitively, so "Hold_Max" counts as set.
@@ -174,6 +180,12 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
 
   const draft: unknown = (() => {
     switch (item.shape) {
+      case "kill_switch":
+        return reason.trim() ? { paused, reason: reason.trim() } : { paused };
+      case "switch":
+        return { enabled };
+      case "limit":
+        return { [field]: limitNumber(limit) ?? limit };
       case "audience":
         return audienceValue(aud, users);
       case "inactive_purge":
@@ -192,7 +204,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
   const before = item.malformed ? {} : item.effective;
   const [initial] = useState(() => JSON.stringify(draft));
   // Nothing to save when the draft is what was loaded, unless the stored value needs cleaning up.
-  const unchanged = !item.malformed && (revert ? !reviewLines(item.shape, before, draft).some((l) => l.changed) : !(item.warnings?.length) && sameValue(draft, JSON.parse(initial)));
+  const unchanged = !item.malformed && (revert ? !reviewLines(item.shape, before, draft, undefined, item.limit_field).some((l) => l.changed) : !(item.warnings?.length) && sameValue(draft, JSON.parse(initial)));
   const needsUsers = (item.shape === "audience" || item.shape === "inactive_purge") && aud === "selected" && users.length === 0;
 
   const save = useMutation({
@@ -230,7 +242,8 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
   };
   const reviewing = reviewed !== null && reviewed === JSON.stringify(draft);
   const setReviewing = (on: boolean) => setReviewed(on ? JSON.stringify(draft) : null);
-  const review = reviewLines(item.shape, before, draft, nameOf);
+  const review = reviewLines(item.shape, before, draft, nameOf, item.limit_field);
+  const badLimit = item.shape === "limit" && limitNumber(limit) === null;
   const reviewTable = (
     <table data-setting-review className="mt-2 w-full text-left text-xs">
       <thead>
@@ -309,6 +322,29 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
           Someone changed this setting after you opened it. It now reads: {stale.malformed ? "off (unreadable value)" : stateLabel(stale) ?? "changed"}. Close and reopen it to edit the current value.
         </p>
       )}
+      {item.shape === "kill_switch" && (
+        <div className="space-y-2">
+          <label className="flex items-center gap-1.5 text-sm text-neutral-200">
+            <input type="checkbox" checked={paused} onChange={(e) => setPaused(e.target.checked)} /> Pause every Rivian call for every user
+          </label>
+          <label className="block text-xs text-neutral-400">
+            Reason (shown here and kept with the setting)
+            <input type="text" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} className="input mt-1 !w-full sm:!w-96" />
+          </label>
+        </div>
+      )}
+      {item.shape === "switch" && (
+        <label className="flex items-center gap-1.5 text-sm text-neutral-200">
+          <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} /> On
+        </label>
+      )}
+      {item.shape === "limit" && (
+        <label className="block text-xs text-neutral-400">
+          {field === "daily_limit" ? "Calls per user per day (0: no cap)" : "Accounts allowed (0 blocks every new signup)"}
+          <input type="text" inputMode="numeric" value={limit} onChange={(e) => setLimit(e.target.value)} aria-invalid={badLimit || undefined} className="input mt-1 !w-32 font-mono" />
+          {badLimit && <span role="alert" className="mt-1 block text-rose-300">A whole number from {item.limit_min ?? 0} to 1,000,000.</span>}
+        </label>
+      )}
       {item.shape === "inactive_purge" && (
         <label className="flex items-center gap-1.5 text-sm text-neutral-200">
           <input type="checkbox" checked={dryRun} onChange={(e) => setDryRun(e.target.checked)} /> Dry run: count candidates in the log, send and delete nothing
@@ -381,7 +417,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
           <button
             ref={reviewBtnRef}
             type="button"
-            disabled={unchanged || needsUsers || !!stale}
+            disabled={unchanged || needsUsers || badLimit || !!stale}
             onClick={() => setReviewing(true)}
             className="rounded-md border border-emerald-700 bg-emerald-900/40 px-3 py-1.5 text-sm text-emerald-100 hover:bg-emerald-900/60 disabled:opacity-50"
           >
