@@ -23,7 +23,16 @@ export function TypedConfirmDialog({
       {children}
       <label className="mt-2 block text-xs text-neutral-300">
         Type <code className="rounded bg-neutral-900 px-1 text-neutral-100">{phrase}</code> to confirm
-        <input value={typed} onChange={(e) => setTyped(e.target.value)} autoComplete="off" className="input mt-1" />
+        {/* Typed exactly: no phone keyboard capitalizing, correcting or underlining the first letter (iOS does by default). */}
+        <input
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          autoComplete="off"
+          autoCapitalize="none"
+          autoCorrect="off"
+          spellCheck={false}
+          className="input mt-1"
+        />
       </label>
       <div className="mt-3 flex gap-2">
         <button type="button" disabled={!ok || busy} onClick={onConfirm} className="rounded-md bg-rose-700 px-3 py-1.5 text-sm font-semibold text-white hover:bg-rose-600 disabled:opacity-40">
