@@ -525,7 +525,7 @@ jobs:
   # Functional Playwright specs (all of them, with the new look), against `vite preview` and the stub
   # API (web/e2e/stub.ts): no backend, no real data. PRs that touch web only.
   # The visual-regression spec stays opt-in (E2E_VISUAL): its baselines carry
-  # the OS and do not match Linux. Three shards in parallel; each builds the SPA
+  # the OS and do not match Linux. Shards run in parallel; each builds the SPA
   # itself so the shards never wait on each other. Not a required check yet.
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})
@@ -544,7 +544,7 @@ jobs:
       fail-fast: false
       matrix:
         # One suite: every spec, with the new look (the only one users get).
-        # PRs: chromium, three shards (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok). Main pushes and a
+        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok). Main pushes and a
         # manual run: WebKit (the iPhone Safari engine; the phone specs and the "@webkit" map specs, see
         # web/playwright.config.ts), two shards. Both are balanced by each spec's test time from main's newest runs
         # (web/scripts/e2e-shard.mjs; e2e-report and the nightly run save the timings). WebKit left the PR path
@@ -553,7 +553,7 @@ jobs:
         # that can be tagged), and e2e-report opens the "e2e red on main" issue. A Safari regression can land on
         # main but can't reach preview or ship. publish does not wait for it (it only pushes per-commit image
         # tags). Also nightly (e2e-nightly.yml) and the pre-release iPhone WebKit gate at tag.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"suite":"all","project":"chromium","shard":1,"total":3},{"suite":"all","project":"chromium","shard":2,"total":3},{"suite":"all","project":"chromium","shard":3,"total":3}]' || '[{"suite":"all","project":"webkit","shard":1,"total":2},{"suite":"all","project":"webkit","shard":2,"total":2}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"suite":"all","project":"chromium","shard":1,"total":6},{"suite":"all","project":"chromium","shard":2,"total":6},{"suite":"all","project":"chromium","shard":3,"total":6},{"suite":"all","project":"chromium","shard":4,"total":6},{"suite":"all","project":"chromium","shard":5,"total":6},{"suite":"all","project":"chromium","shard":6,"total":6}]' || '[{"suite":"all","project":"webkit","shard":1,"total":2},{"suite":"all","project":"webkit","shard":2,"total":2}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -665,7 +665,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, two shards, in Playwright's image. A separate job and NOT in
+  # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button; the
   # owner's Oct 23 call took WebKit off the PR path for speed, and this adds no wall time (it runs beside the Chromium shards). Whether it should
   # block is the owner's to decide: add this job to e2e-ok's needs.
@@ -680,8 +680,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, total: 2 }
-          - { shard: 2, total: 2 }
+          # Four shards (about 2,800 test-seconds): two ran 7 to 9 minutes, longer than the chromium shards beside them.
+          - { shard: 1, total: 4 }
+          - { shard: 2, total: 4 }
+          - { shard: 3, total: 4 }
+          - { shard: 4, total: 4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
