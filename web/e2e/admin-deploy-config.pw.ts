@@ -5,7 +5,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { stubApi, stubAdminUsers } from "./stub";
 import { e2eNow } from "./clock";
 
-// /admin/config/deploy: what each server process started with, one card per deployment, what differs between them,
+// /admin/config/deploy: what each pod started with, one card per deployment, what differs between them,
 // and hidden settings shown only as set.
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
@@ -105,7 +105,7 @@ test("the window comes from the server", async ({ page }) => {
     await p.route("**/api/admin/config/deploy", (r) => r.fulfill({ json: { reports: [], keep_days: 3, max: 200 } }));
   });
   await expect(page.locator("[data-admin-deploy]")).toContainText("in the last 3 days");
-  await expect(page.locator("[data-admin-deploy]")).toContainText("No server has reported in the last 3 days.");
+  await expect(page.locator("[data-admin-deploy]")).toContainText("No pod has reported in the last 3 days.");
 });
 
 test("after an error, Refresh loads the page", async ({ page }) => {
@@ -156,7 +156,7 @@ test("empty and error states, and both pass axe", async ({ page }) => {
   await open(page, async (p) => {
     await p.route("**/api/admin/config/deploy", (r) => r.fulfill({ json: { reports: [], keep_days: 7, max: 200 } }));
   });
-  await expect(page.locator("[data-admin-deploy]")).toContainText("No server has reported in the last 7 days.");
+  await expect(page.locator("[data-admin-deploy]")).toContainText("No pod has reported in the last 7 days.");
   await axe(page);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   await open(page, async (p) => {

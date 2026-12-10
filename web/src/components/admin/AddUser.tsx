@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { backend } from "../../lib/api";
+import { adminApi } from "../../lib/adminApi";
 
 function CreateUserForm({ onDone }: { onDone: (keepOpen: boolean) => void }) {
   const qc = useQueryClient();
@@ -19,7 +19,7 @@ function CreateUserForm({ onDone }: { onDone: (keepOpen: boolean) => void }) {
 
   const create = useMutation({
     mutationFn: () =>
-      backend.adminCreateUser({
+      adminApi.adminCreateUser({
         email: email.trim(),
         display_name: displayName.trim() || undefined,
         role,

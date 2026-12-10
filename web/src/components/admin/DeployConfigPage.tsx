@@ -25,7 +25,7 @@ export function DeployConfigPage() {
     <div data-admin-deploy className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p className="min-w-0 max-w-prose text-xs text-neutral-400">
-          What each server process started with in the last {days} days: the current deployments first, then earlier releases. The values live in Git (the Helm values in rivolt-infra);
+          What each pod started with in the last {days} days: the current deployments first, then earlier releases. The values live in Git (the Helm values in rivolt-infra);
           change them there. A setting not cleared for display shows only as set.
         </p>
         <button type="button" aria-disabled={q.isFetching} onClick={refresh} className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:border-neutral-500 aria-disabled:opacity-40">
@@ -34,7 +34,7 @@ export function DeployConfigPage() {
       </div>
       {q.isLoading && <Spinner />}
       {q.isError && <ErrorBox title="Couldn't load the deploy config" detail={String((q.error as Error).message)} />}
-      {q.data && groups.length === 0 && <p className="text-sm text-neutral-400">No server has reported in the last {days} days.</p>}
+      {q.data && groups.length === 0 && <p className="text-sm text-neutral-400">No pod has reported in the last {days} days.</p>}
       {differing.size > 0 && (
         <p data-deploy-differs className="text-sm text-amber-200">
           {differing.size === 1 ? "1 setting differs" : `${differing.size} settings differ`} between the current deployments: {[...differing].sort().join(", ")}.

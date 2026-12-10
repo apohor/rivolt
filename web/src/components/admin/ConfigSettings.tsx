@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, backend, type AdminConfigHistory, type AdminConfigItem } from "../../lib/api";
+import { ApiError, type AdminConfigHistory, type AdminConfigItem } from "../../lib/api";
 import {
   WAKE_SETS, audienceValue, isOn, parseIDs, purgeMode, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue,
   type AudienceValue, type PurgeValue, type VehicleSetValue, type WakeValue,
@@ -11,6 +11,7 @@ import { formatDateTime } from "../../lib/format";
 import { Card, ErrorBox, Spinner } from "../ui";
 import { TypedConfirmDialog } from "../TypedConfirmDialog";
 import { UserPicker } from "./UserPicker";
+import { adminApi } from "../../lib/adminApi";
 
 // The admin "All settings" page: every runtime setting in the registry (internal/adminconfig), grouped,
 // with what it does, who it affects and its state as the running code reads it. The editable ones open
@@ -21,11 +22,11 @@ const KEY = ["admin", "config"];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function ConfigSettings() {
-  const q = useQuery({ queryKey: KEY, queryFn: () => backend.adminConfig() });
+  const q = useQuery({ queryKey: KEY, queryFn: () => adminApi.adminConfig() });
   // ?revert=<audit row>: Revert from the audit log opens that setting's editor at the value before that change.
   const [params, setParams] = useSearchParams();
   const revertID = Number(params.get("revert")) || 0;
-  const rq = useQuery({ queryKey: ["admin", "config-history", revertID], queryFn: () => backend.adminConfigHistory(revertID), enabled: revertID > 0, retry: 0 });
+  const rq = useQuery({ queryKey: ["admin", "config-history", revertID], queryFn: () => adminApi.adminConfigHistory(revertID), enabled: revertID > 0, retry: 0 });
   const endRevert = () => setParams((p) => { p.delete("revert"); return p; }, { replace: true });
   const items = useMemo(() => q.data?.items ?? [], [q.data]);
   // updated_by is a user id when the change came through the admin site; anything else (psql) shows as written.
@@ -40,7 +41,7 @@ export function ConfigSettings() {
   return (
     <div className="space-y-4">
       <p className="text-sm text-neutral-400">
-        Settings that change behaviour without a deploy. A change applies on every server within {q.data?.refresh_seconds ?? 10} seconds and is recorded in the{" "}
+        Settings that change behaviour without a deploy. A change applies on every pod within {q.data?.refresh_seconds ?? 10} seconds and is recorded in the{" "}
         <Link to="/admin/audit" className="text-emerald-300 underline underline-offset-2">audit log</Link>. Deploy-time configuration stays in Git.
       </p>
       {rq.isError && <ErrorBox title="Can't revert that change" detail={String((rq.error as Error).message)} />}
@@ -198,7 +199,7 @@ function SettingEditor({ item: live, revert, onDone }: { item: AdminConfigItem; 
   const save = useMutation({
     mutationFn: (confirm?: string) =>
       // if_updated_at goes back exactly as the server sent it: a string, never a Date.
-      backend.adminConfigFlagPut(item.name, {
+      adminApi.adminConfigFlagPut(item.name, {
         value: draft,
         if_updated_at: item.updated_at ?? "",
         ...(confirm ? { confirm } : {}),

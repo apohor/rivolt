@@ -1,9 +1,10 @@
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { backend, type AdminFlagsState, type AudienceFlag } from "../lib/api";
+import { type AdminFlagsState, type AudienceFlag } from "../lib/api";
 import { audienceBody, audienceConfirm, audienceLabel, audienceOf, capLabel, parseCap, type Audience } from "../lib/adminFlags";
 import { ChangedBy } from "./AdminFlagsNext";
 import { UserPicker } from "./admin/UserPicker";
+import { adminApi } from "../lib/adminApi";
 
 // Rows for the Operations flags list: who a feature is on for (Money tab, statement email) and the
 // AI call cap. Each change is a short editor, then one confirm, then the save.
@@ -36,8 +37,8 @@ export function AudienceFlagRow({
   const save = useMutation({
     mutationFn: async ({ all, users }: { all: boolean; users: string[] }): Promise<AdminFlagsState> =>
       flag === "live_destination"
-        ? ({ live_destination: (await backend.adminFlagsLiveDestinationPut(all, users)).live_destination }) as AdminFlagsState
-        : ({ statement_email: (await backend.adminFlagsStatementEmailPut(all, users)).statement_email }) as AdminFlagsState,
+        ? ({ live_destination: (await adminApi.adminFlagsLiveDestinationPut(all, users)).live_destination }) as AdminFlagsState
+        : ({ statement_email: (await adminApi.adminFlagsStatementEmailPut(all, users)).statement_email }) as AdminFlagsState,
     onSuccess: (patch) => {
       merge(patch);
       setEditing(false);
@@ -116,7 +117,7 @@ export function AICallCapRow({ value }: { value: AdminFlagsState["ai_call_cap"] 
   const [confirming, setConfirming] = useState(false);
   const parsed = parseCap(draft);
   const save = useMutation({
-    mutationFn: (n: number) => backend.adminFlagsAICallCapPut(n),
+    mutationFn: (n: number) => adminApi.adminFlagsAICallCapPut(n),
     onSuccess: (data) => { merge({ ai_call_cap: data.ai_call_cap }); setEditing(false); setConfirming(false); },
   });
   const current = value?.daily_limit ?? 0;
