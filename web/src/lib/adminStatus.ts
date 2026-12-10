@@ -180,7 +180,7 @@ export function statusLine(rows: StatusRow[], x: Pick<StatusInputs, "health" | "
       return { tone, text: `Open problems${others}`, detail: first.text, action: { label: "Open Problems", to: "/admin/problems" } };
     case "signups": {
       const waiting = !!x.signups && x.signups.pending > 0;
-      return { tone, text: `${waiting ? "Signups are waiting" : "The signup cap is reached"}${others}`, detail: first.text, action: waiting ? { label: "Review signups", to: "/admin/signups" } : { label: "Open Settings", to: SETTINGS } };
+      return { tone, text: `${waiting ? "Signups are waiting" : "The signup cap is reached"}${others}`, detail: first.text, action: waiting ? { label: "Review signups", to: "/admin/signups" } : { label: "Change the cap", to: "/admin/signups" } };
     }
     default:
       return { tone, text: `${first.label} needs a look${others}`, detail: first.text, ...(first.action ? { action: first.action } : {}) };

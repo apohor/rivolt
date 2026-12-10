@@ -100,12 +100,14 @@ function PhoneBar({ current, links }: { current: AdminPageId | null; links: Admi
   useEffect(() => {
     // The blur a press causes comes at pointerdown/mousedown, before pointerup, so the press can end at pointerup.
     // Listened for always: the press that opens the menu ends before the menu is open.
+    // A press that drags out of the page may never send pointerup: drag and leaving the window end it too.
     const up = () => (pressing.current = false);
-    document.addEventListener("pointerup", up);
-    document.addEventListener("pointercancel", up);
+    const ends = ["pointerup", "pointercancel", "dragstart", "dragend"] as const;
+    for (const t of ends) document.addEventListener(t, up);
+    window.addEventListener("blur", up);
     return () => {
-      document.removeEventListener("pointerup", up);
-      document.removeEventListener("pointercancel", up);
+      for (const t of ends) document.removeEventListener(t, up);
+      window.removeEventListener("blur", up);
     };
   }, []);
   useEffect(() => setOpen(false), [pathname]);
