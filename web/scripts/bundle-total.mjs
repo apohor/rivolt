@@ -48,6 +48,12 @@ export function adminOnlyChunks(files, read, entry) {
     const e = edges(f);
     a.push(...e.stat, ...e.dyn);
   }
+  // A lazy chunk's own stylesheet (AdminPage-<hash>.css beside AdminPage-<hash>.js) is named in the importer's preload
+  // table, not in the chunk: it goes with the chunk of the same name, unless index.html loads it.
+  const stem = (f) => f.replace(/-[\w]+\.(m?js|css)$/, "");
+  const adminStems = new Set([...admin].map(stem));
+  const entrySet = new Set(entry);
+  for (const f of files) if (/\.css$/.test(f) && !entrySet.has(f) && adminStems.has(stem(f)) && ![...driver].some((d) => /\.m?js$/.test(d) && stem(d) === stem(f))) admin.add(f);
   return admin;
 }
 

@@ -172,6 +172,10 @@ export default function App() {
         <Route path="charges/:id" element={<ChargeDetailPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
+      {/* The admin site has its own frame (components/admin/AdminFrame), outside the driver app's layout. */}
+      <Route path="admin" element={<AdminPage />} />
+      <Route path="admin/users/:id" element={<AdminPage />} />
+      <Route path="admin/*" element={<AdminPage />} />
       <Route element={<AppLayout />}>
         <Route index element={<HomePage />} />
         <Route path="drives" element={<DrivesPage />} />
@@ -184,9 +188,6 @@ export default function App() {
         <Route path="truck" element={<TruckPage />} />
         <Route path="activity" element={<ActivityPage />} />
         <Route path="settings" element={<SettingsPage />} />
-        <Route path="admin" element={<AdminPage />} />
-        <Route path="admin/users/:id" element={<AdminPage />} />
-        <Route path="admin/*" element={<AdminPage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>

@@ -12,7 +12,8 @@ test("Settings at 320 px and 200% text: no section runs off the side", async ({ 
   await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
   const nav = page.getByRole("navigation", { name: /sections/i });
   await expect(nav).toBeVisible();
-  const hrefs = await nav.getByRole("link").evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href") || ""));
+  // /admin is not a Settings section: it opens in the admin frame, outside this layout (its own specs check its widths).
+  const hrefs = (await nav.getByRole("link").evaluateAll((els) => els.map((e) => (e as HTMLAnchorElement).getAttribute("href") || ""))).filter((h) => !h.startsWith("/admin"));
   expect(hrefs.length).toBeGreaterThan(1);
   for (const href of hrefs) {
     await page.goto(href);

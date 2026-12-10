@@ -4,7 +4,7 @@ import { agoFrom } from "../../lib/adminFormat";
 import { deployConfig, groupReports } from "../../lib/adminDeployConfig";
 import { Card, ErrorBox, Spinner } from "../ui";
 
-// /admin/config/deploy: the RIVOLT_* settings every server process started with in the last week, one card per
+// /admin/config/deploy: the RIVOLT_* settings every pod started with in the last week, one card per
 // deployment (pods with the same site, role, version and settings). Read only: the values live in Git. A setting
 // the server doesn't clear for display arrives with no value and shows as "set".
 
