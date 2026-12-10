@@ -66,6 +66,9 @@ type IdPDeleteFailure struct {
 	// we failed to delete). Retrying would lock them out, so the retry
 	// endpoint refuses it.
 	AccountExists bool `json:"account_exists"`
+	// AccountUserID is that account's id (ListIdPDeleteFailures only), so the admin site links to exactly it. A
+	// user's id is derived from lower(username), so there is at most one.
+	AccountUserID string `json:"account_user_id,omitempty"`
 }
 
 // RecordIdPDeleteFailure records (or, for a username already pending,
@@ -124,7 +127,7 @@ func ClaimDueIdPDeleteFailures(ctx context.Context, d *sql.DB, limit int) ([]IdP
 func ListIdPDeleteFailures(ctx context.Context, d *sql.DB) ([]IdPDeleteFailure, error) {
 	rows, err := d.QueryContext(ctx, `
 		SELECT f.id, f.username, f.error, f.attempts, f.failed_at, f.last_tried,
-		       EXISTS (SELECT 1 FROM users u WHERE lower(u.username) = lower(f.username))
+		       (SELECT u.id::text FROM users u WHERE lower(u.username) = lower(f.username) LIMIT 1)
 		  FROM idp_delete_failures f WHERE f.kind = 'kratos' ORDER BY f.failed_at`)
 	if err != nil {
 		return nil, err
@@ -133,9 +136,11 @@ func ListIdPDeleteFailures(ctx context.Context, d *sql.DB) ([]IdPDeleteFailure, 
 	out := []IdPDeleteFailure{}
 	for rows.Next() {
 		var f IdPDeleteFailure
-		if err := rows.Scan(&f.ID, &f.Username, &f.Error, &f.Attempts, &f.FailedAt, &f.LastTried, &f.AccountExists); err != nil {
+		var account sql.NullString
+		if err := rows.Scan(&f.ID, &f.Username, &f.Error, &f.Attempts, &f.FailedAt, &f.LastTried, &account); err != nil {
 			return nil, err
 		}
+		f.AccountExists, f.AccountUserID = account.Valid, account.String
 		out = append(out, f)
 	}
 	return out, rows.Err()

@@ -143,6 +143,10 @@ func TestAccountDelete_PurgesSignupRequestsAndRecordsIdPFailures(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The list names that account by id, so the admin site links to exactly it.
+	if failures, _ = db.ListIdPDeleteFailures(ctx, pool); len(failures) != 1 || !failures[0].AccountExists || failures[0].AccountUserID != again.String() {
+		t.Errorf("with the account back: %+v, want account_exists and account_user_id %s", failures, again)
+	}
 	if rec := do(http.MethodPost, "/idp-delete-failures/"+f.ID.String()+"/retry"); rec.Code != http.StatusConflict ||
 		!strings.Contains(rec.Body.String(), `"dropped":true`) {
 		t.Errorf("retry with a re-created account = %d %s, want 409 dropped", rec.Code, rec.Body.String())
