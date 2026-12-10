@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { backend } from "../../lib/api";
 import Logo from "../Logo";
 import { SignOutButton } from "../SignOutButton";
+import { ImpersonationBanner } from "../ImpersonationBanner";
 import { ADMIN_NAV, externalLinks } from "../../lib/adminNav";
 import { grafanaBaseURL } from "../../lib/config";
 import "./admin.css";
@@ -11,7 +12,9 @@ import "./admin.css";
 // The admin site's one frame, the same on admin.rivolt.dev and at /admin on a self-hosted install (which has no admin
 // host): a header with the name, where this is and which version, then the sections and the page. It mounts nothing that
 // fetches user data (the admin host answers only /api/admin, /api/auth, /api/health and /api/config). Off the admin
-// host there is a way back to the app instead of a bare sign-out.
+// host there is a way back to the app instead of a bare sign-out. While viewing as a user the banner and its Exit sit at
+// the top here too: an admin who comes back to /admin still viewing as someone (whoami answers as them, so the page
+// says Not authorized) must have a way out other than signing out.
 export function AdminFrame({ adminOnly, nav = true, children }: { adminOnly: boolean; nav?: boolean; children: ReactNode }) {
   const health = useQuery({ queryKey: ["health"], queryFn: () => backend.health(), staleTime: 5 * 60_000, retry: 0 });
   const v = health.data?.version;
@@ -21,6 +24,7 @@ export function AdminFrame({ adminOnly, nav = true, children }: { adminOnly: boo
   return (
     <div data-admin-frame data-admin-only-shell={adminOnly ? "" : undefined} className="flex min-h-dvh flex-col">
       <header className="sticky top-0 z-1100 border-b border-[var(--adm-line)] bg-[var(--adm-bg)]/90 backdrop-blur-sm app-safe-top">
+        <ImpersonationBanner />
         <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
           <Link to="/admin" className="flex items-center gap-2 font-semibold tracking-tight text-[var(--adm-ink)]">
             <Logo size={22} className="text-[var(--adm-ok)]" />

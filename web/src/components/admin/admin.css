@@ -88,7 +88,9 @@ html[data-theme="light"] [data-admin-frame] {
   display: inline-flex;
   align-items: center;
   min-height: 36px;
-  font: 500 14px inherit;
+  font: inherit;
+  font-weight: 500;
+  font-size: 14px;
   padding: 6px 14px;
   border-radius: 9px;
   border: 1px solid var(--adm-line);
