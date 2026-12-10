@@ -44,6 +44,9 @@ const (
 	ShapeVehicleSet    Shape = "vehicle_set"    // {"all": bool, "vehicles": [id], "except": [id]}
 	ShapeWakeSafety    Shape = "wake_safety"    // three vehicle sets and two durations
 	ShapeInactivePurge Shape = "inactive_purge" // {"dry_run": bool, "all": bool, "users": [uuid]}
+	ShapeKillSwitch    Shape = "kill_switch"    // {"paused": bool, "reason": string}
+	ShapeSwitch        Shape = "switch"         // {"enabled": bool}
+	ShapeLimit         Shape = "limit"          // {"<field>": int}; the field is the entry's LimitField
 	ShapeOther         Shape = "other"          // listed only; edited on its own page
 )
 
@@ -60,25 +63,48 @@ type Entry struct {
 	// value, and edited on the page that already owns it (EditedAt).
 	Editable bool   `json:"editable"`
 	EditedAt string `json:"edited_at,omitempty"`
+	// LimitField names the one number of a ShapeLimit value ("limit", "daily_limit"); Min is its smallest allowed value.
+	LimitField string `json:"limit_field,omitempty"`
+	LimitMin   *int   `json:"limit_min,omitempty"`
+	// AuditAs: the name this setting's changes are audited under ("flag.<AuditAs>", target id AuditAs), when it
+	// differs from Name. Settings that had their own page keep the name that page audited under, so the audit
+	// filters and "Changed by" find every change, old and new.
+	AuditAs string `json:"-"`
 
 	validate func(raw json.RawMessage) (any, error)
 	summary  func(v any) map[string]any
 }
 
+// AuditName is the name this setting's changes are audited under: AuditAs, or else Name.
+func (e Entry) AuditName() string {
+	if e.AuditAs != "" {
+		return e.AuditAs
+	}
+	return e.Name
+}
+
 // Entries is the registry, in display order.
 var Entries = []Entry{
-	{Name: flags.KillSwitchName, Label: "Rivian kill switch", Group: "Service", Affects: "everyone", Risk: RiskHigh, Shape: ShapeOther,
-		Description: "Pauses every call to Rivian.", EditedAt: "/admin/config/flags"},
-	{Name: flags.TripPlannerEnabledName, Label: "Trip planner", Group: "Features", Affects: "everyone", Risk: RiskNormal, Shape: ShapeOther,
-		Description: "Shows the trip planner and serves its endpoints.", EditedAt: "/admin/config/flags"},
-	{Name: flags.SignupCapName, Label: "Signup cap", Group: "Accounts", Affects: "everyone", Risk: RiskNormal, Shape: ShapeOther,
-		Description: "How many accounts may exist. Zero blocks every new signup.", EditedAt: "/admin/signups"},
-	{Name: flags.AICallCapName, Label: "AI daily call cap", Group: "Cost", Affects: "users", Risk: RiskNormal, Shape: ShapeOther,
-		Description: "AI calls one user may make per day. Zero or less means no cap.", EditedAt: "/admin/config/flags"},
-	{Name: flags.StatementEmailName, Label: "Monthly statement email", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeOther,
-		Description: "Who can be sent the monthly statement. Each user must also opt in.", EditedAt: "/admin/config/flags"},
-	{Name: flags.LiveDestinationName, Label: "Live destination", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeOther,
-		Description: "Users whose car's navigation destination is decoded and shown on the Now screen.", EditedAt: "/admin/config/flags"},
+	{Name: flags.KillSwitchName, Label: "Rivian kill switch", Group: "Service", Affects: "everyone", Risk: RiskHigh, Shape: ShapeKillSwitch, Editable: true, AuditAs: "kill_switch",
+		Description: "Pauses every call to Rivian for every user. A value that doesn't decode keeps each pod on the last value it read.",
+		validate:    killSwitch, summary: killSwitchSummary},
+	{Name: flags.TripPlannerEnabledName, Label: "Trip planner", Group: "Features", Affects: "everyone", Risk: RiskNormal, Shape: ShapeSwitch, Editable: true, AuditAs: "trip_planner",
+		Description: "Shows the trip planner and serves its endpoints.",
+		validate:    tripPlanner, summary: switchSummary},
+	{Name: flags.SignupCapName, Label: "Signup cap", Group: "Accounts", Affects: "everyone", Risk: RiskNormal, Shape: ShapeLimit, Editable: true,
+		LimitField: "limit", LimitMin: intp(0),
+		Description: "How many accounts may exist. Zero blocks every new signup.",
+		validate:    signupCap, summary: limitSummary("limit")},
+	{Name: flags.AICallCapName, Label: "AI daily call cap", Group: "Cost", Affects: "users", Risk: RiskNormal, Shape: ShapeLimit, Editable: true,
+		LimitField: "daily_limit", LimitMin: intp(0),
+		Description: "AI calls one user may make per day. Zero means no cap.",
+		validate:    aiCallCap, summary: limitSummary("daily_limit")},
+	{Name: flags.StatementEmailName, Label: "Monthly statement email", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true, AuditAs: "statement_email",
+		Description: "Who can be sent the monthly statement. Each user must also opt in.",
+		validate:    audience, summary: audienceSummary},
+	{Name: flags.LiveDestinationName, Label: "Live destination", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
+		Description: "Users whose car's navigation destination is decoded and shown on the Now screen.",
+		validate:    audience, summary: audienceSummary},
 
 	{Name: flags.DCFCAutoNetworkName, Label: "DC fast charge network detection", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
 		Description: "Detects the network of a DC fast charge and asks the user to confirm it.",
@@ -426,4 +452,110 @@ func inactivePurge(raw json.RawMessage) (any, error) {
 func inactivePurgeSummary(v any) map[string]any {
 	st := v.(flags.InactivePurgeState)
 	return map[string]any{"dry_run": st.DryRun, "all": st.All, "users_count": len(st.Users)}
+}
+
+func intp(n int) *int { return &n }
+
+// maxReason bounds the kill switch's reason, which the admin site shows and the audit log keeps.
+const maxReason = 200
+
+func killSwitch(raw json.RawMessage) (any, error) {
+	var st struct {
+		Paused *bool  `json:"paused"`
+		Reason string `json:"reason"`
+		Actor  string `json:"actor"` // written by the old per-flag route; accepted and dropped (updated_by keeps who)
+	}
+	if err := strict(raw, &st); err != nil {
+		return nil, err
+	}
+	if st.Paused == nil {
+		return nil, invalid("paused is required (true or false)")
+	}
+	reason := strings.TrimSpace(st.Reason)
+	if len([]rune(reason)) > maxReason {
+		return nil, invalid("reason is longer than %d characters", maxReason)
+	}
+	return flags.KillSwitchState{Paused: *st.Paused, Reason: reason}, nil
+}
+
+func killSwitchSummary(v any) map[string]any {
+	st := v.(flags.KillSwitchState)
+	return map[string]any{"paused": st.Paused}
+}
+
+func tripPlanner(raw json.RawMessage) (any, error) {
+	var st struct {
+		Enabled *bool  `json:"enabled"`
+		Actor   string `json:"actor"` // as for the kill switch
+	}
+	if err := strict(raw, &st); err != nil {
+		return nil, err
+	}
+	if st.Enabled == nil {
+		return nil, invalid("enabled is required (true or false)")
+	}
+	return flags.TripPlannerState{Enabled: *st.Enabled}, nil
+}
+
+func switchSummary(v any) map[string]any {
+	return map[string]any{"enabled": v.(flags.TripPlannerState).Enabled}
+}
+
+// maxLimit keeps a typo (an extra zero or three) from reading as a deliberate number.
+const maxLimit = 1_000_000
+
+func limit(raw json.RawMessage, field string, min int) (int, error) {
+	var m map[string]json.RawMessage
+	if err := strict(raw, &m); err != nil {
+		return 0, err
+	}
+	for k := range m {
+		if k != field && k != "actor" { // actor: as for the kill switch
+			return 0, invalid("unknown field %q (the value is {%q: number})", k, field)
+		}
+	}
+	v, ok := m[field]
+	if !ok {
+		return 0, invalid("%s is required", field)
+	}
+	var n int
+	// null would unmarshal as 0, which blocks every signup (signup cap) or lifts the cap (AI cap): never a default.
+	if string(bytes.TrimSpace(v)) == "null" {
+		return 0, invalid("%s must be a whole number, not null", field)
+	}
+	if err := json.Unmarshal(v, &n); err != nil {
+		return 0, invalid("%s must be a whole number", field)
+	}
+	if n < min || n > maxLimit {
+		return 0, invalid("%s must be between %d and %d", field, min, maxLimit)
+	}
+	return n, nil
+}
+
+func signupCap(raw json.RawMessage) (any, error) {
+	n, err := limit(raw, "limit", 0)
+	if err != nil {
+		return nil, err
+	}
+	return flags.SignupCapState{Limit: n}, nil
+}
+
+func aiCallCap(raw json.RawMessage) (any, error) {
+	n, err := limit(raw, "daily_limit", 0)
+	if err != nil {
+		return nil, err
+	}
+	return flags.AICallCapState{DailyLimit: n}, nil
+}
+
+func limitSummary(field string) func(any) map[string]any {
+	return func(v any) map[string]any {
+		switch st := v.(type) {
+		case flags.SignupCapState:
+			return map[string]any{field: st.Limit}
+		case flags.AICallCapState:
+			return map[string]any{field: st.DailyLimit}
+		}
+		return nil
+	}
 }

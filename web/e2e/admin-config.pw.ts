@@ -19,7 +19,7 @@ const V = "2026-12-01T10:00:00.123456Z";
 
 const base = { affects: "users", risk: "normal", editable: true, updated_by: U1, updated_at: V };
 const ITEMS = () => [
-  { name: "kill_switch", label: "Rivian kill switch", group: "Service", description: "Pauses every call to Rivian.", affects: "everyone", risk: "high", shape: "other", editable: false, edited_at: "/admin/config/flags", value: { paused: true }, updated_at: V },
+  { name: "rivian_upstream_paused", label: "Rivian kill switch", group: "Service", description: "Pauses every call to Rivian.", affects: "everyone", risk: "high", shape: "other", editable: false, edited_at: "/admin/config/flags", value: { paused: true }, updated_at: V },
   // Stored with a stray key: the code reads it as on for everyone.
   { ...base, name: "rivian_receipts", label: "Rivian charging receipts", group: "Features", description: "Syncs what Rivian billed.", shape: "audience", value: { all: true, note: "x" }, effective: { all: true }, warnings: ['json: unknown field "note"'] },
   { ...base, name: "dcfc_auto_network", label: "DC fast charge network detection", group: "Features", description: "Detects the network.", shape: "audience", value: { users: [U2] }, effective: { users: [U2] } },
@@ -31,10 +31,16 @@ const ITEMS = () => [
 
 type Put = { name: string; body: { value: unknown; if_updated_at: string; confirm?: string; revert_of?: number } };
 
-type Opts = { conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; wakeCaps?: boolean; to?: string; audit?: unknown[]; history?: Record<string, unknown> };
+type Opts = { extra?: Record<string, unknown>[]; conflict?: boolean; purgeOff?: boolean; meanwhile?: boolean; slow?: boolean; wakeCaps?: boolean; to?: string; audit?: unknown[]; history?: Record<string, unknown> };
 async function open(page: Page, opts: Opts = {}) {
   const puts: Put[] = [];
   const items = ITEMS() as Record<string, unknown>[];
+  // extra: replaces the listed item of the same name, or is added.
+  for (const x of opts.extra ?? []) {
+    const i = items.findIndex((y) => y.name === x.name);
+    if (i >= 0) items[i] = x;
+    else items.push(x);
+  }
   if (opts.wakeCaps) {
     Object.assign(items.find((x) => x.name === "wake_safety")!, {
       value: { Hold_Max: "1h" },
@@ -94,9 +100,9 @@ test("lists every setting with its state as the code reads it", async ({ page })
   await expect(row(page, "sleep_safe_vehicles")).toContainText("by psql");
   await expect(row(page, "dcfc_auto_network")).toContainText("by Owner");
   // A listed-only setting shows no state here and links to the page that edits it.
-  await expect(row(page, "kill_switch").locator("[data-setting-state]")).toHaveCount(0);
-  await expect(row(page, "kill_switch").getByRole("link", { name: "Edited on its own page" })).toHaveAttribute("href", "/admin/config/flags");
-  await expect(row(page, "kill_switch").getByRole("button")).toHaveCount(0);
+  await expect(row(page, "rivian_upstream_paused").locator("[data-setting-state]")).toHaveCount(0);
+  await expect(row(page, "rivian_upstream_paused").getByRole("link", { name: "Edited on its own page" })).toHaveAttribute("href", "/admin/config/flags");
+  await expect(row(page, "rivian_upstream_paused").getByRole("button")).toHaveCount(0);
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
   expect(res.violations.map((v) => v.id)).toEqual([]);
 });
@@ -375,4 +381,50 @@ test("reverting a change that was changed again says so, and editing back to the
   await r.getByRole("searchbox", { name: /Search users/ }).fill("ann");
   await r.getByRole("checkbox", { name: /Ann/ }).check();
   await expect(r.getByRole("button", { name: "Review change…" })).toBeDisabled();
+});
+
+// The kill switch, trip planner and the two caps moved into the registry (they had their own routes): each is edited
+// here, reviewed as before and after, and saved through the registry route; the kill switch is high risk.
+const MOVED = () => [
+  { ...base, name: "rivian_upstream_paused", label: "Rivian kill switch", group: "Service", affects: "everyone", risk: "high", shape: "kill_switch", value: { paused: false }, effective: { paused: false } },
+  { ...base, name: "signup_cap", label: "Signup cap", group: "Accounts", affects: "everyone", shape: "limit", limit_field: "limit", limit_min: 0, value: { limit: 100, actor: "admin" }, effective: { limit: 100 } },
+  { ...base, name: "ai_call_cap", label: "AI daily call cap", group: "Cost", shape: "limit", limit_field: "daily_limit", limit_min: 0, value: {}, effective: { daily_limit: 0 } },
+  { ...base, name: "trip_planner_enabled", label: "Trip planner", group: "Features", affects: "everyone", shape: "switch", value: { enabled: true }, effective: { enabled: true } },
+];
+
+test("the kill switch, planner and caps are edited here, through the registry", async ({ page }) => {
+  const items = MOVED();
+  const puts = await open(page, { extra: items });
+  const ks = row(page, "rivian_upstream_paused");
+  await expect(ks.locator("[data-setting-state]")).toHaveText("Calls flowing");
+  await expect(row(page, "ai_call_cap").locator("[data-setting-state]")).toHaveText("No cap");
+  await expect(row(page, "trip_planner_enabled").locator("[data-setting-state]")).toHaveText("On");
+
+  const cap = row(page, "signup_cap");
+  await expect(cap.locator("[data-setting-state]")).toHaveText("100");
+  await cap.getByRole("button", { name: "Change Signup cap" }).click();
+  const box = cap.getByRole("textbox", { name: /Accounts allowed/ });
+  await box.fill("12.5");
+  await expect(cap.getByRole("alert")).toContainText("A whole number");
+  await expect(cap.getByRole("button", { name: "Review change…" })).toBeDisabled();
+  await box.fill("150");
+  await cap.getByRole("button", { name: "Review change…" }).click();
+  await expect(cap.locator("tr[data-changed]")).toHaveText(["Limit: 100Limit: 150changes"]);
+  await cap.getByRole("button", { name: "Save change" }).click();
+  await expect(cap.locator("[data-setting-state]")).toHaveText("150");
+
+  await ks.getByRole("button", { name: "Change Rivian kill switch" }).click();
+  await ks.getByRole("checkbox", { name: /Pause every Rivian call/ }).check();
+  await ks.getByRole("textbox", { name: /Reason/ }).fill("Rivian is blocking us");
+  await ks.getByRole("button", { name: "Review change…" }).click();
+  await expect(ks.locator("tr[data-changed]")).toHaveText(["Rivian calls: flowingRivian calls: pausedchanges", "Reason: noneReason: Rivian is blocking uschanges"]);
+  await ks.locator("[data-typed-confirm] input").fill("rivian_upstream_paused");
+  await ks.getByRole("button", { name: "Save change" }).click();
+  await expect(ks.locator("[data-setting-state]")).toHaveText("Paused: Rivian is blocking us");
+  expect(puts).toEqual([
+    { name: "signup_cap", body: { value: { limit: 150 }, if_updated_at: V } },
+    { name: "rivian_upstream_paused", body: { value: { paused: true, reason: "Rivian is blocking us" }, if_updated_at: V, confirm: "rivian_upstream_paused" } },
+  ]);
+  const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).analyze();
+  expect(res.violations.map((v) => v.id)).toEqual([]);
 });

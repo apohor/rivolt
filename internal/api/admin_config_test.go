@@ -376,3 +376,31 @@ func TestAdminConfigPut_RevertOfMustNameAChangeToThisSetting(t *testing.T) {
 		t.Fatalf("revert_of 6: %d %s", w.Code, w.Body)
 	}
 }
+
+// The six settings that had their own page keep the audit action and target that page wrote, so the audit
+// filters and "Changed by" find changes made through the registry too.
+func TestConfigAuditSpec_FormerPagesKeepTheirAuditNames(t *testing.T) {
+	want := map[string]string{
+		flags.KillSwitchName:         "kill_switch",
+		flags.TripPlannerEnabledName: "trip_planner",
+		flags.StatementEmailName:     "statement_email",
+		flags.LiveDestinationName:    "live_destination",
+		flags.SignupCapName:          "signup_cap",
+		flags.AICallCapName:          "ai_call_cap",
+	}
+	for name, old := range want {
+		e, ok := adminconfig.Find(name)
+		if !ok {
+			t.Fatalf("%s not in the registry", name)
+		}
+		spec := configAuditSpec(nil, e)
+		if spec.action != "flag."+old || spec.targetID != old || spec.targetType != "flag" {
+			t.Fatalf("%s audited as %s %s:%s, want flag.%s flag:%s", name, spec.action, spec.targetType, spec.targetID, old, old)
+		}
+	}
+	// Settings born in the registry are audited under their flag name.
+	e, _ := adminconfig.Find(flags.RivianReceiptsName)
+	if spec := configAuditSpec(nil, e); spec.action != "flag.rivian_receipts" || spec.targetID != "rivian_receipts" {
+		t.Fatalf("rivian_receipts audited as %s %s", spec.action, spec.targetID)
+	}
+}

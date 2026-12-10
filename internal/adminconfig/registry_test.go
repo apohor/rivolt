@@ -93,7 +93,7 @@ func TestValidate_Refuses(t *testing.T) {
 		{flags.WakeSafetyName, `{"hold_max":"soon"}`},
 		{flags.WakeSafetyName, `{"capture_off":{"everyone":true}}`},
 		{flags.InactiveAccountPurgeName, `{"dryrun":true}`},
-		{flags.KillSwitchName, `{"paused":true}`}, // not edited here
+		{flags.KillSwitchName, `{"paused":true,"actor":5}`}, // actor is accepted only as the old route wrote it, a string
 	}
 	for _, c := range cases {
 		if _, err := entry(t, c.name).Validate(json.RawMessage(c.in)); !errors.Is(err, ErrInvalid) {
@@ -185,5 +185,71 @@ func TestReferences(t *testing.T) {
 	r = entry(t, flags.DCFCAutoNetworkName).References(json.RawMessage(`{"users":["` + u1 + `"]}`))
 	if len(r.Users) != 1 || r.Users[0] != u1 {
 		t.Fatalf("refs %+v", r)
+	}
+}
+
+// The six flags that had their own admin routes are registry settings now: each takes the value its old route wrote,
+// minus the actor (updated_by keeps who), and refuses what the old route would have stored wrong.
+func TestFormerlyOwnPageFlags(t *testing.T) {
+	ok := []struct{ name, in, want string }{
+		{flags.KillSwitchName, `{"paused":true,"reason":"  Rivian is blocking us "}`, `{"paused":true,"reason":"Rivian is blocking us"}`},
+		{flags.KillSwitchName, `{"paused":false,"actor":"` + u1 + `"}`, `{"paused":false}`},
+		{flags.TripPlannerEnabledName, `{"enabled":true,"actor":"admin"}`, `{"enabled":true}`},
+		{flags.SignupCapName, `{"limit":150}`, `{"limit":150}`},
+		{flags.SignupCapName, `{"limit":0,"actor":"admin"}`, `{"limit":0}`},
+		{flags.AICallCapName, `{"daily_limit":200}`, `{"daily_limit":200}`},
+		{flags.StatementEmailName, `{"users":["` + u1 + `"],"actor":"admin"}`, `{"users":["` + u1 + `"]}`},
+		{flags.LiveDestinationName, `{"all":true}`, `{"all":true}`},
+	}
+	for _, c := range ok {
+		e := entry(t, c.name)
+		if !e.Editable || e.EditedAt != "" {
+			t.Fatalf("%s: editable here, with no other page", c.name)
+		}
+		got, err := e.Validate(json.RawMessage(c.in))
+		if err != nil {
+			t.Fatalf("%s %s: %v", c.name, c.in, err)
+		}
+		if string(got) != c.want {
+			t.Fatalf("%s %s:\n got %s\nwant %s", c.name, c.in, got, c.want)
+		}
+		// What it stores decodes to the same state the running code reads.
+		if _, err := flags.Decode(c.name, got); err != nil {
+			t.Fatalf("%s: stored value doesn't decode: %v", c.name, err)
+		}
+		if w := e.Warnings(json.RawMessage(c.in)); len(w) != 0 {
+			t.Fatalf("%s %s: a value the old route wrote must not warn: %v", c.name, c.in, w)
+		}
+	}
+	bad := []struct{ name, in, msg string }{
+		{flags.KillSwitchName, `{}`, "paused is required"},
+		{flags.KillSwitchName, `{"paused":"yes"}`, "cannot unmarshal"},
+		{flags.KillSwitchName, `{"paused":true,"reason":"` + strings.Repeat("x", 201) + `"}`, "longer than 200"},
+		{flags.KillSwitchName, `{"paused":true,"until":"5m"}`, "unknown field"},
+		{flags.TripPlannerEnabledName, `{}`, "enabled is required"},
+		{flags.SignupCapName, `{"limit":-1}`, "between 0 and"},
+		{flags.SignupCapName, `{"limit":1.5}`, "whole number"},
+		{flags.SignupCapName, `{"limit":null}`, "not null"},
+		{flags.AICallCapName, `{"daily_limit":null}`, "not null"},
+		{flags.SignupCapName, `{"limit":10000000}`, "between 0 and"},
+		{flags.SignupCapName, `{"cap":5}`, "unknown field"},
+		{flags.AICallCapName, `{}`, "daily_limit is required"},
+		{flags.StatementEmailName, `{"all":true,"users":["` + u1 + `"]}`, "cannot be combined"},
+	}
+	for _, c := range bad {
+		_, err := entry(t, c.name).Validate(json.RawMessage(c.in))
+		if err == nil || !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), c.msg) {
+			t.Fatalf("%s %s: want %q, got %v", c.name, c.in, c.msg, err)
+		}
+	}
+	// The audit log keeps switches and numbers, never the reason text or the user list.
+	if got := entry(t, flags.KillSwitchName).Summary(json.RawMessage(`{"paused":true,"reason":"secret"}`)); len(got) != 1 || got["paused"] != true {
+		t.Fatalf("kill switch summary: %v", got)
+	}
+	if got := entry(t, flags.SignupCapName).Summary(json.RawMessage(`{"limit":150}`)); got["limit"] != 150 {
+		t.Fatalf("signup cap summary: %v", got)
+	}
+	if got := entry(t, flags.AICallCapName).Summary(json.RawMessage(`{"daily_limit":200}`)); got["daily_limit"] != 200 {
+		t.Fatalf("ai cap summary: %v", got)
 	}
 }

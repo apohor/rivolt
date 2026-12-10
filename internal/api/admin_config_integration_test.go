@@ -404,3 +404,67 @@ func TestAdminConfigShowsWhatTheCodeReads(t *testing.T) {
 		t.Fatalf("audit before %v", b)
 	}
 }
+
+// Saving each of the six settings that had their own page, through the registry route, writes the audit
+// action and target the old page wrote, and the change is revertible from that row.
+func TestAdminConfigFormerPagesAuditUnderOldNames(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	admin, err := db.EnsureUser(ctx, pool, "config-admin-oldnames")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, err := flags.OpenStore(ctx, pool, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audit := adminAudit(adminaudit.New(pool))
+	r := chi.NewRouter()
+	for _, e := range adminconfig.Entries {
+		if e.Editable {
+			r.With(audit(configAuditSpec(fs, e))).Put("/config/flags/"+e.Name, handleAdminConfigFlagPut(fs, dbRefChecker(pool), e))
+		}
+	}
+	cases := []struct{ name, value, old string }{
+		{flags.KillSwitchName, `{"paused":false,"reason":"audit name check"}`, "kill_switch"},
+		{flags.TripPlannerEnabledName, `{"enabled":true}`, "trip_planner"},
+		{flags.SignupCapName, `{"limit":500}`, "signup_cap"},
+		{flags.AICallCapName, `{"daily_limit":40}`, "ai_call_cap"},
+		{flags.StatementEmailName, `{"all":true}`, "statement_email"},
+		{flags.LiveDestinationName, `{"all":false}`, "live_destination"},
+	}
+	for _, c := range cases {
+		rows, err := fs.Rows(ctx, []string{c.name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ver := ""
+		if !rows[c.name].Missing {
+			ver = rows[c.name].UpdatedAt.Format(time.RFC3339Nano)
+		}
+		body := `{"value":` + c.value + `,"if_updated_at":"` + ver + `","confirm":"` + c.name + `"}`
+		req := httptest.NewRequest("PUT", "/config/flags/"+c.name, strings.NewReader(body)).WithContext(auth.WithUser(ctx, admin))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != 200 {
+			t.Fatalf("%s: %d %s", c.name, w.Code, w.Body)
+		}
+		var action, target string
+		var id int64
+		if err := pool.QueryRowContext(ctx, `SELECT id, action, target_id FROM admin_audit WHERE actor_user_id = $1 ORDER BY id DESC LIMIT 1`, admin).Scan(&id, &action, &target); err != nil {
+			t.Fatal(err)
+		}
+		if action != "flag."+c.old || target != c.old {
+			t.Fatalf("%s audited as %s / %s, want flag.%s / %s", c.name, action, target, c.old, c.old)
+		}
+		var n int
+		if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM flag_history WHERE audit_id = $1 AND name = $2`, id, c.name).Scan(&n); err != nil || n != 1 {
+			t.Fatalf("%s: history row for audit %d: %d (%v)", c.name, id, n, err)
+		}
+	}
+}

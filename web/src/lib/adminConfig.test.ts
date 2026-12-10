@@ -1,5 +1,5 @@
 import { describe as group, expect, it } from "vitest";
-import { audienceValue, describe, isOn, purgeMode, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue } from "./adminConfig";
+import { audienceValue, describe, isOn, limitNumber, limitText, purgeMode, parseIDs, purgeValue, reviewLines, sameValue, stateLabel, vehicleSetValue, wakeValue } from "./adminConfig";
 import type { AdminConfigItem } from "./api";
 
 const item = (p: Partial<AdminConfigItem>) => ({ editable: true, shape: "audience", effective: {}, malformed: false, ...p }) as AdminConfigItem;
@@ -91,5 +91,32 @@ group("admin settings rules", () => {
     expect(sameValue({ all: true, users: undefined }, { all: true })).toBe(true);
     expect(sameValue({ b: 1, a: [1] }, { a: [1], b: 1 })).toBe(true);
     expect(sameValue({ all: true }, {})).toBe(false);
+  });
+
+  it("reads the kill switch, switches and limits that moved into the registry", () => {
+    const it = (shape: "kill_switch" | "switch" | "limit", effective: unknown, extra: Record<string, unknown> = {}) => ({ editable: true, shape, effective, ...extra });
+    expect(stateLabel(it("kill_switch", { paused: true, reason: "Rivian is blocking us" }))).toBe("Paused: Rivian is blocking us");
+    expect(stateLabel(it("kill_switch", { paused: false }))).toBe("Calls flowing");
+    expect(isOn(it("kill_switch", { paused: true }))).toBe(true);
+    expect(isOn(it("kill_switch", {}))).toBe(false);
+    // Unreadable is not "off" for the kill switch: each pod keeps the last value it read.
+    expect(stateLabel({ ...it("kill_switch", {}), malformed: true })).toMatch(/^Unknown/);
+    expect(stateLabel(it("switch", { enabled: true }))).toBe("On");
+    expect(stateLabel(it("switch", {}))).toBe("Off");
+    expect(stateLabel(it("limit", { limit: 150 }, { limit_field: "limit" }))).toBe("150");
+    expect(stateLabel(it("limit", { limit: 0 }, { limit_field: "limit" }))).toBe("0 (signups blocked)");
+    expect(stateLabel(it("limit", { daily_limit: 0 }, { limit_field: "daily_limit" }))).toBe("No cap");
+    expect(limitText("daily_limit", { daily_limit: 200 })).toBe("200 a day");
+    expect(reviewLines("limit", { limit: 100 }, { limit: 150 }, undefined, "limit").map((r) => [r.before, r.after, r.changed])).toEqual([["Limit: 100", "Limit: 150", true]]);
+    expect(describe("kill_switch", { paused: true, reason: "x" })).toEqual(["Rivian calls: paused", "Reason: x"]);
+  });
+
+  it("takes a typed limit only as a whole number the server accepts", () => {
+    expect(limitNumber(" 1,500 ")).toBe(1500);
+    expect(limitNumber("0")).toBe(0);
+    expect(limitNumber("-1")).toBeNull();
+    expect(limitNumber("1.5")).toBeNull();
+    expect(limitNumber("")).toBeNull();
+    expect(limitNumber("1000001")).toBeNull();
   });
 });
