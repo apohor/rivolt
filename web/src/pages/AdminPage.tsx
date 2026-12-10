@@ -1,8 +1,7 @@
 import { useMemo } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { backend, type AdminUserRow } from "../lib/api";
-import { formatDateTime } from "../lib/format";
 import { Card, ErrorBox, Spinner } from "../components/ui";
 import { useUserActions } from "../components/admin/useUserActions";
 import { useUserCounts } from "../lib/adminUsersQuery";
@@ -16,9 +15,10 @@ import { FlagsNext } from "../components/AdminFlagsNext";
 import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
 import { StatusPage } from "../components/admin/StatusPage";
+import { ProblemsPage } from "../components/admin/ProblemsPage";
 import { UsagePage } from "../components/admin/UsagePage";
 import { ConfigSettings } from "../components/admin/ConfigSettings";
-import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
+import { ActivityPage, VehiclesPage } from "../components/admin/FleetPages";
 import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
 import { redirectPath, sectionForPath } from "../lib/adminNav";
@@ -81,12 +81,7 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
         )}
         {section === "status" && <StatusPage />}
         {section === "usage" && <UsagePage />}
-        {section === "problems" && (
-          <>
-            <ErrorsPage />
-            <IdpFailuresPanel />
-          </>
-        )}
+        {section === "problems" && <ProblemsPage />}
         {section === "users" && userID && <UserPage currentUserID={currentUserID} />}
         {section === "users" && !userID && (
           <>
@@ -173,79 +168,3 @@ function UsersPanel({ onOpen }: { onOpen: (id: string, from: string) => void }) 
 }
 
 const USERS_PAGE = 50;
-
-// SignupRequestsPanel renders the pre-account waitlist. Approve mints
-// a single-use invite code, links it on the row, and triggers an
-// email to the requester via Resend. The mint result is reflected in
-// the row immediately so the admin can copy the code if the email
-// failed to send (the response carries email_sent=false in that case).
-// IdpFailuresPanel lists identity-provider deletes that failed after
-// the Rivolt account was removed, with a Retry per row. Rows whose
-// account exists again get no Retry: delete that account instead.
-export function IdpFailuresPanel() {
-  const qc = useQueryClient();
-  const list = useQuery({
-    queryKey: ["admin", "idp-failures"],
-    queryFn: () => adminApi.adminIdpFailures(),
-    retry: 1,
-  });
-  const retry = useMutation({
-    mutationFn: (id: string) => adminApi.adminRetryIdpFailure(id),
-    onSettled: () => qc.invalidateQueries({ queryKey: ["admin", "idp-failures"] }),
-  });
-  const rows = list.data ?? [];
-  if (list.isLoading) return null;
-  if (list.isError) {
-    return (
-      <Card title="Sign-in removal failures">
-        <p className="text-xs text-neutral-500">Couldn&apos;t load the failure list.</p>
-      </Card>
-    );
-  }
-  return (
-    <Card title="Sign-in removal failures">
-      {rows.length === 0 ? (
-        <p className="text-xs text-neutral-500">None. Every deleted account&apos;s sign-in was removed.</p>
-      ) : (
-        <ul className="divide-y divide-neutral-800">
-          {rows.map((r) => {
-            const busy = retry.isPending && retry.variables === r.id;
-            const failedAgain = retry.isError && retry.variables === r.id;
-            return (
-              <li key={r.id} className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm">
-                <div className="min-w-0">
-                  <div className="text-neutral-100">{r.username}</div>
-                  <div className="text-xs text-neutral-500">
-                    {r.attempts} {r.attempts === 1 ? "attempt" : "attempts"} · last tried{" "}
-                    {formatDateTime(r.last_tried)}
-                  </div>
-                  <div className="break-words text-xs text-rose-300">{r.error}</div>
-                  {r.account_exists && (
-                    <div className="mt-1 text-xs text-amber-300">
-                      This person signed in again and has a Rivolt account. Delete that account instead of retrying.
-                    </div>
-                  )}
-                  {failedAgain && (
-                    <div role="status" className="text-xs text-amber-300">
-                      Still failing: {String(retry.error)}
-                    </div>
-                  )}
-                </div>
-                {!r.account_exists && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => retry.mutate(r.id)}
-                    className="rounded-md border border-neutral-700 px-2 py-1 text-xs text-neutral-200 hover:bg-neutral-800 disabled:opacity-50"
-                  >
-                    {busy ? "Retrying…" : "Retry"}
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      )}
-    </Card>
-  );
-}

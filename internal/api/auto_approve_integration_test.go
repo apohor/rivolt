@@ -60,7 +60,7 @@ func TestSignupRequestAutoApprove(t *testing.T) {
 		wg:         &wg,
 		baseURL:    "https://rivolt.test",
 	}
-	h := handleSignupRequestCreate(store, nil, nil, auto)
+	h := handleSignupRequestCreate(store, nil, nil, auto, "")
 	post := func(addr string) (int, map[string]any) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequest("POST", "/api/signup/request", strings.NewReader(`{"email":"`+addr+`"}`))
@@ -195,7 +195,7 @@ func TestSignupEmailPathEndToEnd(t *testing.T) {
 		metrics:    m,
 	}
 	r := chi.NewRouter()
-	r.Post("/api/signup/request", handleSignupRequestCreate(store, nil, nil, auto))
+	r.Post("/api/signup/request", handleSignupRequestCreate(store, nil, nil, auto, ""))
 	r.Get("/api/signup/token/{token}", handleSignupTokenLookup(store, m, nil))
 	r.Post("/api/signup", handleSignup(pool, store, nil, nil, m, nil, func(context.Context) (bool, error) { return true, nil }))
 	do := func(method, path, body string) *httptest.ResponseRecorder {

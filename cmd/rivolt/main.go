@@ -3691,6 +3691,7 @@ func runServer() {
 		AuthEnforced:          authEnforced,
 		ImpersonationDisabled: impersonationDisabled,
 		AdminDisabled:         adminDisabled,
+		AdminURL:              os.Getenv("RIVOLT_ADMIN_URL"),
 		AdminOnly:             adminOnlyMode,
 		ReplaySim:             replaySim,
 		SampleHistory:         sampleHistory,
