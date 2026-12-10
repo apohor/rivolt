@@ -5,13 +5,14 @@ import { type AdminAuditRow } from "../lib/api";
 import { agoFrom } from "../lib/adminFormat";
 import { AUDIT_ACTIONS, actionLabel, detailPairs, outcome } from "../lib/adminAudit";
 import { displayName, MAX_USERS_PAGE, useUserSearch, useUsersByIds } from "../lib/adminUsersQuery";
-import { ErrorBox, Spinner } from "./ui";
+import { Spinner } from "./ui";
 import { Section, StatusLine, type AdminTone } from "./admin/kit";
 import { adminApi } from "../lib/adminApi";
 
 // Admin > Audit (new look): every admin write, newest first, read-only. Filter by action, by who
 // did it, or by the user it was about; "Load older" follows the server's cursor.
 const PAGE = 50;
+const errText = (e: unknown) => (e instanceof Error ? e.message : String(e ?? "unknown error"));
 
 // Names for the users the rows on screen mention, looked up by id (never the whole user list).
 export function useNames(rows: AdminAuditRow[], extra: string[] = []) {
@@ -39,7 +40,10 @@ export function AuditNext() {
     getNextPageParam: (last) => last.next_before ?? undefined,
     retry: 0,
   });
-  const rows = useMemo(() => q.data?.pages.flatMap((p) => p.items) ?? [], [q.data]);
+  // A failed first page or reload keeps the last read in the cache: none of it is shown as current, and no Load older is
+  // offered off it (its cursor would bring the last read back). A failed older page keeps the rows already loaded.
+  const stale = q.isError && !q.isFetchNextPageError;
+  const rows = useMemo(() => (stale ? [] : (q.data?.pages.flatMap((p) => p.items) ?? [])), [q.data, stale]);
   const name = useNames(rows, [actor, target]);
   // The "About user" choices: users matching the search box, plus the one chosen.
   const targetOptions = (found.data?.users ?? []).map((u) => ({ id: u.id, label: displayName(u) }));
@@ -47,8 +51,8 @@ export function AuditNext() {
   const filtered = action !== "" || actor !== "" || target !== "";
   const failed = rows.filter((r) => outcome(r).tone === "bad").length;
   const latest = rows[0];
-  const line: { tone: AdminTone; text: string; detail?: string } = q.isError
-    ? { tone: "unknown", text: "Couldn't load the audit log", detail: String((q.error as Error).message) }
+  const line: { tone: AdminTone; text: string; detail?: string } = stale
+    ? { tone: "unknown", text: q.data ? "Couldn't refresh the audit log" : "Couldn't load the audit log", detail: `${errText(q.error)}. Nothing from the last read is shown.` }
     : !q.data
       ? { tone: "unknown", text: "Loading the audit log…" }
       : failed > 0
@@ -79,15 +83,20 @@ export function AuditNext() {
           </div>
 
           {q.isLoading && <Spinner />}
-          {q.isError && q.data && <ErrorBox title="Couldn't load older entries" detail={String((q.error as Error).message)} />}
-          {q.data && rows.length === 0 && <p className="text-sm text-[var(--adm-dim)]">{filtered ? "No entries match these filters." : "No admin actions recorded yet."}</p>}
+          {q.data && !stale && rows.length === 0 && <p className="text-sm text-[var(--adm-dim)]">{filtered ? "No entries match these filters." : "No admin actions recorded yet."}</p>}
           {rows.length > 0 && <AuditTable rows={rows} name={name} />}
-          {q.hasNextPage && (
+          {q.hasNextPage && !stale && (
             <button type="button" disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()} className="adm-btn">
               {q.isFetchingNextPage ? "Loading…" : "Load older"}
             </button>
           )}
-          {q.data && !q.hasNextPage && rows.length > 0 && <p className="text-xs text-[var(--adm-label)]">That is everything: {rows.length} entr{rows.length === 1 ? "y" : "ies"}.</p>}
+          {/* Said by its button, so it is in view where it was pressed (not above 50 rows). */}
+          {q.isFetchNextPageError && (
+            <p role="alert" data-load-failed className="text-sm adm-tone-bad">
+              Couldn't load older entries: {errText(q.error)}
+            </p>
+          )}
+          {q.data && !stale && !q.hasNextPage && rows.length > 0 && <p className="text-xs text-[var(--adm-label)]">That is everything: {rows.length} entr{rows.length === 1 ? "y" : "ies"}.</p>}
         </div>
       </Section>
     </div>
@@ -172,8 +181,13 @@ export function UserAuditHistory({ userID, bare = false }: { userID: string; bar
   const q = useQuery({ queryKey: ["admin", "audit", "user", userID], queryFn: () => adminApi.adminAudit({ target_user: userID, limit: 10 }), retry: 0 });
   const name = useNames(q.data?.items ?? []);
   if (q.isLoading) return <Spinner />;
-  if (q.isError) return null;
   const rows = q.data?.items ?? [];
+  if (q.isError)
+    return (
+      <p role="alert" data-user-audit-failed className="text-sm adm-tone-bad">
+        Couldn't read this user's admin history: {errText(q.error)}
+      </p>
+    );
   return (
     <section aria-label="Admin history" data-user-audit className="space-y-2">
       {!bare && <h3 className="text-xs font-semibold uppercase tracking-wide text-[var(--adm-dim)]">Admin history</h3>}
