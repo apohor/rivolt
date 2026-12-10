@@ -48,6 +48,10 @@ export function adminOnlyChunks(files, read, entry) {
     const e = edges(f);
     a.push(...e.stat, ...e.dyn);
   }
+  // The admin page's own stylesheet (AdminPage-<hash>.css beside AdminPage-<hash>.js) is named in the importer's preload
+  // table, not in the chunk, so the walk above doesn't reach it: it is admin-only unless index.html loads it.
+  const entrySet = new Set(entry);
+  for (const f of files) if (/^AdminPage-[\w-]+\.css$/.test(f) && !entrySet.has(f)) admin.add(f);
   return admin;
 }
 

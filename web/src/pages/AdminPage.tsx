@@ -1,15 +1,17 @@
 import { useMemo } from "react";
-import { Link, Navigate, NavLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, type AdminUserRow } from "../lib/api";
 import { formatDateTime } from "../lib/format";
-import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
+import { Card, ErrorBox, Spinner } from "../components/ui";
 import { useUserActions } from "../components/admin/useUserActions";
 import { useUserCounts } from "../lib/adminUsersQuery";
 import UserPage from "./admin/UserPage";
 import { UsersList } from "../components/admin/UsersList";
 import AddUser from "../components/admin/AddUser";
 import { SignupsNext } from "../components/AdminSignupsNext";
+import { AdminFrame } from "../components/admin/AdminFrame";
+import { useSystemTheme } from "../lib/theme";
 import { FlagsNext } from "../components/AdminFlagsNext";
 import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
@@ -18,107 +20,55 @@ import { ConfigSettings } from "../components/admin/ConfigSettings";
 import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
 import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
-import { ADMIN_NAV, externalLinks, legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
-import { grafanaBaseURL, useAdminOnly } from "../lib/config";
+import { legacyHashPath, sectionForPath, sectionPath } from "../lib/adminNav";
+import { useAdminOnly } from "../lib/config";
 import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "../components/admin/RuntimePanels";
 import { adminApi } from "../lib/adminApi";
 
-// AdminPage is gated server-side by requireAdminMW + client-side by
-// the AppLayout nav check. We still defensively render an
-// "unauthorized" message if a non-admin reaches this route directly
-// (e.g. by typing /admin into the URL); the API calls would 403
-// anyway but the empty-state is more honest than a list-of-errors.
+// AdminPage is gated server-side by requireAdminMW; the page checks the role too so a non-admin who types /admin sees
+// "not authorized" instead of a list of 403s. It renders in the admin frame (components/admin/AdminFrame), outside the
+// driver app's layout, on the admin host and on a self-hosted install alike. On the admin host a visitor who got through
+// the edge with no Rivolt session (whoami answers "nobody") is sent to sign in and brought back to /admin.
 export default function AdminPage() {
+  const adminOnly = useAdminOnly();
+  useSystemTheme(true);
   const me = useQuery({
     queryKey: ["auth", "me"],
     queryFn: () => backend.whoami(),
     staleTime: 5 * 60_000,
   });
-  if (me.isLoading) return <Spinner />;
+  if (me.isLoading || adminOnly.loading) return <div className="p-4"><Spinner /></div>;
+  if (adminOnly.only && me.data === null) return <Navigate to="/login?next=/admin" replace />;
   if (!me.data || me.data.role !== "admin") {
     return (
-      <div className="space-y-4">
-        <PageHeader title="Admin" />
+      <AdminFrame adminOnly={adminOnly.only} nav={false}>
         <Card title="Not authorized">
           <p className="text-sm text-neutral-400">
             This page is only available to administrators.
           </p>
         </Card>
-      </div>
+      </AdminFrame>
     );
   }
   return (
-    <div className="space-y-4">
-      <PageHeader title="Admin" />
+    <AdminFrame adminOnly={adminOnly.only}>
       <AdminSections currentUserID={me.data.user_id} />
-    </div>
+    </AdminFrame>
   );
 }
 
-// AdminSections is the admin site's frame: a sidebar of grouped sections (lib/adminNav), each at its
-// own URL, and the section the URL names. The sidebar needs room (a container query, not the
-// viewport: inside the user app's own sidebar there is less): narrower, it becomes a row of links
-// above the section.
+// AdminSections is the page the URL names (lib/adminNav), inside the frame's sidebar.
 function AdminSections({ currentUserID }: { currentUserID: string }) {
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
   const userID = useParams().id;
-  const adminOnly = useAdminOnly();
   // Old links kept the tab in the hash (/admin#ai): open the same view at its new path.
   const legacy = legacyHashPath(pathname, hash);
   if (legacy) return <Navigate to={legacy} replace />;
   const section = sectionForPath(pathname);
-  const links = externalLinks(grafanaBaseURL(), !adminOnly.loading && adminOnly.only);
 
   return (
-    <div className="@container">
-    <div className="flex flex-col gap-4 @5xl:flex-row @5xl:items-start">
-      <nav aria-label="Admin pages" data-admin-nav className="@5xl:sticky @5xl:top-20 @5xl:w-52 @5xl:shrink-0">
-        <div data-scroll-x className="flex gap-4 overflow-x-auto pb-1 @5xl:flex-col @5xl:gap-3 @5xl:overflow-visible @5xl:pb-0">
-          {ADMIN_NAV.map((g) => (
-            <div key={g.label} className="shrink-0">
-              <div className="px-2 text-[11px] font-medium uppercase tracking-wide text-neutral-500">{g.label}</div>
-              <ul className="mt-1 flex gap-1 @5xl:flex-col @5xl:gap-0.5">
-                {g.items.map((i) => (
-                  <li key={i.id}>
-                    <NavLink
-                      to={i.path}
-                      end={i.id !== "users"}
-                      className={({ isActive }) =>
-                        `block whitespace-nowrap rounded-md px-2 py-1.5 text-sm transition-colors ${
-                          isActive ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200"
-                        }`
-                      }
-                    >
-                      {i.label}
-                    </NavLink>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ))}
-          {links.length > 0 && (
-            <div className="shrink-0">
-              <div className="px-2 text-[11px] font-medium uppercase tracking-wide text-neutral-500">External</div>
-              <ul className="mt-1 flex gap-1 @5xl:flex-col @5xl:gap-0.5">
-                {links.map((l) => (
-                  <li key={l.href}>
-                    <a
-                      href={l.href}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="block whitespace-nowrap rounded-md px-2 py-1.5 text-sm text-neutral-400 hover:bg-neutral-900 hover:text-neutral-200"
-                    >
-                      {l.label} ↗
-                    </a>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
-        </div>
-      </nav>
-      <div className="min-w-0 flex-1 space-y-4">
+      <>
         {section === null && (
           <Card title="Not found">
             <p className="text-sm text-neutral-400">
@@ -170,9 +120,7 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
             </Card>
           </>
         )}
-      </div>
-    </div>
-    </div>
+      </>
   );
 }
 

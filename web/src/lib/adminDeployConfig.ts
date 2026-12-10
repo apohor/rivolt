@@ -1,6 +1,6 @@
 import { api } from "./api";
 
-// The admin site's Deploy config page (GET /api/admin/config/deploy): the RIVOLT_* settings each server process
+// The admin site's Deploy config page (GET /api/admin/config/deploy): the RIVOLT_* settings each pod
 // started with in the last week. Values live in Git (Helm values in rivolt-infra); this only shows them. A setting
 // that isn't on the server's allowlist comes with no value at all. Kept out of api.ts so none of it ships in the
 // driver bundle.

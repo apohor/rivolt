@@ -1,0 +1,130 @@
+/* The admin site's look: the /dr page's (rivolt-infra cloudflare/dr-status) ink, marks and section labels, so
+   admin.rivolt.dev and admin.rivolt.dev/dr read as one site. Scoped to [data-admin-frame]; only the admin page's
+   lazy chunk imports this file. Dark by default; the app's light theme (html[data-theme=light]) has its own values. */
+[data-admin-frame] {
+  --adm-bg: #06080c;
+  --adm-panel: #0e1115;
+  --adm-line: #1d2127;
+  --adm-ink: oklch(97% 0 0);
+  --adm-text: oklch(87% 0 0);
+  --adm-dim: oklch(70.8% 0 0);
+  --adm-label: oklch(66% 0 0);
+  --adm-ok: oklch(84.5% 0.143 164.978);
+  --adm-fill: oklch(69.6% 0.17 162.48);
+  --adm-warn: oklch(76.9% 0.188 70.08);
+  --adm-bad: oklch(70% 0.19 25);
+  --adm-act: oklch(72% 0.13 245);
+  --adm-edge: rgba(255, 255, 255, 0.07);
+  --adm-mono: ui-monospace, "SF Mono", Menlo, monospace;
+  background: var(--adm-bg);
+  color: var(--adm-text);
+  font-feature-settings: "tnum" 1;
+}
+html[data-theme="light"] [data-admin-frame] {
+  --adm-bg: #f6f7f9;
+  --adm-panel: #fff;
+  --adm-line: #e2e5ea;
+  --adm-ink: oklch(20% 0 0);
+  --adm-text: oklch(30% 0 0);
+  --adm-dim: oklch(45% 0 0);
+  --adm-label: oklch(48% 0 0);
+  --adm-ok: oklch(50% 0.13 164.978);
+  --adm-fill: oklch(60% 0.15 162.48);
+  --adm-warn: oklch(52% 0.16 70.08);
+  --adm-bad: oklch(52% 0.2 25);
+  --adm-act: oklch(48% 0.14 245);
+  --adm-edge: rgba(0, 0, 0, 0.03);
+}
+
+.adm-card {
+  border: 1px solid var(--adm-line);
+  border-radius: 14px;
+  background: var(--adm-panel) linear-gradient(180deg, var(--adm-edge), transparent 45%);
+  padding: 16px 18px;
+}
+.adm-sec {
+  margin: 24px 0 8px;
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--adm-label);
+}
+.adm-status {
+  border-left: 4px solid var(--adm-line);
+}
+.adm-status[data-tone="ok"] { border-left-color: var(--adm-ok); }
+.adm-status[data-tone="warn"] { border-left-color: var(--adm-warn); }
+.adm-status[data-tone="bad"] { border-left-color: var(--adm-bad); }
+.adm-status[data-tone="act"] { border-left-color: var(--adm-act); }
+.adm-status h2 {
+  margin: 0;
+  font-size: clamp(1.15rem, 2.6vw, 1.55rem);
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--adm-ink);
+  text-wrap: balance;
+}
+.adm-status p { margin: 6px 0 0; color: var(--adm-dim); font-size: 14px; }
+
+.adm-rows { width: 100%; border-collapse: collapse; font-size: 14px; }
+.adm-rows td { padding: 7px 10px 7px 0; vertical-align: top; border-bottom: 1px solid var(--adm-line); }
+.adm-rows tr:last-child td { border-bottom: 0; }
+.adm-rows td.adm-m { width: 3.4rem; font: 600 13px var(--adm-mono); white-space: nowrap; }
+.adm-rows th.adm-k { width: 8.5rem; padding: 7px 10px 7px 0; text-align: left; vertical-align: top; font-weight: 400; color: var(--adm-label); font-size: 12px; letter-spacing: 0.05em; text-transform: uppercase; white-space: nowrap; border-bottom: 1px solid var(--adm-line); }
+.adm-rows tr:last-child th.adm-k { border-bottom: 0; }
+.adm-rows td.adm-a { text-align: right; white-space: nowrap; }
+@media (max-width: 560px) {
+  .adm-rows th.adm-k { width: auto; font-size: 11px; letter-spacing: 0.02em; white-space: normal; }
+}
+.adm-tone-ok { color: var(--adm-ok); }
+.adm-tone-warn { color: var(--adm-warn); }
+.adm-tone-bad { color: var(--adm-bad); }
+.adm-tone-act { color: var(--adm-act); }
+.adm-tone-unknown { color: var(--adm-label); }
+
+.adm-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  font: inherit;
+  font-weight: 500;
+  font-size: 14px;
+  padding: 6px 14px;
+  border-radius: 9px;
+  border: 1px solid var(--adm-line);
+  background: var(--adm-panel);
+  color: var(--adm-ink);
+  cursor: pointer;
+}
+.adm-btn:hover { border-color: var(--adm-dim); }
+.adm-btn:disabled { opacity: 0.5; cursor: default; }
+.adm-btn[data-kind="main"] { background: var(--adm-fill); border-color: var(--adm-fill); color: #04130d; }
+.adm-btn[data-kind="danger"] { border-color: var(--adm-bad); color: var(--adm-bad); }
+.adm-btn:focus-visible, .adm-nav a:focus-visible, .adm-chip:focus-visible { outline: 2px solid var(--adm-act); outline-offset: 2px; }
+
+.adm-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border: 1px solid var(--adm-line);
+  border-radius: 99px;
+  font: 12px var(--adm-mono);
+  color: var(--adm-dim);
+  background: var(--adm-panel);
+  white-space: nowrap;
+}
+
+.adm-nav a {
+  display: block;
+  white-space: nowrap;
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 14px;
+  color: var(--adm-dim);
+}
+.adm-nav a:hover { color: var(--adm-ink); background: var(--adm-panel); }
+.adm-nav a[aria-current="page"] { color: var(--adm-ink); background: var(--adm-panel); box-shadow: inset 0 0 0 1px var(--adm-line); }
+.adm-nav .adm-group { padding: 0 10px; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--adm-label); }

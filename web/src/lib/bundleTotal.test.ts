@@ -29,6 +29,11 @@ describe("the admin-only split of the bundle total", () => {
     const admin = adminOnlyChunks(files, read, ["index-A1.js", "index-G7.css"]);
     expect([...admin].sort()).toEqual(["AdminPage-B2.js", "adminFleet-F6.js", "adminUser-C3.js"]);
   });
+  it("counts an admin chunk's own stylesheet as admin, and the entry's as driver", () => {
+    const f2 = [...files, "AdminPage-H8.css"];
+    const admin = adminOnlyChunks(f2, read, ["index-A1.js", "index-G7.css"]);
+    expect([...admin].sort()).toEqual(["AdminPage-B2.js", "AdminPage-H8.css", "adminFleet-F6.js", "adminUser-C3.js"]);
+  });
   it("refuses a build where the app imports AdminPage statically", () => {
     const b = { ...build, "Home-E5.js": 'import{a}from"./shared-D4.js";import"./AdminPage-B2.js";' };
     expect(() => adminOnlyChunks(files, (f: string) => b[f], ["index-A1.js"])).toThrow(/imported statically/);

@@ -1382,7 +1382,6 @@ function ImportPanel() {
   );
 }
 
-// every drive, charge, and raw sample for the current user;
 // WeeklyRecapCard: the Monday email opt-in. Account-wide, so it needs no push support.
 function WeeklyRecapCard() {
   const engagement = useEngagement();

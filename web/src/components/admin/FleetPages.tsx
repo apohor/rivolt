@@ -11,7 +11,7 @@ import { Card, ErrorBox, Spinner } from "../ui";
 // rows on screen, and each links to that user's page.
 
 const errText = (e: unknown) => String((e as Error).message);
-const link = "text-emerald-300 underline-offset-2 hover:underline";
+const link = "text-emerald-300 underline underline-offset-2";
 const moreBtn = "mt-3 rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500 disabled:opacity-40";
 
 function Owner({ id, names }: { id: string; names: ReturnType<typeof useUsersByIds>["byId"] }) {

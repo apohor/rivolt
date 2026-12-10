@@ -4,14 +4,13 @@ import { claimCardHeights } from "../lib/nowCardSize";
 import { rememberAppSeen, useSystemTheme } from "../lib/theme";
 import { Footer } from "../components/Footer";
 import { lazy, Suspense, useEffect } from "react";
-import { NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
+import { Navigate, NavLink, Outlet, useNavigate, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { backend } from "../lib/api";
 import { useAdminOnly, useTripPlannerEnabled } from "../lib/config";
 import { navPrefetch, pageLoaders } from "../lib/pageLoaders";
 import { useImpersonationTarget } from "../lib/impersonation";
 import { ImpersonationBanner } from "../components/ImpersonationBanner";
-import { AdminOnlyShell } from "./AdminOnlyShell";
 import { Spinner } from "../components/ui";
 import Logo from "../components/Logo";
 // Only shown in iOS Safari outside the installed app; renders nothing elsewhere.
@@ -134,15 +133,16 @@ function UserLayout() {
 }
 
 
-// The layout of the routes: on the admin site (features.admin_only) the admin-only shell, which
-// never mounts anything that fetches user data; everywhere else the usual layout. While an admin
-// is viewing as a user the user pages render as they do on rivolt.dev.
+// The layout of the driver app's routes. The admin page is not one of them: it has its own frame. On the admin site
+// (features.admin_only) App sends every user path to /admin, so reaching this layout there means a stale link: go to
+// /admin without mounting anything that fetches user data. While an admin is viewing as a user the user pages render
+// as they do on rivolt.dev.
 export default function AppLayout() {
   // The drive and charge lists refresh when a drive or charge ends, wherever the user is.
   useRefreshListsWhenSessionCloses();
   const adminOnly = useAdminOnly();
   const impersonating = useImpersonationTarget();
   if (adminOnly.loading) return <div className="p-4"><Spinner /></div>;
-  if (adminOnly.only && !impersonating) return <AdminOnlyShell />;
+  if (adminOnly.only && !impersonating) return <Navigate to="/admin" replace />;
   return <UserLayout />;
 }

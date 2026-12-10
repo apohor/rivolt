@@ -105,3 +105,39 @@ test("without the flag (an older server, or rivolt.dev) nothing changes", async 
   await expect(page.locator("[data-admin-only-shell]")).toHaveCount(0);
   await expect(page.getByRole("link", { name: /Activity/ }).first()).toBeVisible(); // the tab shell
 });
+
+test("a self-hosted install (no admin host): /admin opens in the admin frame, with a way back to the app", async ({ page }) => {
+  await open(page, { adminOnly: "absent", url: "/admin" });
+  await expect(page.locator("[data-admin-frame]")).toBeVisible();
+  await expect(page.locator("[data-admin-only-shell]")).toHaveCount(0);
+  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  // Not inside the driver app's tab shell, and no Failover link: /dr exists only on the admin host.
+  await expect(page.getByRole("navigation", { name: "Primary" })).toHaveCount(0);
+  await expect(page.getByRole("navigation", { name: "Admin pages" }).getByRole("link", { name: /Failover status/ })).toHaveCount(0);
+  await page.getByRole("link", { name: "Back to Rivolt" }).click();
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByRole("link", { name: /Activity/ }).first()).toBeVisible();
+});
+
+// Back on the admin site while still viewing as a user: whoami answers as that user, so the page says Not
+// authorized, and the view-as banner's Exit is the way out (not Sign out, which would end the admin's own session).
+test("admin site: still viewing as a user on /admin, Exit is there and gets out", async ({ page }) => {
+  await open(page, { url: "/admin" });
+  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await page.route("**/api/auth/me", (r) =>
+    r.request().headers()["x-rivolt-impersonate"]
+      ? r.fulfill({ json: { user_id: "22222222-2222-2222-2222-222222222222", username: "ann@example.com", role: "user" } })
+      : r.fulfill({ json: { user_id: "u-sample", username: "sample@example.com", role: "admin" } }),
+  );
+  await page.route("**/api/admin/impersonation/stop", (r) => r.fulfill({ status: 204 }));
+  // Set after load, not in an init script, which would set it again on the /admin page Exit goes to.
+  await page.evaluate(() => sessionStorage.setItem("rivolt.impersonate", JSON.stringify({ id: "22222222-2222-2222-2222-222222222222", email: "ann@example.com" })));
+  await page.goto("/admin/users/22222222-2222-2222-2222-222222222222");
+  await expect(page.getByRole("heading", { name: "Not authorized" })).toBeVisible();
+  await expect(page.getByText("Viewing as")).toBeVisible();
+  await page.getByRole("button", { name: "Exit" }).click();
+  await expect(page).toHaveURL(/\/admin$/);
+  expect(await page.evaluate(() => sessionStorage.getItem("rivolt.impersonate"))).toBeNull();
+  await expect(page.getByText("Viewing as")).toHaveCount(0);
+  await expect(page.locator("[data-admin-home]")).toBeVisible();
+});
