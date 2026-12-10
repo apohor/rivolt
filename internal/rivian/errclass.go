@@ -183,11 +183,18 @@ func Describe(err error) string {
 	if errors.As(err, &wte) {
 		return wte.kind
 	}
-	if errors.Is(err, errWSServerError) {
-		return errWSServerError.Error()
+	var de *wsDialError
+	if errors.As(err, &de) {
+		if de.status != 0 {
+			return fmt.Sprintf("ws dial http=%d", de.status)
+		}
+		return fmt.Sprintf("ws dial failed (%T)", rootCause(de.cause))
 	}
-	if errors.Is(err, errWSUnauthenticated) {
-		return errWSUnauthenticated.Error()
+	for _, fixed := range []error{errWSServerError, errWSUnauthenticated, errWSClosedBeforeAck, errWSAckTimeout,
+		errWSMuxClosed, errWSNoConn, errWSCompleted, ErrLeaseLost} {
+		if errors.Is(err, fixed) {
+			return fixed.Error()
+		}
 	}
 	var rl *ErrRateLimited
 	if errors.As(err, &rl) {
@@ -201,15 +208,18 @@ func Describe(err error) string {
 	}
 	// Anything else: only the Go type of the root cause (a *net.OpError, a *json.SyntaxError), never its
 	// text, which can carry part of a response.
+	return fmt.Sprintf("error (%T)", rootCause(err))
+}
+
+func rootCause(err error) error {
 	root := err
 	for {
 		next := errors.Unwrap(root)
 		if next == nil {
-			break
+			return root
 		}
 		root = next
 	}
-	return fmt.Sprintf("error (%T)", root)
 }
 
 // wsTextError is a subscription failure whose message carries text the server sent (GraphQL error messages, a connection_error payload).
@@ -217,9 +227,11 @@ func Describe(err error) string {
 type wsTextError struct {
 	kind string
 	text string
+	base error // optional sentinel that errors.Is must keep matching
 }
 
 func (e *wsTextError) Error() string { return e.kind + ": " + e.text }
+func (e *wsTextError) Unwrap() error { return e.base }
 
 func truncateRunes(s string, n int) string {
 	if r := []rune(s); len(r) > n {

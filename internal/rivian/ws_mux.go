@@ -114,12 +114,16 @@ func (c *LiveClient) acquireMux(ctx context.Context) (*wsMux, error) {
 		return nil, err
 	}
 	dialCtx, cancelDial := context.WithTimeout(ctx, wsDialTimeout)
-	conn, _, err := websocket.Dial(dialCtx, c.wsURL(), c.wsDialOptions())
+	conn, dialResp, err := websocket.Dial(dialCtx, c.wsURL(), c.wsDialOptions())
 	cancelDial()
 	if err != nil {
 		c.muxMu.Unlock()
 		c.reportWS(ctx, err)
-		return nil, fmt.Errorf("ws dial: %w", err)
+		de := &wsDialError{cause: err}
+		if dialResp != nil {
+			de.status = dialResp.StatusCode
+		}
+		return nil, de
 	}
 	conn.SetReadLimit(1 << 20)
 	mux.conn = conn
@@ -198,9 +202,9 @@ func (m *wsMux) waitReady(ctx context.Context) error {
 		if m.err != nil {
 			return m.err
 		}
-		return errors.New("ws mux closed before ack")
+		return errWSClosedBeforeAck
 	case <-time.After(10 * time.Second):
-		return errors.New("ws await ack: timeout")
+		return errWSAckTimeout
 	}
 }
 
@@ -215,7 +219,7 @@ func (m *wsMux) subscribe(ctx context.Context, operationName, query string, vari
 		err := m.err
 		m.mu.Unlock()
 		if err == nil {
-			err = errors.New("ws mux: closed")
+			err = errWSMuxClosed
 		}
 		return nil, nil, err
 	}
@@ -277,7 +281,7 @@ func (m *wsMux) writeJSON(ctx context.Context, v any) error {
 	m.writeMu.Lock()
 	defer m.writeMu.Unlock()
 	if m.conn == nil {
-		return errors.New("ws mux: no connection")
+		return errWSNoConn
 	}
 	return m.conn.Write(ctx, websocket.MessageText, data)
 }
@@ -340,7 +344,7 @@ func (m *wsMux) receive() {
 			}
 		case "complete":
 			if sub := m.lookup(frame.ID); sub != nil {
-				m.deliverSubErr(sub, errors.New("ws subscription completed by server"))
+				m.deliverSubErr(sub, errWSCompleted)
 			}
 		case "connection_error":
 			var termErr error
@@ -360,6 +364,25 @@ func (m *wsMux) receive() {
 // errWSServerError marks a graphql-ws "error" frame: the server refused the
 // subscription (as opposed to a "complete", which is routine churn).
 var errWSServerError = errors.New("ws server error")
+
+// Fixed-text WebSocket failures of our own: Describe renders them by their text.
+var (
+	errWSClosedBeforeAck = errors.New("ws mux closed before ack")
+	errWSAckTimeout      = errors.New("ws await ack: timeout")
+	errWSMuxClosed       = errors.New("ws mux: closed")
+	errWSNoConn          = errors.New("ws mux: no connection")
+	errWSCompleted       = errors.New("ws subscription completed by server")
+)
+
+// wsDialError is a failed WebSocket dial. Error() is the same text as before; it keeps the handshake status (when the server answered)
+// so Describe can show it without the cause.
+type wsDialError struct {
+	status int
+	cause  error
+}
+
+func (e *wsDialError) Error() string { return "ws dial: " + e.cause.Error() }
+func (e *wsDialError) Unwrap() error { return e.cause }
 
 // lookup returns the sub registered under id, or nil.
 func (m *wsMux) lookup(id string) *wsSub {
@@ -422,7 +445,7 @@ func (m *wsMux) close(err error) {
 
 	termErr := err
 	if termErr == nil {
-		termErr = errors.New("ws mux: closed")
+		termErr = errWSMuxClosed
 	}
 	for _, s := range subs {
 		select {

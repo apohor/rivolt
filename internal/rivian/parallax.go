@@ -203,7 +203,7 @@ func (c *LiveClient) ProbeParallaxRaw(ctx context.Context, vehicleID string, rvm
 			return nil
 		}
 		if len(p.Errors) > 0 {
-			return fmt.Errorf("parallax subscription error: %s", p.Errors[0].Message)
+			return &wsTextError{kind: "parallax subscription error", text: p.Errors[0].Message}
 		}
 		msg := p.Data.ParallaxMessages
 		if msg.Payload == "" {
@@ -334,7 +334,7 @@ func (c *LiveClient) SubscribeDynamicsGNSS(ctx context.Context, vehicleID string
 				return nil
 			}
 			if len(p.Errors) > 0 {
-				return fmt.Errorf("parallax subscription error: %s", p.Errors[0].Message)
+				return &wsTextError{kind: "parallax subscription error", text: p.Errors[0].Message}
 			}
 			msg := p.Data.ParallaxMessages
 			if msg.RVM != "dynamics.vehicle.gnss" || msg.Payload == "" {
@@ -370,7 +370,7 @@ func parseBatteryFrame(raw json.RawMessage) (*BatteryTemp, error) {
 		return nil, nil
 	}
 	if len(p.Errors) > 0 {
-		return nil, fmt.Errorf("parallax subscription error: %s", p.Errors[0].Message)
+		return nil, &wsTextError{kind: "parallax subscription error", text: p.Errors[0].Message}
 	}
 	msg := p.Data.ParallaxMessages
 	if msg.RVM != rvmBatteryState || msg.Payload == "" {
@@ -1074,7 +1074,7 @@ func (c *LiveClient) SubscribeDriveDynamics(ctx context.Context, vehicleID strin
 				return nil
 			}
 			if len(p.Errors) > 0 {
-				return fmt.Errorf("%w: %s", errParallaxSubscription, p.Errors[0].Message)
+				return &wsTextError{kind: errParallaxSubscription.Error(), text: p.Errors[0].Message, base: errParallaxSubscription}
 			}
 			msg := p.Data.ParallaxMessages
 			if msg.Payload == "" {
