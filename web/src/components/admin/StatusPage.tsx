@@ -27,14 +27,17 @@ export function StatusPage() {
   const idp = useQuery({ queryKey: ["admin", "idp-failures"], queryFn: () => adminApi.adminIdpFailures(), refetchInterval: EVERY, retry: 0 });
   const pods = useQuery({ queryKey: ["admin", "fleet", "pods"], queryFn: fetchPods, refetchInterval: EVERY, retry: 0 });
   const pending = useQuery({ queryKey: ["admin", "signup-requests", "pending"], queryFn: () => adminApi.adminListSignupRequests("pending"), refetchInterval: EVERY, retry: 0 });
-  const cap = useQuery({ queryKey: ["admin", "signup-cap"], queryFn: adminApi.adminSignupCapGet, retry: 0 });
+  const cap = useQuery({ queryKey: ["admin", "signup-cap"], queryFn: adminApi.adminSignupCapGet, refetchInterval: EVERY, retry: 0 });
   const grafana = grafanaBaseURL();
 
   if (health.isLoading) return <Spinner />;
-  if (!health.data) {
+  // React Query keeps the last good summary when a refetch fails: a failed read must not leave an old "OK" on screen.
+  if (health.isError || !health.data) {
+    const why = String((health.error as Error | null)?.message ?? "");
+    const last = health.data ? `Last read ${agoFrom(health.data.generated_at)}; nothing from it is shown, since it may be out of date.` : "";
     return (
       <div data-admin-status>
-        <StatusLine tone="unknown" text="Can't read the health summary" detail={String((health.error as Error | null)?.message ?? "")}>
+        <StatusLine tone="unknown" text="Can't read the health summary" detail={[why, last].filter(Boolean).join(" ")}>
           <button type="button" className="adm-btn" data-kind="main" onClick={() => void health.refetch()} disabled={health.isFetching}>
             {health.isFetching ? "Checking…" : "Try again"}
           </button>
@@ -51,7 +54,7 @@ export function StatusPage() {
     errors: read(errors),
     idpFailures: idp.isLoading ? undefined : idp.isError ? null : (idp.data ?? []).length,
     pods: read(pods),
-    ...(pending.isLoading ? {} : { signups: pending.isError ? null : { pending: pending.data?.requests.length ?? 0, ...(cap.data ? { used: cap.data.used, limit: cap.data.signup_cap.limit } : {}) } }),
+    ...(pending.isLoading ? {} : { signups: pending.isError ? null : { pending: pending.data?.requests.length ?? 0, ...(cap.isError ? { capUnread: true } : cap.data ? { used: cap.data.used, limit: cap.data.signup_cap.limit } : {}) } }),
     grafana: grafana || undefined,
   };
   const rows = statusRows(inputs);
