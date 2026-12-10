@@ -229,6 +229,8 @@ func TestFormerlyOwnPageFlags(t *testing.T) {
 		{flags.TripPlannerEnabledName, `{}`, "enabled is required"},
 		{flags.SignupCapName, `{"limit":-1}`, "between 0 and"},
 		{flags.SignupCapName, `{"limit":1.5}`, "whole number"},
+		{flags.SignupCapName, `{"limit":null}`, "not null"},
+		{flags.AICallCapName, `{"daily_limit":null}`, "not null"},
 		{flags.SignupCapName, `{"limit":10000000}`, "between 0 and"},
 		{flags.SignupCapName, `{"cap":5}`, "unknown field"},
 		{flags.AICallCapName, `{}`, "daily_limit is required"},

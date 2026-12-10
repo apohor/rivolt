@@ -241,7 +241,7 @@ func sameJSON(a, b any) bool {
 // value stored before and of the value asked for (switches and counts only).
 func configAuditSpec(store configFlagStore, e adminconfig.Entry) auditSpec {
 	return auditSpec{
-		action: "flag." + e.Name, targetType: "flag", targetID: e.Name,
+		action: "flag." + e.AuditName(), targetType: "flag", targetID: e.AuditName(),
 		custom: func(body map[string]any) map[string]any {
 			raw, err := json.Marshal(body["value"])
 			if err != nil || body["value"] == nil {

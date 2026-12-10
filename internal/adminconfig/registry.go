@@ -66,17 +66,29 @@ type Entry struct {
 	// LimitField names the one number of a ShapeLimit value ("limit", "daily_limit"); Min is its smallest allowed value.
 	LimitField string `json:"limit_field,omitempty"`
 	LimitMin   *int   `json:"limit_min,omitempty"`
+	// AuditAs: the name this setting's changes are audited under ("flag.<AuditAs>", target id AuditAs), when it
+	// differs from Name. Settings that had their own page keep the name that page audited under, so the audit
+	// filters and "Changed by" find every change, old and new.
+	AuditAs string `json:"-"`
 
 	validate func(raw json.RawMessage) (any, error)
 	summary  func(v any) map[string]any
 }
 
+// AuditName is the name this setting's changes are audited under: AuditAs, or else Name.
+func (e Entry) AuditName() string {
+	if e.AuditAs != "" {
+		return e.AuditAs
+	}
+	return e.Name
+}
+
 // Entries is the registry, in display order.
 var Entries = []Entry{
-	{Name: flags.KillSwitchName, Label: "Rivian kill switch", Group: "Service", Affects: "everyone", Risk: RiskHigh, Shape: ShapeKillSwitch, Editable: true,
+	{Name: flags.KillSwitchName, Label: "Rivian kill switch", Group: "Service", Affects: "everyone", Risk: RiskHigh, Shape: ShapeKillSwitch, Editable: true, AuditAs: "kill_switch",
 		Description: "Pauses every call to Rivian for every user. A value that doesn't decode keeps each pod on the last value it read.",
 		validate:    killSwitch, summary: killSwitchSummary},
-	{Name: flags.TripPlannerEnabledName, Label: "Trip planner", Group: "Features", Affects: "everyone", Risk: RiskNormal, Shape: ShapeSwitch, Editable: true,
+	{Name: flags.TripPlannerEnabledName, Label: "Trip planner", Group: "Features", Affects: "everyone", Risk: RiskNormal, Shape: ShapeSwitch, Editable: true, AuditAs: "trip_planner",
 		Description: "Shows the trip planner and serves its endpoints.",
 		validate:    tripPlanner, summary: switchSummary},
 	{Name: flags.SignupCapName, Label: "Signup cap", Group: "Accounts", Affects: "everyone", Risk: RiskNormal, Shape: ShapeLimit, Editable: true,
@@ -87,7 +99,7 @@ var Entries = []Entry{
 		LimitField: "daily_limit", LimitMin: intp(0),
 		Description: "AI calls one user may make per day. Zero means no cap.",
 		validate:    aiCallCap, summary: limitSummary("daily_limit")},
-	{Name: flags.StatementEmailName, Label: "Monthly statement email", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
+	{Name: flags.StatementEmailName, Label: "Monthly statement email", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true, AuditAs: "statement_email",
 		Description: "Who can be sent the monthly statement. Each user must also opt in.",
 		validate:    audience, summary: audienceSummary},
 	{Name: flags.LiveDestinationName, Label: "Live destination", Group: "Features", Affects: "users", Risk: RiskNormal, Shape: ShapeAudience, Editable: true,
@@ -507,6 +519,10 @@ func limit(raw json.RawMessage, field string, min int) (int, error) {
 		return 0, invalid("%s is required", field)
 	}
 	var n int
+	// null would unmarshal as 0, which blocks every signup (signup cap) or lifts the cap (AI cap): never a default.
+	if string(bytes.TrimSpace(v)) == "null" {
+		return 0, invalid("%s must be a whole number, not null", field)
+	}
 	if err := json.Unmarshal(v, &n); err != nil {
 		return 0, invalid("%s must be a whole number", field)
 	}
