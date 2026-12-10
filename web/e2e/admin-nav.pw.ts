@@ -27,6 +27,29 @@ test("old admin URLs open the same view at its new place", async ({ page }) => {
   await expect(page.getByText("There is no admin page here")).toBeVisible();
 });
 
+test("phone: with More focused, a mouse click on a menu link still goes there", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 393, height: 800 } });
+  const page = await ctx.newPage();
+  await stubApi(page);
+  await stubAdminUsers(page, []);
+  await page.goto("/admin/users");
+  const bar = page.getByRole("navigation", { name: "Admin pages" });
+  const more = bar.getByRole("button", { name: "More" });
+  await more.focus();
+  await page.keyboard.press("Enter"); // opened from the keyboard: More keeps focus
+  await expect(more).toHaveAttribute("aria-expanded", "true");
+  await bar.getByRole("link", { name: "Audit" }).click(); // WebKit gives the blur no relatedTarget here
+  await expect(page).toHaveURL(/\/admin\/audit$/);
+  // And after Escape put focus back on More.
+  await more.click();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await more.click();
+  await bar.getByRole("link", { name: "Settings" }).click();
+  await expect(page).toHaveURL(/\/admin\/settings$/);
+  await ctx.close();
+});
+
 test("phone: four pages and More in a bottom bar; More opens the rest and closes on Escape", async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 800 } });
   const page = await ctx.newPage();
@@ -41,6 +64,12 @@ test("phone: four pages and More in a bottom bar; More opens the rest and closes
   await more.click();
   await expect(more).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Escape");
+  await expect(more).toHaveAttribute("aria-expanded", "false");
+  await expect(more).toBeFocused(); // focus goes back to More, not to the page
+  // Tabbing out of the bar closes it too.
+  await more.click();
+  await bar.getByRole("link", { name: "Audit" }).focus();
+  await page.keyboard.press("Tab");
   await expect(more).toHaveAttribute("aria-expanded", "false");
   await more.click();
   await bar.getByRole("link", { name: "Audit" }).click();

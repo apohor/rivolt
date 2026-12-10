@@ -4,9 +4,9 @@ import { agoFrom } from "../../lib/adminFormat";
 import { deployConfig, groupReports } from "../../lib/adminDeployConfig";
 import { Card, ErrorBox, Spinner } from "../ui";
 
-// /admin/config/deploy: the RIVOLT_* settings every pod started with in the last week, one card per
+// Settings › Deploy (/admin/settings/deploy): the RIVOLT_* settings every pod started with in the last week, one card per
 // deployment (pods with the same site, role, version and settings). Read only: the values live in Git. A setting
-// the server doesn't clear for display arrives with no value and shows as "set".
+// the pod doesn't clear for display arrives with no value and shows as "set".
 
 export function DeployConfigPage() {
   const q = useQuery({ queryKey: ["admin", "config", "deploy"], queryFn: deployConfig.get, retry: 0 });

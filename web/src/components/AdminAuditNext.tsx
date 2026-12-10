@@ -13,7 +13,7 @@ import { adminApi } from "../lib/adminApi";
 const PAGE = 50;
 
 // Names for the users the rows on screen mention, looked up by id (never the whole user list).
-function useNames(rows: AdminAuditRow[], extra: string[] = []) {
+export function useNames(rows: AdminAuditRow[], extra: string[] = []) {
   const { byId } = useUsersByIds([...rows.flatMap((r) => [r.actor_user_id, r.target_user_id]), ...extra]);
   const name = (id?: string | null) => {
     if (!id) return null;

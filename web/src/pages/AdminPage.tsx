@@ -15,12 +15,13 @@ import { useSystemTheme } from "../lib/theme";
 import { FlagsNext } from "../components/AdminFlagsNext";
 import { AdminSimCard } from "../components/AdminSimCard";
 import { AuditNext } from "../components/AdminAuditNext";
-import { HomeNext } from "../components/AdminHomeNext";
+import { StatusPage } from "../components/admin/StatusPage";
+import { UsagePage } from "../components/admin/UsagePage";
 import { ConfigSettings } from "../components/admin/ConfigSettings";
 import { ActivityPage, ErrorsPage, VehiclesPage } from "../components/admin/FleetPages";
 import { PodsCard } from "../components/admin/PodsCard";
 import { DeployConfigPage } from "../components/admin/DeployConfigPage";
-import { redirectPath, sectionForPath, sectionPath } from "../lib/adminNav";
+import { redirectPath, sectionForPath } from "../lib/adminNav";
 import { useAdminOnly } from "../lib/config";
 import { AIProvidersPanel, RecapWeatherPanel, GPSAccuracyPanel } from "../components/admin/RuntimePanels";
 import { adminApi } from "../lib/adminApi";
@@ -28,9 +29,10 @@ import { adminApi } from "../lib/adminApi";
 // AdminPage is gated server-side by requireAdminMW; the page checks the role too so a non-admin who types /admin sees
 // "not authorized" instead of a list of 403s. It renders in the admin frame (components/admin/AdminFrame), outside the
 // driver app's layout, on the admin host and on a self-hosted install alike. On the admin host a visitor who got through
-// the edge with no Rivolt session (whoami answers "nobody") is sent to sign in and brought back to /admin.
+// the edge with no Rivolt session (whoami answers "nobody") is sent to sign in and brought back to the page asked for.
 export default function AdminPage() {
   const adminOnly = useAdminOnly();
+  const location = useLocation();
   useSystemTheme(true);
   const me = useQuery({
     queryKey: ["auth", "me"],
@@ -38,7 +40,8 @@ export default function AdminPage() {
     staleTime: 5 * 60_000,
   });
   if (me.isLoading || adminOnly.loading) return <div className="p-4"><Spinner /></div>;
-  if (adminOnly.only && me.data === null) return <Navigate to="/login?next=/admin" replace />;
+  // Back to the page asked for (path, query and hash) after signing in, not just /admin.
+  if (adminOnly.only && me.data === null) return <Navigate to={`/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`} replace />;
   if (!me.data || me.data.role !== "admin") {
     return (
       <AdminFrame adminOnly={adminOnly.only} nav={false}>
@@ -76,7 +79,8 @@ function AdminSections({ currentUserID }: { currentUserID: string }) {
             </p>
           </Card>
         )}
-        {section === "status" && <HomeNext goTo={(t) => navigate(sectionPath(t === "operations" ? "flags" : "users"))} />}
+        {section === "status" && <StatusPage />}
+        {section === "usage" && <UsagePage />}
         {section === "problems" && (
           <>
             <ErrorsPage />

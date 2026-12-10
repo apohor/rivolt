@@ -49,7 +49,7 @@ for (const w of [390, 1280] as const) {
     await expect(page).toHaveURL(/\/admin$/);
     expect(started).toEqual(["/admin"]);
     await expect(page.locator("[data-admin-only-shell]")).toBeVisible();
-    await expect(page.locator("[data-admin-home]")).toBeVisible();
+    await expect(page.locator("[data-admin-status]")).toBeVisible();
     await ctx.close();
   });
 }
@@ -72,8 +72,17 @@ test("signed in as an admin goes straight in", async ({ page }) => {
   await setup(page);
   await page.goto("/login?next=/admin");
   await page.getByRole("button", { name: /Continue with Google/ }).click();
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
   await page.goto("/admin");
   await expect(page).toHaveURL(/\/admin$/);
-  await expect(page.locator("[data-admin-home]")).toBeVisible();
+  await expect(page.locator("[data-admin-status]")).toBeVisible();
+});
+
+test("a deep link signed out comes back to the same page, query and all, after signing in", async ({ page }) => {
+  const { started } = await setup(page);
+  await page.goto("/admin/fleet/vehicles?f=quiet");
+  await expect(page).toHaveURL(/\/login\?next=%2Fadmin%2Ffleet%2Fvehicles%3Ff%3Dquiet$/);
+  await page.getByRole("button", { name: /Continue with Google/ }).click();
+  await expect(page).toHaveURL(/\/admin\/fleet\/vehicles\?f=quiet$/);
+  expect(started).toEqual(["/admin/fleet/vehicles?f=quiet"]);
 });
