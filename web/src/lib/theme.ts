@@ -1,4 +1,4 @@
-// Theme: Dark (the default) / Light / Auto (stored as "system"), inside the signed-in app and
+// Theme: Auto (stored as "system", default) / Light / Dark, inside the signed-in app and
 // on the public pages that follow the device theme. Anywhere else the
 // attribute is never set, so the page stays dark.
 
@@ -30,8 +30,7 @@ export function applyTheme(light: boolean, root: HTMLElement = document.document
   if (meta) meta.setAttribute("content", light ? LIGHT_THEME_COLOR : DARK_THEME_COLOR);
 }
 
-// The user's choice, per device. Dark is the default (no stored value, junk, or blocked storage); System follows
-// prefers-color-scheme and is stored as "system", so it is told apart from the default.
+// The user's choice, per device. System follows prefers-color-scheme.
 export type ThemeChoice = "system" | "light" | "dark";
 export const THEME_KEY = "rivolt.theme";
 const CHANGE_EVENT = "rivolt:theme-choice";
@@ -39,15 +38,16 @@ const CHANGE_EVENT = "rivolt:theme-choice";
 export function readThemeChoice(): ThemeChoice {
   try {
     const v = window.localStorage.getItem(THEME_KEY);
-    return v === "light" || v === "system" ? v : "dark";
+    return v === "light" || v === "dark" ? v : "system";
   } catch {
-    return "dark";
+    return "system";
   }
 }
 
 export function writeThemeChoice(c: ThemeChoice) {
   try {
-    window.localStorage.setItem(THEME_KEY, c);
+    if (c === "system") window.localStorage.removeItem(THEME_KEY);
+    else window.localStorage.setItem(THEME_KEY, c);
   } catch {
     /* blocked storage: the choice still applies for this session via the event */
   }

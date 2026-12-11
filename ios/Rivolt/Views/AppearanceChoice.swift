@@ -8,7 +8,7 @@ enum AppearanceChoice: String, CaseIterable, Identifiable {
 
     static let storageKey = "rivolt.appearance"
 
-    /// The appearance before the user picks one, as on the web (rivolt.theme).
+    /// The appearance before the user picks one. iOS only: the web keeps Auto as its default (web/src/lib/theme.ts).
     static let defaultChoice = AppearanceChoice.dark
 
     var id: String { rawValue }
