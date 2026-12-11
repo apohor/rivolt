@@ -8,6 +8,8 @@ struct RadarLayer: Equatable {
     var frameUnix: Int
     var minZoom: Int = 3
     var maxZoom: Int = 9
+    /// The signed-out demo's tiles (`/api/demo/radar`), not the signed-in proxy.
+    var demo = false
 
     /// Set for the planner's forecast radar (design key plan_forecast_map, Pro): one forecast hour of NOAA RRFS from the server's own tiles, not the live frame.
     struct Forecast: Equatable {
@@ -25,12 +27,13 @@ struct RadarLayer: Equatable {
             let cycle = forecast.cycle.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? forecast.cycle
             return "\(MapStyle.origin(server))/api/maps/forecast-radar/\(cycle)/\(forecast.fh)/{z}/{x}/{y}.png"
         }
+        if demo { return "\(MapStyle.origin(server))/api/demo/radar/{z}/{x}/{y}.png?t=\(frameUnix)" }
         return "\(MapStyle.origin(server))/api/maps/radar/{z}/{x}/{y}.png?t=\(frameUnix)"
     }
 
     /// The forecast hour as a layer: the server renders z 3 to 7 only.
     static func forecast(server: URL, cycle: String, fh: Int) -> RadarLayer {
-        RadarLayer(server: server, frameUnix: 0, minZoom: 3, maxZoom: 7, forecast: Forecast(cycle: cycle, fh: fh))
+        RadarLayer(server: server, frameUnix: 0, minZoom: 3, maxZoom: 7, demo: false, forecast: Forecast(cycle: cycle, fh: fh))
     }
 
     /// Puts the radar on `style` (replacing any earlier frame), below the first of the route's own layers, or removes it when `layer` is nil.

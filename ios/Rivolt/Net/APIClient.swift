@@ -626,6 +626,11 @@ actor APIClient {
         try await request("GET", "/api/maps/radar/frame")
     }
 
+    /// The signed-out demo's radar frame: the cached frame of the fixed tile set over the sample trips (503 while it is not warmed).
+    func demoRadarFrame() async throws -> RadarFrame {
+        try await request("GET", "/api/demo/radar/frame")
+    }
+
     /// The forecast radar's cycle and hours (Pro): a free account gets 402, a server without a forecast 404, a feed that is down 503.
     func forecastHours() async throws -> ForecastHours {
         try await request("GET", "/api/maps/forecast-radar/hours")

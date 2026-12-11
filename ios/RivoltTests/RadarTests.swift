@@ -7,10 +7,17 @@ import XCTest
 final class RadarTests: XCTestCase {
     private final class Fake: RadarSource, @unchecked Sendable {
         var answers: [Result<RadarFrame, Error>] = []
+        var demoAnswers: [Result<RadarFrame, Error>] = []
+        private(set) var demoCalls = 0
         var config: Result<MapsConfig, Error> = .success(MapsConfig(tiles: .init(radarUrl: "/api/maps/radar/{z}/{x}/{y}.png", radarFrameUrl: "/api/maps/radar/frame", radarMinzoom: 3, radarMaxzoom: 9)))
         private(set) var configCalls = 0
         private(set) var calls = 0
         func mapsConfig() async throws -> MapsConfig { configCalls += 1; return try config.get() }
+        func demoRadarFrame() async throws -> RadarFrame {
+            demoCalls += 1
+            let r = demoAnswers.isEmpty ? .failure(APIError.server(status: 503, message: "")) : demoAnswers.removeFirst()
+            return try r.get()
+        }
         func radarFrame() async throws -> RadarFrame {
             calls += 1
             let r = answers.isEmpty ? .failure(APIError.server(status: 503, message: "")) : answers.removeFirst()
@@ -43,6 +50,52 @@ final class RadarTests: XCTestCase {
             XCTAssertFalse(m.isOn, "a hidden button cannot turn it on")
             XCTAssertEqual(s.calls, 0, "and no frame is asked for")
         }
+    }
+
+    private static let demoConfig = MapsConfig(tiles: .init(radarUrl: "/api/maps/radar/{z}/{x}/{y}.png", radarFrameUrl: "/api/maps/radar/frame", radarMinzoom: 3, radarMaxzoom: 12,
+                                                             radarDemoUrl: "/api/demo/radar/{z}/{x}/{y}.png", radarDemoFrameUrl: "/api/demo/radar/frame", radarDemoMinzoom: 4, radarDemoMaxzoom: 7))
+
+    func testTheDemoReadsItsOwnRadarKeysFrameAndTiles() async {
+        let m = RadarModel(), src = Fake()
+        src.config = .success(Self.demoConfig)
+        src.demoAnswers = [.success(frame(1797021356))]
+        await m.probe(source: src, demo: true)
+        XCTAssertEqual(m.availability, .available)
+        await m.toggle(source: src)
+        XCTAssertEqual(src.demoCalls, 1)
+        XCTAssertEqual(src.calls, 0, "the signed-in frame is never asked for in the demo")
+        let layer = m.layer(server: server)
+        XCTAssertEqual(layer?.tileTemplate, "https://preview.rivolt.dev/api/demo/radar/{z}/{x}/{y}.png?t=1797021356")
+        XCTAssertEqual(layer?.minZoom, 4)
+        XCTAssertEqual(layer?.maxZoom, 7)
+    }
+
+    func testTheDemoHasNoRadarButtonWhereTheServerAdvertisesNoDemoRadar() async {
+        let m = RadarModel(), src = Fake()   // the default config has the signed-in radar only
+        await m.probe(source: src, demo: true)
+        XCTAssertEqual(m.availability, .unavailable)
+        // And a signed-in session ignores the demo keys.
+        let signedIn = RadarModel(), s2 = Fake()
+        s2.config = .success(MapsConfig(tiles: .init(radarDemoUrl: "/api/demo/radar/{z}/{x}/{y}.png", radarDemoFrameUrl: "/api/demo/radar/frame")))
+        await signedIn.probe(source: s2)
+        XCTAssertEqual(signedIn.availability, .unavailable)
+    }
+
+    func testADemoFrameThatIsNotWarmedYetTakesTheButtonAwayQuietly() async {
+        let m = RadarModel(), src = Fake()
+        src.config = .success(Self.demoConfig)
+        await m.probe(source: src, demo: true)
+        await m.toggle(source: src)   // 503: not warmed
+        XCTAssertEqual(m.availability, .unavailable)
+        XCTAssertFalse(m.isOn)
+    }
+
+    func testTheDemoConfigDecodesFromTheServersKeys() throws {
+        let json = #"{"tiles":{"radar_demo_url":"/api/demo/radar/{z}/{x}/{y}.png","radar_demo_frame_url":"/api/demo/radar/frame","radar_demo_minzoom":4,"radar_demo_maxzoom":7}}"#
+        let c = try JSON.decoder().decode(MapsConfig.self, from: Data(json.utf8))
+        XCTAssertTrue(c.hasDemoRadar)
+        XCTAssertFalse(c.hasRadar)
+        XCTAssertEqual(c.tiles?.radarDemoMaxzoom, 7)
     }
 
     func testTheServerIsAskedOnceNotOnEveryPlan() async {

@@ -27,9 +27,10 @@ enum StoreShots {
     /// The Activity row to open: "drive" or "charge".
     static var open: String? { name == "drive" || name == "charge" ? name : nil }
 
-    /// The sample trip the Plan shot opens: the first one with a charging stop on the way (the planner's point), else the first.
+    /// The sample trip the Plan shot opens: Seattle to Portland, where the radar has rain on the route in winter (the demo radar covers the sample
+    /// routes only; the shot is of the day's real frame), else the first one with a charging stop on the way, else the first.
     static func planTrip(_ presets: [DemoTripPreset]) -> DemoTripPreset? {
-        presets.first { ($0.summary?.chargeStops ?? 0) > 0 } ?? presets.first
+        presets.first { $0.id == "seattle-portland" } ?? presets.first { ($0.summary?.chargeStops ?? 0) > 0 } ?? presets.first
     }
 
     /// The charge the charge shot opens, the biggest (most energy added) of the first group that has one: billed by Rivian; a

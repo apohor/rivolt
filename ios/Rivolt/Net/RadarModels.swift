@@ -18,6 +18,11 @@ struct MapsConfig: Decodable, Equatable {
         var radarFrameUrl: String?
         var radarMinzoom: Int?
         var radarMaxzoom: Int?
+        /// The signed-out demo's own radar (a fixed set of tiles over the sample trips, zooms 4 to 7), advertised beside the signed-in one.
+        var radarDemoUrl: String?
+        var radarDemoFrameUrl: String?
+        var radarDemoMinzoom: Int?
+        var radarDemoMaxzoom: Int?
     }
     var tiles: Tiles?
     var features: Features?
@@ -37,11 +42,14 @@ struct MapsConfig: Decodable, Equatable {
     }
 
     var hasRadar: Bool { !(tiles?.radarUrl ?? "").isEmpty && !(tiles?.radarFrameUrl ?? "").isEmpty }
+    var hasDemoRadar: Bool { !(tiles?.radarDemoUrl ?? "").isEmpty && !(tiles?.radarDemoFrameUrl ?? "").isEmpty }
 }
 
 protocol RadarSource: Sendable {
     func mapsConfig() async throws -> MapsConfig
     func radarFrame() async throws -> RadarFrame
+    /// The demo's warmed frame (`/api/demo/radar/frame`), for the signed-out demo only.
+    func demoRadarFrame() async throws -> RadarFrame
 }
 
 extension APIClient: RadarSource {}

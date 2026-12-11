@@ -57,6 +57,27 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(s.demoResumesAccount)
     }
 
+    /// A probe answers once per session: the signed-in answer (the signed-in radar) must not stand in the demo, which reads the demo's own radar.
+    func testTheDemoForgetsWhatTheSignedInSessionLearnedOfTheRadar() async throws {
+        struct Source: RadarSource {
+            func mapsConfig() async throws -> MapsConfig {
+                MapsConfig(tiles: .init(radarUrl: "/api/maps/radar/{z}/{x}/{y}.png", radarFrameUrl: "/api/maps/radar/frame",
+                                        radarDemoUrl: "/api/demo/radar/{z}/{x}/{y}.png", radarDemoFrameUrl: "/api/demo/radar/frame"))
+            }
+            func radarFrame() async throws -> RadarFrame { throw URLError(.badServerResponse) }
+            func demoRadarFrame() async throws -> RadarFrame { throw URLError(.badServerResponse) }
+        }
+        let s = try await signedIn()
+        await s.radar.probe(source: Source())
+        XCTAssertEqual(s.radar.availability, .available)
+        s.enterDemoFromAccount()
+        XCTAssertEqual(s.radar.availability, .unknown, "asked again, for the demo")
+        await s.radar.probe(source: Source(), demo: true)
+        XCTAssertEqual(s.radar.availability, .available)
+        s.leaveDemo()
+        XCTAssertEqual(s.radar.availability, .unknown)
+    }
+
     func testTheDemoFromTheSignInScreenStillLeadsToTheSignInScreen() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "onboard-tests-\(UUID().uuidString)"))
         let s = AppState(tokens: NoTokenStore(), defaults: defaults)

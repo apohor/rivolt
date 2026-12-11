@@ -18,10 +18,10 @@ class Shot:
     shown larger, as (top, bottom) in points from the top of the screen (the same on every iPhone size: only the width differs);
     None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline. `pro` marks a Rivolt Pro
     feature: a "Pro" tag above the headline and "Pro · " before the caption (guideline 2.3.2: say which featured items need a
-    purchase). No price: prices differ by storefront."""
+    purchase). No price: prices differ by storefront. `sub` is an optional line in the muted colour under the headline."""
 
-    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False):
-        self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.pro = name, label, headline, callout, footer, crop, pro
+    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False, sub=""):
+        self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.pro, self.sub = name, label, headline, callout, footer, crop, pro, sub
 
     @property
     def caption(self):
@@ -37,7 +37,9 @@ SHOTS = [
     Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
     Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
-    Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", callout=(452, 790), pro=True),
+    # The Plan shot is the sample trip on the map with the radar on (owner, Dec 11: headline and subline picked from his options).
+    Shot("plan", "TRIP PLANNER", "See how {weather} changes your range", callout=(452, 790), pro=True,
+         sub="Arrival charge adjusted for cold, wind and rain"),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
     Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored.",
@@ -198,6 +200,10 @@ def frame(raw_path, spec, mode):
     if spec.pro:
         y = pro_tag(d, label_font, y - label_font.size * 0.5, W, pal)
     y = draw_lines(d, lines, head_font, y, line_h, W, pal)
+    if spec.sub:
+        sub_font = font("Geist-Regular.ttf", W * 0.04)
+        sub_lines = wrap(d, [(w, False) for w in spec.sub.split()], sub_font, W * 0.86)
+        y = draw_lines(d, [[(w, False) for w, _ in ln] for ln in sub_lines], sub_font, y + sub_font.size * 0.1, sub_font.size * 1.3, W, dict(pal, text=pal["muted"])) + sub_font.size * 0.3
 
     # The phone: the whole screen at 80% of the width in a plain outline (not Apple's device art), running off the bottom edge.
     phone_top = y + H * 0.03
