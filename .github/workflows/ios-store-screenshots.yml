@@ -12,6 +12,7 @@ on:
     types: [labeled, synchronize]
     paths:
       - "ios/tools/store_shots.py"
+      - "ios/tools/pro_promo.py"
       - ".github/workflows/ios-store-screenshots.yml"
       - "ios/Rivolt/Views/StoreShots.swift"
 
@@ -146,6 +147,8 @@ jobs:
           for mode in dark light; do
             "$RUNNER_TEMP/venv/bin/python" ios/tools/store_shots.py "$RUNNER_TEMP/raw" "$RUNNER_TEMP/store/${{ matrix.size }}" "$mode"
           done
+          # The Rivolt Pro promoted in-app purchase image (1024 x 1024, the same for monthly and yearly): drawn, not shot.
+          if [ "${{ matrix.size }}" = "6.9" ]; then "$RUNNER_TEMP/venv/bin/python" ios/tools/pro_promo.py "$RUNNER_TEMP/store/pro-promo.png"; fi
 
       - name: Upload
         if: always()
