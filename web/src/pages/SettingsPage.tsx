@@ -49,7 +49,7 @@ import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { SignOutButton } from "../components/SignOutButton";
 import { track } from "../lib/track";
-import { originOf, useThemeChoice, type ThemeChoice } from "../lib/theme";
+import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
 import {
   setTemperatureUnit,
@@ -2150,6 +2150,8 @@ export function DeleteAccountBlock() {
 // AppearanceCard: Auto / Light / Dark, per device (localStorage).
 export function AppearanceCard() {
   const [choice, setChoice] = useThemeChoice();
+  const locked = useThemeLocked();
+  if (locked) return null;
   const opts: { key: ThemeChoice; label: string }[] = [
     { key: "system", label: "Auto" },
     { key: "light", label: "Light" },

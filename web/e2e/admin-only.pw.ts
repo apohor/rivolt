@@ -181,6 +181,9 @@ test("admin site, viewing as a user: still dark with the OS in light mode", asyn
   await open(page, { impersonate: true });
   await expect(page.getByText("Viewing as")).toBeVisible();
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "light");
+  // No theme control on the admin site, view-as included (header switch and Settings > Appearance).
+  await expect(page.locator("[data-theme-switch]")).toHaveCount(0);
+  await expect(page.locator("[data-theme-cycle]")).toHaveCount(0);
   await ctx.close();
 });
 

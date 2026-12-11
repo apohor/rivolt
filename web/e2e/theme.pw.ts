@@ -137,3 +137,25 @@ for (const reduce of [false, true]) {
     await ctx.close();
   });
 }
+
+test("a second tap during the reveal still lands @webkit", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  await stubApi(page);
+  await page.goto("/settings");
+  const sw = page.locator("[data-theme-switch]");
+  // Raw mouse clicks: Playwright's own click waits for the page to receive events, which would hide a dropped tap.
+  const at = async (name: string) => {
+    const b = (await sw.getByRole("radio", { name }).boundingBox())!;
+    return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
+  };
+  const light = await at("Light");
+  const dark = await at("Dark");
+  await page.mouse.click(light.x, light.y);
+  await page.waitForTimeout(100);
+  await page.mouse.click(dark.x, dark.y);
+  await page.waitForTimeout(800);
+  await expect(html(page)).not.toHaveAttribute("data-theme", "light");
+  await expect(sw.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
+  await ctx.close();
+});

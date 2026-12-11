@@ -1,4 +1,4 @@
-import { originOf, useThemeChoice, type ThemeChoice } from "../lib/theme";
+import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 
 // The header's Auto / Light / Dark switch: one tap from every page. Shares useThemeChoice with
 // Settings → Appearance, so the two stay in sync. "Auto" is the stored "system" choice.
@@ -40,6 +40,7 @@ function Icon({ children }: { children: React.ReactNode }) {
 
 export function ThemeSwitch() {
   const [choice, setChoice] = useThemeChoice();
+  const locked = useThemeLocked();
   const current = OPTIONS.find((o) => o.key === choice) ?? OPTIONS[0];
   const next = OPTIONS[(OPTIONS.indexOf(current) + 1) % OPTIONS.length];
   // A radio group is one tab stop; the arrow keys move the choice (and the focus) within it.
@@ -53,6 +54,7 @@ export function ThemeSwitch() {
       requestAnimationFrame(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus()),
     );
   };
+  if (locked) return null;
   return (
     <>
       <div
