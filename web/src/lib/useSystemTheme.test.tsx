@@ -69,3 +69,35 @@ describe("useSystemTheme", () => {
     expect(theme()).toBeNull();
   });
 });
+
+describe("useSystemTheme on the admin site", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.resetModules();
+    vi.doUnmock("./config");
+  });
+
+  it("never sets light and clears an early one, whatever the choice and the OS", async () => {
+    vi.resetModules();
+    vi.doMock("./config", () => ({ useAdminOnly: () => ({ loading: false, only: true }) }));
+    const { useSystemTheme: hook } = await import("./theme");
+    window.localStorage.setItem("rivolt.theme", "light");
+    document.documentElement.setAttribute("data-theme", "light");
+    mockOS(true);
+    function P() {
+      hook(true);
+      return null;
+    }
+    render(<P />);
+    expect(theme()).toBeNull();
+    act(() => writeThemeChoice("light"));
+    expect(theme()).toBeNull();
+  });
+
+  it("host test", async () => {
+    const { isAdminHost } = await import("./theme");
+    expect(["admin.rivolt.dev", "admin-preview.rivolt.dev"].every(isAdminHost)).toBe(true);
+    expect(["rivolt.dev", "preview.rivolt.dev", "administrator.example.com", "xadmin.rivolt.dev"].some(isAdminHost)).toBe(false);
+  });
+});
