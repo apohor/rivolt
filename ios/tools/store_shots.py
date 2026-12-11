@@ -37,7 +37,7 @@ SHOTS = [
     Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
     Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
-    Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", pro=True),
+    Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", callout=(452, 790), pro=True),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
     Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored.",
@@ -232,7 +232,8 @@ def frame(raw_path, spec, mode):
         fade = Image.new("RGBA", (W, fade_h), (0, 0, 0, 0))
         fd = ImageDraw.Draw(fade)
         for i in range(fade_h):
-            fd.line((0, i, W, i), fill=pal["canvas"] + (int(255 * min(1, (i / fade_h) ** 1.4 * 1.15)),))
+            # Opaque by the footer line, so the screen's tab bar never shows through the words.
+            fd.line((0, i, W, i), fill=pal["canvas"] + (int(255 * min(1, (i / (fade_h * 0.6)) ** 1.3)),))
         canvas.alpha_composite(fade, (0, H - fade_h))
         ff = font("Geist-Regular.ttf", W * 0.028)
         w = d.textlength(FOOTER, font=ff)
