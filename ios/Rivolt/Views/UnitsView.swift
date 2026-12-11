@@ -5,7 +5,6 @@ struct UnitsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @Environment(\.inSettings) private var inSettings
-    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Temperature: String, CaseIterable, Identifiable {
         case auto, c, f
@@ -27,20 +26,11 @@ struct UnitsView: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
                 Text("Distance").themeText(.subline, color: Theme.textTertiary)
-                Picker("Distance", selection: $distance) {
-                    Text("Miles").tag("mi")
-                    Text("Kilometres").tag("km")
-                }
-                .unitsPickerStyle(large: typeSize.isAccessibilitySize)
-                .accessibilityIdentifier("units-distance")
+                UnitsChoice(title: "Distance", options: [("mi", "Miles"), ("km", "Kilometres")], selection: $distance, identifier: "units-distance")
             }
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
                 Text("Temperature").themeText(.subline, color: Theme.textTertiary)
-                Picker("Temperature", selection: $temperature) {
-                    ForEach(Temperature.allCases) { Text($0.title).tag($0) }
-                }
-                .unitsPickerStyle(large: typeSize.isAccessibilitySize)
-                .accessibilityIdentifier("units-temperature")
+                UnitsChoice(title: "Temperature", options: Temperature.allCases.map { ($0, $0.title) }, selection: $temperature, identifier: "units-temperature")
             }
             if failed {
                 Text("That didn't save. Check your connection and try again.").themeText(.subline, color: Theme.estimate)
@@ -73,14 +63,43 @@ struct UnitsView: View {
     }
 }
 
-private extension View {
-    /// Segmented controls keep their small system text at any Dynamic Type size, so at accessibility sizes the choices go in a menu, whose current
-    /// value is shown in the scaled text (as the Appearance control does).
-    @ViewBuilder func unitsPickerStyle(large: Bool) -> some View {
-        if large {
-            self.pickerStyle(.menu).tint(Theme.textSecondary).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body))
+/// The choices for one setting. A segmented control keeps its small system text at any Dynamic Type size, so at accessibility sizes the choices are
+/// stacked, one per line, in the scaled text, each a whole-width button with a tick on the one in force.
+private struct UnitsChoice<Value: Hashable>: View {
+    let title: String
+    let options: [(value: Value, title: String)]
+    @Binding var selection: Value
+    let identifier: String
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        if typeSize.isAccessibilitySize {
+            VStack(alignment: .leading, spacing: 2 * Theme.unit) {
+                ForEach(options.indices, id: \.self) { i in
+                    let option = options[i]
+                    Button { selection = option.value } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
+                            Text(option.title).themeText(.value, color: Theme.textPrimary)
+                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Image(systemName: "checkmark").foregroundStyle(Theme.accent).opacity(selection == option.value ? 1 : 0).accessibilityHidden(true)
+                        }
+                        .padding(3 * Theme.unit)
+                        .background(selection == option.value ? Theme.card : Color.clear, in: RoundedRectangle(cornerRadius: 12))
+                        .overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(selection == option.value ? .isSelected : [])
+                    .accessibilityIdentifier("\(identifier)-\(i)")
+                }
+            }
         } else {
-            self.pickerStyle(.segmented)
+            Picker(title, selection: $selection) {
+                ForEach(options.indices, id: \.self) { Text(options[$0].title).tag(options[$0].value) }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityIdentifier(identifier)
         }
     }
 }

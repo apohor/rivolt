@@ -52,17 +52,21 @@ final class SettingsLayoutUITests: XCTestCase {
         shoot(app, "settings-ax3")
     }
 
-    func testUnitsChoicesAreScaledTextAtAX5AndSegmentedAtDefault() {
+    func testUnitsChoicesAreStackedAtAX5AndSegmentedAtDefault() {
         for (size, large) in [("UICTContentSizeCategoryAccessibilityXXXL", true), ("UICTContentSizeCategoryL", false)] {
             let app = launch(size: size)
             let units = app.staticTexts["Units"].firstMatch
             var tries = 0
             while !(units.exists && units.isHittable) && tries < 12 { app.swipeUp(); tries += 1 }
             units.tap()
-            XCTAssertTrue(app.descendants(matching: .any)["units-distance"].waitForExistence(timeout: 10))
+            XCTAssertTrue(app.descendants(matching: .any)[large ? "units-distance-0" : "units-distance"].waitForExistence(timeout: 10))
             if large {
                 XCTAssertEqual(app.segmentedControls.count, 0, "no small-text segmented controls at accessibility sizes")
-                XCTAssertTrue(app.buttons["units-distance"].exists && app.buttons["units-temperature"].exists, "the choices are menus")
+                for id in ["units-distance-0", "units-distance-1", "units-temperature-0", "units-temperature-1", "units-temperature-2"] {
+                    XCTAssertTrue(app.buttons[id].exists, "\(id) is a stacked choice")
+                }
+                let miles = app.buttons["units-distance-0"], km = app.buttons["units-distance-1"]
+                XCTAssertLessThanOrEqual(miles.frame.maxY, km.frame.minY + 1, "the choices are stacked, not side by side")
             } else {
                 XCTAssertEqual(app.segmentedControls.count, 2, "two segmented controls at normal sizes")
             }
