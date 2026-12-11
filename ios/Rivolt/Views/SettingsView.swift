@@ -267,7 +267,7 @@ struct SettingsRowLabel: View {
     @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 3 * Theme.unit) {
+        HStack(alignment: .center, spacing: 3 * Theme.unit) {
             if !typeSize.isAccessibilitySize {
                 Image(systemName: row.symbol).imageScale(.large)
                     .foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
