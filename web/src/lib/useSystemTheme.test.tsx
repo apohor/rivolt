@@ -81,7 +81,7 @@ describe("useSystemTheme on the admin site", () => {
   it("never sets light and clears an early one, whatever the choice and the OS", async () => {
     vi.resetModules();
     vi.doMock("./config", () => ({ useAdminOnly: () => ({ loading: false, only: true }) }));
-    const { useSystemTheme: hook } = await import("./theme");
+    const { useSystemTheme: hook, writeThemeChoice: write } = await import("./theme");
     window.localStorage.setItem("rivolt.theme", "light");
     document.documentElement.setAttribute("data-theme", "light");
     mockOS(true);
@@ -91,7 +91,7 @@ describe("useSystemTheme on the admin site", () => {
     }
     render(<P />);
     expect(theme()).toBeNull();
-    act(() => writeThemeChoice("light"));
+    act(() => write("light"));
     expect(theme()).toBeNull();
   });
 

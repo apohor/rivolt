@@ -368,6 +368,19 @@ html[data-theme='light'] {
   background-size: 200% 100%;
 }
 
+/* Theme switch: the circular reveal is driven from lib/theme.ts; the browser's default cross-fade is off. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+::view-transition-old(root) {
+  z-index: 1;
+}
+::view-transition-new(root) {
+  z-index: 2;
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root * {
     animation: none !important;

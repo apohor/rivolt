@@ -49,7 +49,7 @@ import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { SignOutButton } from "../components/SignOutButton";
 import { track } from "../lib/track";
-import { useThemeChoice, type ThemeChoice } from "../lib/theme";
+import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
 import {
   setTemperatureUnit,
@@ -2150,6 +2150,8 @@ export function DeleteAccountBlock() {
 // AppearanceCard: Auto / Light / Dark, per device (localStorage).
 export function AppearanceCard() {
   const [choice, setChoice] = useThemeChoice();
+  const locked = useThemeLocked();
+  if (locked) return null;
   const opts: { key: ThemeChoice; label: string }[] = [
     { key: "system", label: "Auto" },
     { key: "light", label: "Light" },
@@ -2157,14 +2159,14 @@ export function AppearanceCard() {
   ];
   return (
     <Card title="Appearance">
-      <div role="radiogroup" aria-label="Theme" className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
+      <div role="radiogroup" aria-label="Theme" data-theme-choice className="inline-flex max-w-full flex-wrap rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm">
         {opts.map((o) => (
           <button
             key={o.key}
             type="button"
             role="radio"
             aria-checked={choice === o.key}
-            onClick={() => setChoice(o.key)}
+            onClick={(e) => setChoice(o.key, originOf(e.currentTarget))}
             className={`rounded-md px-3 py-1.5 ${choice === o.key ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-100"}`}
           >
             {o.label}

@@ -1,4 +1,4 @@
-import { useThemeChoice, type ThemeChoice } from "../lib/theme";
+import { originOf, useThemeChoice, useThemeLocked, type ThemeChoice } from "../lib/theme";
 
 // The header's Auto / Light / Dark switch: one tap from every page. Shares useThemeChoice with
 // Settings → Appearance, so the two stay in sync. "Auto" is the stored "system" choice.
@@ -40,6 +40,7 @@ function Icon({ children }: { children: React.ReactNode }) {
 
 export function ThemeSwitch() {
   const [choice, setChoice] = useThemeChoice();
+  const locked = useThemeLocked();
   const current = OPTIONS.find((o) => o.key === choice) ?? OPTIONS[0];
   const next = OPTIONS[(OPTIONS.indexOf(current) + 1) % OPTIONS.length];
   // A radio group is one tab stop; the arrow keys move the choice (and the focus) within it.
@@ -48,10 +49,12 @@ export function ThemeSwitch() {
     if (!step) return;
     e.preventDefault();
     const to = OPTIONS[(OPTIONS.indexOf(current) + step + OPTIONS.length) % OPTIONS.length];
-    setChoice(to.key);
     const group = e.currentTarget.parentElement;
-    requestAnimationFrame(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus());
+    void setChoice(to.key).then(() =>
+      requestAnimationFrame(() => group?.querySelector<HTMLButtonElement>('[aria-checked="true"]')?.focus()),
+    );
   };
+  if (locked) return null;
   return (
     <>
       <div
@@ -69,7 +72,7 @@ export function ThemeSwitch() {
             aria-label={o.label}
             title={o.label}
             tabIndex={choice === o.key ? 0 : -1}
-            onClick={() => setChoice(o.key)}
+            onClick={(e) => setChoice(o.key, originOf(e.currentTarget))}
             onKeyDown={onArrow}
             className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors ${
               choice === o.key ? "bg-neutral-700 text-emerald-300" : "text-neutral-400 hover:text-neutral-100"
@@ -84,7 +87,7 @@ export function ThemeSwitch() {
         type="button"
         data-theme-cycle
         aria-label={`Theme: ${current.label}. Switch to ${next.label}`}
-        onClick={() => setChoice(next.key)}
+        onClick={(e) => setChoice(next.key, originOf(e.currentTarget))}
         className="-my-2 flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-neutral-800 text-neutral-300 min-[360px]:hidden"
       >
         <Icon>{current.icon}</Icon>
