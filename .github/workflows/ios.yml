@@ -76,10 +76,10 @@ jobs:
           n=0
           for status in queued in_progress waiting pending requested; do
             ids=$(gh api -X GET "repos/$REPO/actions/workflows/ios.yml/runs" -f event=pull_request -f branch="$BRANCH" -f status="$status" -f per_page=100 \
-              --jq ".workflow_runs[] | select(.run_number < $RUN_NUMBER) | select(.head_sha != \"$HEAD_SHA\") | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $PR)) | .id")
+              --jq ".workflow_runs[] | select(.run_number < $RUN_NUMBER) | select(.head_sha != \"$HEAD_SHA\") | select(.head_repository.full_name == \"$REPO\") | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $PR)) | .id")
             for id in $ids; do
               echo "cancelling run $id ($status)"
-              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || echo "  could not cancel $id (already finished?)"
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || { echo "::warning::could not cancel run $id (finished already, or the token lacks actions: write)"; continue; }
               n=$((n + 1))
             done
           done
