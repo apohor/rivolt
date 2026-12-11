@@ -276,7 +276,9 @@ struct SettingsRowLabel: View {
             }
             Text(row.title).themeText(.value, color: color)
                 .multilineTextAlignment(.leading)
-                .minimumScaleFactor(0.8)
+                // A one-word name that is wider than the row shrinks to fit rather than breaking inside the word; names with spaces wrap at the spaces.
+                .lineLimit(row.title.contains(" ") ? nil : 1)
+                .minimumScaleFactor(0.5)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
