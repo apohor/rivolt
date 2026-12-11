@@ -15,6 +15,7 @@ import { track } from "../lib/track";
 import { backend, type Charge } from "../lib/api";
 import { VehicleScopeNote } from "../components/VehicleScopeNote";
 import { Card, ErrorBox, PageHeader, Spinner } from "../components/ui";
+import { ProNote } from "../components/ProTag";
 import { buildMonthShareModel, shareFileName } from "../lib/shareCard";
 import { ShareSheet } from "../components/ShareSheet";
 import { ShareNudge, readShareNudgeDismissed, rememberShareNudgeDismissed, shareNudgeShows } from "../components/ShareNudge";
@@ -149,6 +150,7 @@ export default function MoneyPage() {
         }
       />
       <VehicleScopeNote />
+      <ProNote>Full history is part of Pro; the free tier shows a recent window</ProNote>
 
       {!isSample && <YearCard />}
 

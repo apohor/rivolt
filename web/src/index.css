@@ -877,3 +877,14 @@ html[data-theme='light'] .cp-bolt[data-pulse="plugged"] {
 html[data-theme='light'] .cp-glow {
   background: rgb(16 185 129 / 0.7);
 }
+
+/* The demo's Pro tag: accent fill. Dark 12.6:1 (#0B0F15 on #5EE9B5); light 6.7:1 (white on #006A49). Set here, not with utilities, so the
+   light theme's remap of the emerald and neutral classes cannot touch it. */
+[data-pro-tag] {
+  background-color: #5ee9b5;
+  color: #0b0f15;
+}
+html[data-theme='light'] [data-pro-tag] {
+  background-color: #006a49;
+  color: #ffffff;
+}

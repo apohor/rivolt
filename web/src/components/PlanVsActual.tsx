@@ -18,7 +18,7 @@ export function PlanVsActualSection({ trips, highlightId, ready = true }: { trip
     // (The demo can't save a trip, so its empty list says nothing about saving.)
     if (!ready || inDemo()) return null;
     return (
-      <Card title="Plan vs actual" area="p-pva">
+      <Card title="Plan vs actual" area="p-pva" pro>
         <p data-pva-empty className="text-xs text-neutral-500">
           Nothing to compare yet. Plan a route and save it, drive it, and Rivolt shows how the drive went against the plan here.
         </p>
@@ -44,7 +44,7 @@ function NextSection({ trips, highlightId }: { trips: SavedTrip[]; highlightId?:
   const pvaLimit = qs.map((q) => proLimitOf(q.error)).find((l) => l);
   if (pvaLimit) {
     return (
-      <Card title="Plan vs actual" area="p-pva">
+      <Card title="Plan vs actual" area="p-pva" pro>
         <ProLimitNotice limit={pvaLimit} feature="plan-vs-actual" />
       </Card>
     );
@@ -53,7 +53,7 @@ function NextSection({ trips, highlightId }: { trips: SavedTrip[]; highlightId?:
   // to the trips that did; each shows its own.) An absent endpoint (an older server answers 404/501, which reads as no data) says that instead.
   if (qs.length > 0 && qs.every((q) => q.isError)) {
     return (
-      <Card title="Plan vs actual" area="p-pva">
+      <Card title="Plan vs actual" area="p-pva" pro>
         <p data-pva-error className="text-xs text-neutral-400">Couldn't load the comparison. Try again in a moment.</p>
         <button type="button" onClick={() => qs.forEach((q) => void q.refetch())} className="mt-2 rounded-md border border-neutral-700 px-3 py-1.5 text-xs text-neutral-300 hover:bg-neutral-800">
           Try again
@@ -63,7 +63,7 @@ function NextSection({ trips, highlightId }: { trips: SavedTrip[]; highlightId?:
   }
   if (qs.length > 0 && qs.every((q) => q.isSuccess && q.data == null)) {
     return (
-      <Card title="Plan vs actual" area="p-pva">
+      <Card title="Plan vs actual" area="p-pva" pro>
         <p data-pva-unavailable className="text-xs text-neutral-500">Plan vs actual isn't available on this server.</p>
       </Card>
     );
@@ -86,7 +86,7 @@ function NextSection({ trips, highlightId }: { trips: SavedTrip[]; highlightId?:
   // The trip open in the planner above gets the ring, as the classic card had.
   const ring = (id: string) => (id === highlightId ? "rounded-lg ring-1 ring-emerald-700/60" : undefined);
   return (
-    <Card title="Plan vs actual" area="p-pva">
+    <Card title="Plan vs actual" area="p-pva" pro>
       <ul className="space-y-3" data-pva-next>
         {shown.map((t) => (
           <li key={t.id} data-highlight={t.id === highlightId ? "true" : undefined} className={ring(t.id)}>

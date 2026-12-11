@@ -36,7 +36,7 @@ export function BatteryCapacityCard({ vehicleID }: { vehicleID: string }) {
   const limit = proLimitOf(pack.error) ?? proLimitOf(trends.error);
   if (limit && !loading) {
     return (
-      <Card title="Battery capacity" id="truck-pack">
+      <Card title="Battery capacity" id="truck-pack" pro>
         <ProLimitNotice limit={limit} />
       </Card>
     );
@@ -44,7 +44,7 @@ export function BatteryCapacityCard({ vehicleID }: { vehicleID: string }) {
   const v = capacityView(pack.data, trends.data);
   const other = estimateLine(v);
   return (
-    <Card title="Battery capacity" id="truck-pack">
+    <Card title="Battery capacity" id="truck-pack" pro>
       <div data-battery-capacity className="space-y-1">
         {loading && <div className="h-24 animate-pulse rounded-sm bg-neutral-900/50" />}
         {!loading && pack.isError && trends.isError && (
