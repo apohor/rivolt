@@ -79,7 +79,10 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s "$XCODE_APP"
+          # DEVELOPER_DIR, not sudo xcode-select: the same on GitHub's runners and on a self-hosted Mac (no sudo, and the Mac's own
+          # selected Xcode is left alone).
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}; iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 
@@ -141,7 +144,9 @@ jobs:
   # simulator screenshots and the Release device build run beside it.
   build-test:
     if: github.event.action != 'labeled'
-    runs-on: xcode-27
+    # PRs from this repo's own branches go to vars.IOS_PR_RUNNER when it is set (a self-hosted Mac's label, docs/IOS_SELF_HOSTED_RUNNER.md),
+    # so they don't wait for an xcode-27 runner. Fork PRs, main pushes and manual runs stay on xcode-27. Unset the variable to go back.
+    runs-on: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && vars.IOS_PR_RUNNER || 'xcode-27' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -160,12 +165,14 @@ jobs:
 
       # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
       # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
-      # GitHub runners only: never touches the defaults of a Mac running scripts/ios-ci-local.sh.
+      # The defaults write is for GitHub's own runners only: it never touches a self-hosted Mac's or a Mac running scripts/ios-ci-local.sh.
       - name: Let the restored build be reused
         run: |
           set -euo pipefail
           [ -n "${GITHUB_ACTIONS:-}" ] || exit 0
-          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          fi
           git log --format='%x00%ct' --name-only -- ios | python3 -I -c '
           import os, sys
           seen, t = set(), None
@@ -179,7 +186,10 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s "$XCODE_APP"
+          # DEVELOPER_DIR, not sudo xcode-select: the same on GitHub's runners and on a self-hosted Mac (no sudo, and the Mac's own
+          # selected Xcode is left alone).
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}; iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 
@@ -286,7 +296,9 @@ jobs:
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
     if: github.event.action != 'labeled'
-    runs-on: xcode-27
+    # PRs from this repo's own branches go to vars.IOS_PR_RUNNER when it is set (a self-hosted Mac's label, docs/IOS_SELF_HOSTED_RUNNER.md),
+    # so they don't wait for an xcode-27 runner. Fork PRs, main pushes and manual runs stay on xcode-27. Unset the variable to go back.
+    runs-on: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && vars.IOS_PR_RUNNER || 'xcode-27' }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -343,12 +355,14 @@ jobs:
 
       # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
       # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
-      # GitHub runners only: never touches the defaults of a Mac running scripts/ios-ci-local.sh.
+      # The defaults write is for GitHub's own runners only: it never touches a self-hosted Mac's or a Mac running scripts/ios-ci-local.sh.
       - name: Let the restored build be reused
         run: |
           set -euo pipefail
           [ -n "${GITHUB_ACTIONS:-}" ] || exit 0
-          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          fi
           git log --format='%x00%ct' --name-only -- ios | python3 -I -c '
           import os, sys
           seen, t = set(), None
@@ -362,7 +376,10 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s "$XCODE_APP"
+          # DEVELOPER_DIR, not sudo xcode-select: the same on GitHub's runners and on a self-hosted Mac (no sudo, and the Mac's own
+          # selected Xcode is left alone).
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}; iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 
@@ -479,7 +496,10 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s "$XCODE_APP"
+          # DEVELOPER_DIR, not sudo xcode-select: the same on GitHub's runners and on a self-hosted Mac (no sudo, and the Mac's own
+          # selected Xcode is left alone).
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}; iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 
@@ -630,7 +650,10 @@ jobs:
 
       - name: Select Xcode
         run: |
-          sudo xcode-select -s "$XCODE_APP"
+          # DEVELOPER_DIR, not sudo xcode-select: the same on GitHub's runners and on a self-hosted Mac (no sudo, and the Mac's own
+          # selected Xcode is left alone).
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           xcodebuild -version
           echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}; iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
 
