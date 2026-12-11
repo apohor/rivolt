@@ -290,6 +290,9 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 		if name == "" || name == "Watchdog" || name == "InfoInhibitor" || (a.Status.State != "" && a.Status.State != "active") {
 			continue
 		}
+		if !s.ownsAlert(a.Labels["namespace"]) {
+			continue
+		}
 		out.Items = append(out.Items, Alert{Name: name, Severity: a.Labels["severity"], Since: a.StartsAt.UTC()})
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
@@ -300,6 +303,13 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 	})
 	out.Section = Section{Status: OK}
 	return out
+}
+
+// ownsAlert says whether an alert belongs on this release's admin page. One Alertmanager serves every Rivolt namespace (prod rivolt, preview
+// rivolt-preview, demo), so an alert labelled with another Rivolt namespace is that release's news and is hidden. An alert with no namespace
+// label, or one in a shared infrastructure namespace (monitoring, argocd, a node or database operator), concerns every release and shows on all.
+func (s *Service) ownsAlert(ns string) bool {
+	return ns == "" || ns == s.cfg.Namespace || !strings.HasPrefix(ns, "rivolt")
 }
 
 func severityRank(s string) int {

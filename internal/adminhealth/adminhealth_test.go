@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -317,5 +318,33 @@ func TestBackupReadsTheNewerOfTwoMetrics(t *testing.T) {
 				t.Errorf("got %+v, want reason %q and no age", b, c.wantReason)
 			}
 		})
+	}
+}
+
+// One Alertmanager serves prod (rivolt) and preview (rivolt-preview): each admin page shows its own namespace's alerts and the ones with no
+// Rivolt namespace (cluster, node, operator), and hides the other release's.
+func TestAlertsFilteredByNamespace(t *testing.T) {
+	am := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`[
+		 {"labels":{"alertname":"ProdOnly","severity":"warning","namespace":"rivolt"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"PreviewOnly","severity":"warning","namespace":"rivolt-preview"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"DemoOnly","severity":"warning","namespace":"rivolt-demo"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"NodeDiskFull","severity":"critical"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"OperatorDown","severity":"warning","namespace":"monitoring"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}}]`))
+	}))
+	defer am.Close()
+	for ns, want := range map[string][]string{
+		"rivolt":         {"NodeDiskFull", "OperatorDown", "ProdOnly"},
+		"rivolt-preview": {"NodeDiskFull", "OperatorDown", "PreviewOnly"},
+	} {
+		s := New(Config{AlertmanagerURL: am.URL, Namespace: ns})
+		var got []string
+		for _, a := range s.alerts(t.Context()).Items {
+			got = append(got, a.Name)
+		}
+		sort.Strings(got)
+		if strings.Join(got, ",") != strings.Join(want, ",") {
+			t.Errorf("namespace %s: alerts = %v, want %v", ns, got, want)
+		}
 	}
 }
