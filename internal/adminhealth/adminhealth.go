@@ -290,6 +290,9 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 		if name == "" || name == "Watchdog" || name == "InfoInhibitor" || (a.Status.State != "" && a.Status.State != "active") {
 			continue
 		}
+		if !s.ownsAlert(a.Labels["namespace"]) {
+			continue
+		}
 		out.Items = append(out.Items, Alert{Name: name, Severity: a.Labels["severity"], Since: a.StartsAt.UTC()})
 	}
 	sort.Slice(out.Items, func(i, j int) bool {
@@ -300,6 +303,27 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 	})
 	out.Section = Section{Status: OK}
 	return out
+}
+
+// releaseOf names the release a namespace belongs to. One Alertmanager serves prod, preview and demo, so an alert in another release's
+// namespaces is that release's news. Shared namespaces (monitoring, argocd, rivolt-public-edge, operators) belong to none and show on every page.
+func releaseOf(ns string) string {
+	switch ns {
+	case "rivolt", "redis", "ory":
+		return "prod"
+	case "rivolt-preview", "redis-preview", "ory-preview":
+		return "preview"
+	case "rivolt-demo":
+		return "demo"
+	}
+	return ""
+}
+
+// ownsAlert says whether an alert with this namespace label belongs on this release's admin page: no namespace, a shared namespace, or one of
+// this release's own. The demo release has no admin page, so its alerts show on neither.
+func (s *Service) ownsAlert(ns string) bool {
+	rel := releaseOf(ns)
+	return ns == "" || rel == "" || ns == s.cfg.Namespace || rel == releaseOf(s.cfg.Namespace)
 }
 
 func severityRank(s string) int {
