@@ -29,14 +29,14 @@ class Shot:
         return ("Pro · " if self.pro else "") + self.headline.replace("{", "").replace("}", "")
 
 
-# In App Store order. The first two are what a search result shows beside the icon: charging costs (free, where Rivolt ranks
-# best) and the trip planner (goal 1, the one Pro feature shown, tagged). The words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed,
+# In App Store order (owner, Dec 11: Now first). The first three are what a search result shows beside the icon: the truck now,
+# charging costs (free, where Rivolt ranks best) and the trip planner (goal 1, the one Pro feature shown, tagged). The words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed,
 # otherwise a rate or a labelled estimate) and its caption list.
 SHOTS = [
+    Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
     Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
     Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", pro=True),
     Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
-    Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
