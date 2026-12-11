@@ -149,7 +149,7 @@ export default function ActivityPage() {
         }
       />
       <VehicleScopeNote />
-      <ProNote>Full history is part of Pro; free accounts see a recent window</ProNote>
+      <ProNote>Full history is part of Pro; the free tier shows a recent window</ProNote>
       {early && <EarlyMonthNote />}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div role="tablist" aria-label="Filter" className={`${view === "efficiency" ? "invisible " : ""}inline-flex rounded-lg border border-neutral-800 bg-neutral-900/60 p-0.5 text-sm`}>

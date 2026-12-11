@@ -24,6 +24,7 @@ test("signed-in app: no Pro tag or note on the same pages", async ({ page }) => 
   await stubApi(page, { signedIn: true });
   for (const url of ["/truck", "/activity", "/money", "/trips/plan"]) {
     await page.goto(url);
+    await expect(page.locator("[data-app-main]")).toBeVisible();
     await page.waitForTimeout(800);
     await expect(page.locator("[data-pro-tag], [data-pro-note]")).toHaveCount(0);
   }

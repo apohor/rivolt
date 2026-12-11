@@ -150,7 +150,7 @@ export default function MoneyPage() {
         }
       />
       <VehicleScopeNote />
-      <ProNote>Full history is part of Pro; free accounts see a recent window</ProNote>
+      <ProNote>Full history is part of Pro; the free tier shows a recent window</ProNote>
 
       {!isSample && <YearCard />}
 
