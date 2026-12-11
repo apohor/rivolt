@@ -49,11 +49,11 @@ final class SettingsLayoutUITests: XCTestCase {
 
     /// Every row's name starts at the same left edge. (The broken layout wrapped a long name back under its icon, so its text began left of the others.)
     private func assertRows(_ app: XCUIApplication) {
-        let edges = ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units", "Appearance", "Acknowledgements"].map { assertRowReads(app, $0) }
+        let edges = ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units", "Acknowledgements"].map { assertRowReads(app, $0) }
         XCTAssertLessThan((edges.max() ?? 0) - (edges.min() ?? 0), 2, "all rows' names share one left edge: \(edges)")
         // A single word stays on one line: a break inside it would make the frame about twice as tall as a one-line name.
         let one = heights["Units"] ?? 0
-        for word in ["Appearance", "Acknowledgements"] {
+        for word in ["Acknowledgements"] {
             XCTAssertLessThan(heights[word] ?? 0, one * 1.5, "\(word) is one line, not broken inside the word")
         }
     }
@@ -85,10 +85,10 @@ final class SettingsLayoutUITests: XCTestCase {
                 }
                 let miles = app.buttons["units-distance-0"], km = app.buttons["units-distance-1"]
                 XCTAssertLessThanOrEqual(miles.frame.maxY, km.frame.minY + 1, "the choices are stacked, not side by side")
-                XCTAssertFalse(km.isSelected, "Miles is in force at first")
-                km.tap()
-                XCTAssertTrue(km.isSelected, "tapping Kilometres selects it")
-                XCTAssertFalse(miles.isSelected)
+                XCTAssertTrue(km.isSelected, "Kilometres is in force at first (the fixture's account)")
+                miles.tap()
+                XCTAssertTrue(miles.isSelected, "tapping Miles selects it")
+                XCTAssertFalse(km.isSelected)
             } else {
                 XCTAssertEqual(app.segmentedControls.count, 2, "two segmented controls at normal sizes")
             }

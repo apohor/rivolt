@@ -40,7 +40,7 @@ enum SettingsLogic {
             case .notices: return "bell.badge"
             case .connection: return "antenna.radiowaves.left.and.right"
             case .signOut: return "rectangle.portrait.and.arrow.right"
-            case .devices: return "iphone.and.macbook"
+            case .devices: return "macbook.and.iphone"
             case .passkeys: return "person.badge.key"
             case .vehicleProfile: return "car"
             case .primaryVehicle: return "car.2"
@@ -264,12 +264,12 @@ struct SettingsRowLabel: View {
     let row: SettingsLogic.Row
     var color: Color = Theme.textPrimary
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 3 * Theme.unit) {
             if !typeSize.isAccessibilitySize {
-                Image(systemName: row.symbol)
+                Image(systemName: row.symbol).imageScale(.large)
                     .foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
                     .frame(width: iconWidth, alignment: .center)
                     .accessibilityHidden(true)
