@@ -1,6 +1,7 @@
 import "../styles/next-plan.css";
 import { useCallback, type KeyboardEvent, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
+import { ProTag } from "../components/ProTag";
 
 // Plan sections, as tabs at the top of /plan. The selected tab
 // lives in the URL (?tab=) so a reload, a link and the back button agree.
@@ -109,6 +110,7 @@ export function PlanTabs({
             onClick={() => onChange(t.id)}
           >
             {t.label}
+            {t.id === "pva" && <ProTag className="ml-1.5" />}
             {t.count != null && t.count > 0 && <span data-tab-count> {t.count}</span>}
           </button>
         );

@@ -29,6 +29,7 @@ import { isAIOff, useAIConsent } from "../lib/aiConsent";
 import { SaveTripBar } from "../plan/SaveTripBar";
 import { MultidayResult } from "../plan/MultidayResult";
 import { ReplanFromHere } from "../plan/ReplanFromHere";
+import { ProNote, ProTag } from "../components/ProTag";
 import { TripPlanResult } from "../plan/TripPlanResult";
 import { withNight } from "../plan/stays";
 import { ProLimitNotice } from "../components/ProLimitNotice";
@@ -724,6 +725,7 @@ export default function TripPlanPage() {
         <h1 className="text-2xl font-semibold tracking-tight text-neutral-50">Trip planner</h1>
         <PlanTabs tabs={tabs} value={planTab} onChange={setPlanTab} />
       </div>
+      <ProNote className="-mt-2 mb-4">Trip planning is part of Pro</ProNote>
       <PlanTabPanel tab="planner" active={planTab === "planner"}>
         {/* One selected stop for the whole result: the itinerary, the map and
             anything that follows the selection. A new plan clears it. */}
@@ -925,6 +927,7 @@ function DemoPresetPicker({ activeId, onOpen }: { activeId: string | null; onOpe
                   {tripTag(p.inputs) && (
                     <span className="rounded-sm bg-emerald-900/40 px-1.5 py-0.5 text-[11px] font-medium text-emerald-200">{tripTag(p.inputs)}</span>
                   )}
+                  {tripTag(p.inputs) && <ProTag />}
                 </span>
                 <span className="block text-xs text-neutral-500">
                   {tripSubtitle(p.inputs)} · {Math.round(p.summary.distance_mi)} mi

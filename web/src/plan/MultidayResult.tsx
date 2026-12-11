@@ -4,6 +4,7 @@ import { CAMP_WARNING, campPowerLine, outletLabel } from "./stays";
 import { Suspense } from "react";
 import { type FromPosition, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
 import { Card } from "../components/ui";
+import { ProNote, ProTag } from "../components/ProTag";
 import { RouteCard } from "./RouteCard";
 import { chargingStopCount } from "./waypoints";
 import { OvernightSuggestions } from "./OvernightSuggestions";
@@ -42,7 +43,7 @@ export function OvernightRow({ day, stay }: { day: TripPlanMultidayDay; stay?: S
       <span aria-hidden className="mt-0.5 text-base leading-none">☾</span>
       <div className="min-w-0 space-y-0.5">
         <div data-stay-line className="font-medium text-neutral-100">
-          {hk && !camp ? stayLine(o.name || "your stop", hk.id, kw) : `Overnight at ${o.name || "your stop"}`}
+          {hk && !camp ? stayLine(o.name || "your stop", hk.id, kw) : `Overnight at ${o.name || "your stop"}`}<ProTag className="ml-2" />
         </div>
         {camp && hk && <div data-stay-line-camp className="text-sm text-neutral-200">{`Campground overnight, ${outletLabel(hk.id)}, about ${kw} kW (estimate)`}</div>}
         {hk && <div data-stay-note className="text-xs text-neutral-500">{camp ? campPowerLine(hk.id, kw) : hookupNote(hk.id, kw)}</div>}
@@ -101,6 +102,7 @@ export function MultidayResult({
   const cause = response.error_reason || response.error || "Rivian's planner didn't return a route";
   return (
     <Card title={title}>
+      <ProNote className="mb-3">Multi-day plans with overnights are part of Pro</ProNote>
       <dl className="mb-4 grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="Days" value={String(response.days.length)} />
         <Stat label="Total distance" value={wholeDistance(response.total.distance_meters, distanceUnit)} />
