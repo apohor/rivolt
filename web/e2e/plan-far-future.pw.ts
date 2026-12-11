@@ -59,6 +59,16 @@ test("single-day plan for a far trip shows the note; a near trip does not", asyn
   await expect(note).toBeVisible();
   await expect(note).toContainText(NOTE);
   await expect(note).toContainText(/within a month of leaving/);
+  // axe reads colours as they are drawn: text mid-transition (the sheet and the plan coming in) is part transparent and
+  // fails color-contrast (7 runs Dec 3 to Dec 10). Check the settled page; endless animations (a spinner) are not waited for.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => Number.isFinite(Number(a.effect?.getComputedTiming().endTime)))
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
   const res = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa"]).exclude(".maplibregl-map").analyze();
   expect(res.violations.map((v) => v.id)).toEqual([]);
 

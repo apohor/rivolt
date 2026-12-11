@@ -151,7 +151,8 @@ def run_check(wf, name, checkout, temp, result_path):
     jif = job.get("if")
     if jif is not None and jif != JOB_IF_OK:
         raise Unsupported(f"job if: {jif}")
-    extra = set(job) - {"name", "if", "runs-on", "timeout-minutes", "env", "steps", "strategy", "permissions"}
+    # needs: the local run takes no runner from another job (runs-on here is the Mac it runs on), so it is ignored.
+    extra = set(job) - {"name", "if", "runs-on", "needs", "timeout-minutes", "env", "steps", "strategy", "permissions"}
     if extra:
         raise Unsupported("job keys " + ", ".join(sorted(extra)))
     env_wf = {k: str(v) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}
@@ -185,7 +186,8 @@ def run_check(wf, name, checkout, temp, result_path):
         if bad:
             raise Unsupported(f"step '{sname}' has " + ", ".join(sorted(bad)))
         if "uses" in step:
-            ok = step["uses"].startswith(("actions/checkout@", "actions/upload-artifact@"))
+            # The build cache (actions/cache/restore, /save) only speeds up a runner: this Mac keeps its own DerivedData. Skipped, if: and all.
+            ok = step["uses"].startswith(("actions/checkout@", "actions/upload-artifact@", "actions/cache/restore@", "actions/cache/save@"))
             if not ok:
                 raise Unsupported(f"step '{sname}' uses {step['uses']}")
             continue

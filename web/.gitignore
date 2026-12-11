@@ -10,3 +10,4 @@ test-results/
 playwright-report/
 e2e-results/
 e2e-timings/
+e2e-titles.txt

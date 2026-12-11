@@ -525,7 +525,7 @@ jobs:
   # Functional Playwright specs (all of them, with the new look), against `vite preview` and the stub
   # API (web/e2e/stub.ts): no backend, no real data. PRs that touch web only.
   # The visual-regression spec stays opt-in (E2E_VISUAL): its baselines carry
-  # the OS and do not match Linux. Three shards in parallel; each builds the SPA
+  # the OS and do not match Linux. Shards run in parallel; each builds the SPA
   # itself so the shards never wait on each other. Not a required check yet.
   e2e:
     name: e2e (${{ matrix.suite }} ${{ matrix.project }} ${{ matrix.shard }}/${{ matrix.total }})
@@ -544,16 +544,16 @@ jobs:
       fail-fast: false
       matrix:
         # One suite: every spec, with the new look (the only one users get).
-        # PRs: chromium, three shards (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok). Main pushes and a
+        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok). Main pushes and a
         # manual run: WebKit (the iPhone Safari engine; the phone specs and the "@webkit" map specs, see
-        # web/playwright.config.ts), two shards. Both are balanced by each spec's test time from main's newest runs
+        # web/playwright.config.ts), four shards. Both are balanced by each spec's test time from main's newest runs
         # (web/scripts/e2e-shard.mjs; e2e-report and the nightly run save the timings). WebKit left the PR path
         # for speed (the owner, Oct 23); keep it on main: a WebKit failure turns that main build red, tag-validate
         # refuses a tag whose SHA has no green main build, bump-preview waits for e2e-ok (so preview only gets SHAs
         # that can be tagged), and e2e-report opens the "e2e red on main" issue. A Safari regression can land on
         # main but can't reach preview or ship. publish does not wait for it (it only pushes per-commit image
         # tags). Also nightly (e2e-nightly.yml) and the pre-release iPhone WebKit gate at tag.
-        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"suite":"all","project":"chromium","shard":1,"total":3},{"suite":"all","project":"chromium","shard":2,"total":3},{"suite":"all","project":"chromium","shard":3,"total":3}]' || '[{"suite":"all","project":"webkit","shard":1,"total":2},{"suite":"all","project":"webkit","shard":2,"total":2}]') }}
+        include: ${{ fromJSON(github.event_name == 'pull_request' && '[{"suite":"all","project":"chromium","shard":1,"total":6},{"suite":"all","project":"chromium","shard":2,"total":6},{"suite":"all","project":"chromium","shard":3,"total":6},{"suite":"all","project":"chromium","shard":4,"total":6},{"suite":"all","project":"chromium","shard":5,"total":6},{"suite":"all","project":"chromium","shard":6,"total":6}]' || '[{"suite":"all","project":"webkit","shard":1,"total":4},{"suite":"all","project":"webkit","shard":2,"total":4},{"suite":"all","project":"webkit","shard":3,"total":4},{"suite":"all","project":"webkit","shard":4,"total":4}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -637,6 +637,8 @@ jobs:
           # with no phone test, hence --pass-with-no-tests there (only: a chromium shard that runs nothing still
           # fails); --check fails unless every spec is in one shard.
           node scripts/e2e-shard.mjs --check ${{ matrix.total }}
+          # Pull requests run the dark test of each light/dark pair (dark is the main scheme); main runs both.
+          if [ "${{ github.event_name }}" = "pull_request" ]; then export "$(sh scripts/e2e-dark-only.sh)"; fi
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=${{ matrix.project }} ${{ matrix.project == 'webkit' && '--pass-with-no-tests' || '' }}
 
       - name: Summary (flaky tests)
@@ -665,7 +667,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, two shards, in Playwright's image. A separate job and NOT in
+  # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
   # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button; the
   # owner's Oct 23 call took WebKit off the PR path for speed, and this adds no wall time (it runs beside the Chromium shards). Whether it should
   # block is the owner's to decide: add this job to e2e-ok's needs.
@@ -680,8 +682,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { shard: 1, total: 2 }
-          - { shard: 2, total: 2 }
+          # Four shards (about 2,800 test-seconds): two ran 7 to 9 minutes, longer than the chromium shards beside them.
+          - { shard: 1, total: 4 }
+          - { shard: 2, total: 4 }
+          - { shard: 3, total: 4 }
+          - { shard: 4, total: 4 }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -726,6 +731,8 @@ jobs:
           E2E_TIMINGS: e2e-timings/webkit.json
         run: |
           node scripts/e2e-shard.mjs --check ${{ matrix.total }}
+          # The dark test of each light/dark pair only (dark is the main scheme); main and nightly run both.
+          export "$(sh scripts/e2e-dark-only.sh)"
           npx playwright test $(node scripts/e2e-shard.mjs ${{ matrix.shard }} ${{ matrix.total }}) --project=webkit --pass-with-no-tests
 
       - name: Summary (flaky tests)
@@ -866,8 +873,8 @@ jobs:
           flaky=$(node web/scripts/e2e-timings.mjs flaky $reports)
           RESULT=flaky TITLE="e2e flaky on main" FLAKY="$flaky" bash .github/scripts/e2e-red-issue.sh
           mkdir -p web/e2e-timings
-          # Both shards' reports, or nothing (a missing shard would read as zeros).
-          node web/scripts/e2e-timings.mjs merge web/e2e-timings/webkit.json 2 $reports
+          # Every shard's report, or nothing (a missing shard would read as zeros).
+          node web/scripts/e2e-timings.mjs merge web/e2e-timings/webkit.json 4 $reports
           [ -f web/e2e-timings/webkit.json ] && echo "save=true" >> "$GITHUB_OUTPUT" || true
 
       - name: Save the WebKit timings for the next runs
@@ -1622,7 +1629,8 @@ jobs:
     # Otherwise a WebKit flake or a lint failure on main shipped to preview and
     # left that SHA untaggable for prod. The housekeeping jobs (cache-prune,
     # playwright-cache, e2e-report) are continue-on-error and can't redden it.
-    # e2e-ok finished about 35 s after publish on the first 2-shard main run.
+    # e2e-ok finished about 35 s after publish on the first 2-shard main run, but as the suite grew the two WebKit
+    # shards ended about 4 min after publish (Dec: publish +5.1 min, e2e-ok +8.9 min), so main runs four shards.
     needs: [publish, changes, e2e-ok, lint, chart]
     # Only after a successful main image publish (a push, or a manual run on
     # main) — tag pushes go to prod manually, not via this auto-bump.

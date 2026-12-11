@@ -81,13 +81,9 @@ type routeClimbResult struct {
 	StopAtM []*float64
 }
 
-// routeLegClimb splits the route's road line (polyline6) at its stops and returns, for each leg between consecutive waypoints, the total
-// climb and descent along it from the DEM. A leg whose line, stops or heights are unavailable has OK=false; nothing is guessed. The result
-// has len(wps)-1 entries, or is nil when the route has no usable line.
-func routeLegClimb(ctx context.Context, el ElevationBlocking, geometry string, precision int, wps []rivian.PlannedWaypoint) []legClimb {
-	return routeClimb(ctx, el, geometry, precision, wps).Legs
-}
-
+// routeClimb splits the route's road line (polyline6) at its stops and returns, for each leg between consecutive waypoints, the total
+// climb and descent along it from the DEM (Legs), and where each stop sits along the line. A leg whose line, stops or heights are
+// unavailable has OK=false; nothing is guessed. Legs has len(wps)-1 entries, or is nil when the route has no usable line.
 func routeClimb(ctx context.Context, el ElevationBlocking, geometry string, precision int, wps []rivian.PlannedWaypoint) routeClimbResult {
 	if el == nil || geometry == "" || precision != 6 || len(wps) < 2 {
 		return routeClimbResult{}

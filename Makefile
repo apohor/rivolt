@@ -1,4 +1,4 @@
-.PHONY: help dev dev-api dev-web web build test fmt tidy docker clean demo-video-lint demo-videos
+.PHONY: help dev dev-api dev-web web build test precheck hooks fmt tidy docker clean demo-video-lint demo-videos
 
 BINARY ?= rivolt
 PKG := ./...
@@ -23,6 +23,19 @@ build: web ## Build the Go binary with embedded web assets
 
 test: ## Run Go tests
 	go test $(PKG)
+
+# The source-only policy tests that most often turn a first PR run red (Nov 28 to Dec 10: the owner-write fence 10 times,
+# module boundaries 5, the starter lint 4), plus go vet. They read the tree and need no database, so they take seconds
+# once the build cache is warm instead of a CI round trip. The pre-push hook (make hooks) runs this.
+PRECHECK_RUN := TestStarterLint|TestRoutesPerRole|TestNoRealVehicleIDsInTheTree|TestTripFixturesAreTheServersOwnAnswers
+precheck: ## Fast pre-push checks: go vet and the source policy tests CI fails on most
+	@test -f internal/web/dist/index.html || { mkdir -p internal/web/dist && echo '<!-- placeholder --><p>build with make web</p>' > internal/web/dist/index.html; }
+	go vet $(PKG)
+	go test -count=1 ./internal/fence ./internal/arch
+	go test -count=1 -run '$(PRECHECK_RUN)' ./cmd/rivolt ./internal/privacy ./internal/api
+
+hooks: ## Use the repo's git hooks (.githooks/pre-push runs make precheck when the push changes Go code)
+	git config core.hooksPath .githooks
 
 demo-video-lint: ## Lint the demo-video clip scripts, captions and manifest (tools/demo-video)
 	node --test tools/demo-video/lint.test.cjs

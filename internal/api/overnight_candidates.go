@@ -68,11 +68,6 @@ func handleOvernightCandidates(a *chargers.Archive, router pathRouter, lodging l
 	})
 }
 
-// overnightHandler is the handler over any archive, with no router to put a sparse path on the road; ensure loads the archive if needed.
-func overnightHandler(arch overnight.Archive, ensure func(context.Context) error) http.HandlerFunc {
-	return overnightHandlerWith(arch, nil, nil, ensure)
-}
-
 // lodgingSource is the self-hosted Photon's hotel and motel lookup (nil: no fallback to stays with no listed charger).
 type lodgingSource interface {
 	Enabled() bool
@@ -82,7 +77,7 @@ type lodgingSource interface {
 // lodgingTimeout bounds all the lodging lookups of one request together.
 const lodgingTimeout = 8 * time.Second
 
-// overnightHandlerWith is overnightHandler with a router (our own Valhalla; nil leaves a sparse path as it came) and a lodging source
+// overnightHandlerWith is the overnight-candidates handler over any archive (ensure loads it if needed), with a router (our own Valhalla; nil leaves a sparse path as it came) and a lodging source
 // (our own Photon; nil leaves out the fallback to hotels with no listed charger).
 func overnightHandlerWith(arch overnight.Archive, router pathRouter, lodging lodgingSource, ensure func(context.Context) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

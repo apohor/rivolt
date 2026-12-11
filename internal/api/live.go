@@ -12,21 +12,13 @@ import (
 	"github.com/apohor/rivolt/internal/settings"
 )
 
-// handleLiveSession returns the current charging session snapshot:
-// the StateMonitor's cached session, which the WebSocket
-// ChargingSession subscription and the Parallax charge breakdown
-// fill. With no monitor it serves the zeroed payload.
+// handleLiveSessionForwarded returns the current charging session snapshot: the StateMonitor's cached session, which the WebSocket
+// ChargingSession subscription and the Parallax charge breakdown fill. With no monitor it serves the zeroed payload. The response is
+// decorated with an estimated_cost field computed from the user's configured home $/kWh rate. For sessions Rivian reports as free (home
+// AC, L2 on non-RAN chargers) this is the only signal of what the charge cost.
 //
-// The response is decorated with an estimated_cost field computed
-// from the user's configured home $/kWh rate. For sessions Rivian
-// reports as free (home AC, L2 on non-RAN chargers) this is the
-// only signal of what the charge cost.
-func handleLiveSession(c rivian.Client, mon *rivian.StateMonitor, store *settings.Store) http.HandlerFunc {
-	return handleLiveSessionForwarded(c, mon, store, nil)
-}
-
-// handleLiveSessionForwarded is handleLiveSession with the read routed to the group owner's monitor when this pod holds no tokens for the
-// account (RIVOLT_NO_STANDING_TOKENS): every api pod is such a pod, and without the forward the live panel's session totals would be blank.
+// sf routes the read to the group owner's monitor when this pod holds no tokens for the account (RIVOLT_NO_STANDING_TOKENS): every api
+// pod is such a pod, and without the forward the live panel's session totals would be blank. sf nil: the local monitor.
 func handleLiveSessionForwarded(c rivian.Client, mon *rivian.StateMonitor, store *settings.Store, sf *stateForward) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		lc, ok := c.(*rivian.LiveClient)
@@ -77,7 +69,7 @@ func handleLiveSessionForwarded(c rivian.Client, mon *rivian.StateMonitor, store
 
 // handleLiveDrive returns a snapshot of the in-flight drive session
 // for a vehicle, or 204 when none is active. Analogous to
-// handleLiveSession for charges. The monitor is the sole source of
+// handleLiveSessionForwarded for charges. The monitor is the sole source of
 // truth — there's no REST read, and the snapshot is derived
 // entirely from locally-observed telemetry frames.
 func handleLiveDrive(c rivian.Client, mon *rivian.StateMonitor, sf *stateForward) http.HandlerFunc {

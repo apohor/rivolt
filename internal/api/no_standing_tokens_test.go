@@ -229,11 +229,11 @@ func TestOTANotesOnATokenlessPodAreForwardedToTheOwner(t *testing.T) {
 
 // The web polls live-session every 10 s: on a token-less pod it is served from the pod's monitor (a zeroed payload when it has none), not a 404.
 func TestLiveSessionOnATokenlessPodIsNotA404(t *testing.T) {
-	h := handleLiveSession(rivian.NewUnheldClient(), rivian.NewStateMonitor(nil, nil), nil)
+	h := handleLiveSessionForwarded(rivian.NewUnheldClient(), rivian.NewStateMonitor(nil, nil), nil, nil)
 	if rec := stateGet(h); rec.Code != http.StatusOK {
 		t.Fatalf("live-session with a monitor = %d %q, want 200", rec.Code, rec.Body.String())
 	}
-	if rec := stateGet(handleLiveSession(rivian.NewUnheldClient(), nil, nil)); rec.Code != http.StatusServiceUnavailable {
+	if rec := stateGet(handleLiveSessionForwarded(rivian.NewUnheldClient(), nil, nil, nil)); rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("live-session with no monitor = %d, want the retry-able 503", rec.Code)
 	}
 }

@@ -50,7 +50,7 @@ func TestStateOfAVehicleWithoutALinkedRivianSession(t *testing.T) {
 		pat  string
 	}{
 		{"state", func(has func(context.Context) (bool, error)) http.HandlerFunc {
-			return handleVehicleState(notLinkedClient{}, nil, has)
+			return handleVehicleStateForwarded(notLinkedClient{}, nil, has, nil)
 		}, "/api/state/veh-1", "/api/state/{vehicleID}"},
 		{"fresh", func(has func(context.Context) (bool, error)) http.HandlerFunc {
 			return handleVehicleStateFresh(notLinkedClient{}, has)
@@ -70,7 +70,7 @@ func TestStateOfAVehicleWithoutALinkedRivianSession(t *testing.T) {
 	}
 	// Other failures keep their mapping: a dead session is 401, a real upstream failure is 502.
 	for err, want := range map[error]int{rivian.ErrNeedsReauth: 401, errors.New("boom"): 502} {
-		code, _ := stateStatus(t, "/api/state/veh-1", handleVehicleState(failingStateClient{err: err}, nil, none), "/api/state/{vehicleID}")
+		code, _ := stateStatus(t, "/api/state/veh-1", handleVehicleStateForwarded(failingStateClient{err: err}, nil, none, nil), "/api/state/{vehicleID}")
 		if code != want {
 			t.Errorf("%v: %d, want %d", err, code, want)
 		}

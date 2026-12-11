@@ -661,21 +661,13 @@ func liveFieldSupport(fs map[string]string, st *rivian.State) {
 	}
 }
 
-// handleVehicleState returns a current snapshot for the given vehicle.
-// 404 if no live client is configured, 502 for upstream failures.
+// handleVehicleStateForwarded returns a current snapshot for the given vehicle. 404 if no live client is configured, 502 for
+// upstream failures.
 //
-// WS subscriptions are owned by the lease coordinator. A pod that
-// doesn't own the lease serves cache hits from its local snapshot
-// when present, and falls back to a one-shot REST fetch on miss —
-// it does NOT open its own subscription. Two pods subscribed to the
-// same Rivian session token would kick each other repeatedly and
-// fragment drives at every WS bounce.
-func handleVehicleState(c rivian.Client, mon *rivian.StateMonitor, hasSession func(context.Context) (bool, error)) http.HandlerFunc {
-	return handleVehicleStateForwarded(c, mon, hasSession, nil)
-}
-
-// handleVehicleStateForwarded is handleVehicleState with its one Rivian call (the fetch branch) routed through sf, so a pod that does not
-// hold the vehicle's group asks the owner instead of calling Rivian itself. sf nil: unchanged.
+// WS subscriptions are owned by the lease coordinator. A pod that doesn't own the lease serves cache hits from its local snapshot
+// when present, and falls back to a one-shot REST fetch on miss; it does NOT open its own subscription. Two pods subscribed to the
+// same Rivian session token would kick each other repeatedly and fragment drives at every WS bounce. sf routes that one Rivian
+// call (the fetch branch) to the vehicle's group owner when this pod does not hold the group. sf nil: the pod calls Rivian itself.
 func handleVehicleStateForwarded(c rivian.Client, mon *rivian.StateMonitor, hasSession func(context.Context) (bool, error), sf *stateForward) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if c == nil {

@@ -54,7 +54,7 @@ func TestRouteLegClimbSplitsAtStopsAndIgnoresJitter(t *testing.T) {
 			return 300 + 1.5*math.Sin(lat*4000)
 		}
 	}}
-	got := routeLegClimb(context.Background(), dem, geom, 6, []rivian.PlannedWaypoint{wp(30.0), wp(30.3), wp(30.6)})
+	got := routeClimb(context.Background(), dem, geom, 6, []rivian.PlannedWaypoint{wp(30.0), wp(30.3), wp(30.6)}).Legs
 	if len(got) != 2 || !got[0].OK || !got[1].OK {
 		t.Fatalf("legs: %+v", got)
 	}
@@ -70,7 +70,7 @@ func TestRouteLegClimbSplitsAtStopsAndIgnoresJitter(t *testing.T) {
 func TestRouteLegClimbUnreadableLegHasNoFigures(t *testing.T) {
 	line := lineNorth(30.0, 30.6)
 	dem := &fakeDEM{h: func(lat float64) float64 { return 100 + 500*(lat-30.0) }, missingAbove: 30.35}
-	got := routeLegClimb(context.Background(), dem, maps.EncodePolyline6(line), 6, []rivian.PlannedWaypoint{wp(30.0), wp(30.3), wp(30.6)})
+	got := routeClimb(context.Background(), dem, maps.EncodePolyline6(line), 6, []rivian.PlannedWaypoint{wp(30.0), wp(30.3), wp(30.6)}).Legs
 	if len(got) != 2 || !got[0].OK || got[1].OK {
 		t.Fatalf("legs: %+v", got)
 	}
@@ -81,10 +81,10 @@ func TestRouteLegClimbNeedsALine(t *testing.T) {
 	dem := &fakeDEM{h: func(float64) float64 { return 0 }}
 	g := maps.EncodePolyline6(lineNorth(30.0, 30.2))
 	for name, got := range map[string][]legClimb{
-		"no geometry": routeLegClimb(context.Background(), dem, "", 6, []rivian.PlannedWaypoint{wp(30), wp(30.2)}),
-		"precision 5": routeLegClimb(context.Background(), dem, g, 5, []rivian.PlannedWaypoint{wp(30), wp(30.2)}),
-		"no dem":      routeLegClimb(context.Background(), nil, g, 6, []rivian.PlannedWaypoint{wp(30), wp(30.2)}),
-		"one stop":    routeLegClimb(context.Background(), dem, g, 6, []rivian.PlannedWaypoint{wp(30)}),
+		"no geometry": routeClimb(context.Background(), dem, "", 6, []rivian.PlannedWaypoint{wp(30), wp(30.2)}).Legs,
+		"precision 5": routeClimb(context.Background(), dem, g, 5, []rivian.PlannedWaypoint{wp(30), wp(30.2)}).Legs,
+		"no dem":      routeClimb(context.Background(), nil, g, 6, []rivian.PlannedWaypoint{wp(30), wp(30.2)}).Legs,
+		"one stop":    routeClimb(context.Background(), dem, g, 6, []rivian.PlannedWaypoint{wp(30)}).Legs,
 	} {
 		if got != nil {
 			t.Errorf("%s: %+v", name, got)

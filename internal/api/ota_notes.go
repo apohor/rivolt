@@ -137,11 +137,7 @@ func otaNotesClass(err error) (int, string) {
 	}
 }
 
-func handleOTANotes(source func(uuid.UUID) rivian.OTASource, cache *otaNotesCache, logger *slog.Logger) func(uuid.UUID, http.ResponseWriter, *http.Request) {
-	return handleOTANotesForwarded(source, cache, logger, nil)
-}
-
-// handleOTANotesForwarded is handleOTANotes with its one Rivian read routed to the vehicle's group owner when this pod does not hold the
+// handleOTANotesForwarded serves a vehicle's OTA release notes, with its one Rivian read routed to the vehicle's group owner when this pod does not hold the
 // group (single-owner M3-4b). The cache, the spacing of reads and the host check stay on the requester. forward nil: unchanged.
 func handleOTANotesForwarded(source func(uuid.UUID) rivian.OTASource, cache *otaNotesCache, logger *slog.Logger, forwardFor func(uuid.UUID) *stateForward) func(uuid.UUID, http.ResponseWriter, *http.Request) {
 	return func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {

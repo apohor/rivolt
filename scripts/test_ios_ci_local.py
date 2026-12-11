@@ -103,6 +103,15 @@ class T(unittest.TestCase):
             with self.assertRaises(r.Unsupported):
                 self.go(wf(steps))
 
+    def test_build_cache_steps_are_skipped(self):
+        marker = os.path.join(self.tmp, "ran")
+        steps = [{"name": "Restore", "uses": "actions/cache/restore@abc", "with": {"path": "x", "key": "k"}},
+                 {"name": "Run", "run": f"touch {marker}"},
+                 {"name": "Save", "if": "success() && github.event_name == 'push'", "uses": "actions/cache/save@abc", "with": {"path": "x", "key": "k"}}]
+        rc, res = self.go(wf(steps))
+        self.assertEqual(rc, 0)
+        self.assertTrue(os.path.exists(marker))
+
     def test_secrets_not_passed_to_steps(self):
         os.environ["GH_TOKEN"] = "sekrit-value"
         self.addCleanup(lambda: os.environ.pop("GH_TOKEN", None))
