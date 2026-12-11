@@ -66,7 +66,10 @@ class ListingTests(unittest.TestCase):
         src = open(os.path.join(HERE, "..", "tools", "store_shots.py"), encoding="utf-8").read()
         shots = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "SHOTS")
         names = [c.args[0].value for c in shots.elts]
-        heads = [c.args[2].value.replace("{", "").replace("}", "") for c in shots.elts]
+        def caption(c):
+            pro = any(k.arg == "pro" and k.value.value for k in c.keywords)
+            return ("Pro · " if pro else "") + c.args[2].value.replace("{", "").replace("}", "")
+        heads = [caption(c) for c in shots.elts]
         al_spec = importlib.util.spec_from_file_location("asc_listing", os.path.join(HERE, "asc_listing.py"))
         al = importlib.util.module_from_spec(al_spec)
         al_spec.loader.exec_module(al)

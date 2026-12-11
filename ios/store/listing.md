@@ -61,12 +61,12 @@ Pricing: Rivolt has a free tier and a Pro tier. Pro is an auto-renewing subscrip
 The demo truck needs no account: tap "Try the demo truck" on the sign-in screen. To buy Pro, sign in with the review account given in App Review Information (it has no Rivian, so the app shows "Connect your Rivian"). On that screen tap "Rivolt Pro" (the same sheet is in Settings, the person icon at the top right, then Rivolt Pro): it shows the monthly and yearly price, renewal terms, Subscribe, Restore purchases, and Terms and Privacy links. Purchases use the sandbox environment. To try the account flows instead, tap "Sign in", then "Create an account" on the page that opens in the browser sheet; the account can be deleted in the app under Settings, Data, Delete account, which opens the page where the deletion is confirmed.
 
 ## Screenshot captions
-Seven shots at 6.9" and one smaller Dynamic Island size (6.3"), dark primary. Each has a short label and a headline at the top, the real screen in a plain phone outline running off the bottom edge, one part of that same screen shown larger over it, and a small footer "Sample truck, generated data" (not on the sign-in card). The first two are what a search result shows: the trip planner (marked Rivolt Pro in its label, guideline 2.3.2) and charging costs. Demo only: generated data, no real accounts, no Rivian logo, colours or vehicle photos. The order and words match `SHOTS` in `ios/tools/store_shots.py` and `SHOT_ORDER` in `asc_listing.py` (checked by `test_check_listing.py`).
-1. Road trips with charging stops planned
-2. Your charging costs, month by month
+Seven shots at 6.9" and one smaller Dynamic Island size (6.3"), dark primary. Each has a short label and a headline at the top, the real screen in a plain phone outline running off the bottom edge, one part of that same screen shown larger over it, and a small footer "Sample truck, generated data" (not on the sign-in card). The free features come first (the first two are what a search result shows); the one Pro feature, the trip planner, comes after them with a "Pro" tag in the picture and "Pro ·" in its caption (guideline 2.3.2), stating the tier only: no price and no buy, upgrade or subscribe wording (DA ruling D7). Demo only: generated data, no real accounts, no Rivian logo, colours or vehicle photos. The order and words match `SHOTS` in `ios/tools/store_shots.py` and `SHOT_ORDER` in `asc_listing.py` (checked by `test_check_listing.py`).
+1. Your charging costs, month by month
+2. Each drive: route, speed and energy
 3. Your Rivian's charge and range, live
-4. Each drive: route, speed and energy
-5. Each charge with its kWh and cost
+4. Each charge with its kWh and cost
+5. Pro · Plan every stop, charge and arrival
 6. Know your truck's parked drain
 7. Sends no commands to your truck. Your Rivian password is never stored.
 

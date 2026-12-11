@@ -16,25 +16,28 @@ FONTS = os.path.join(os.path.dirname(__file__), "..", "Rivolt", "Resources", "Fo
 class Shot:
     """One screenshot. `headline` marks the words drawn in the accent colour with {braces}. `callout` is the part of the raw screen
     shown larger, as (top, bottom) in points from the top of the screen (the same on every iPhone size: only the width differs);
-    None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline."""
+    None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline. `pro` marks a Rivolt Pro
+    feature: a "Pro" tag above the headline and "Pro · " before the caption (guideline 2.3.2: say which featured items need a
+    purchase). Tier facts only: no price and no buy, upgrade or subscribe wording (DA ruling D7)."""
 
-    def __init__(self, name, label, headline, callout=None, footer=True, crop=False):
-        self.name, self.label, self.headline, self.callout, self.footer, self.crop = name, label, headline, callout, footer, crop
+    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False):
+        self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.pro = name, label, headline, callout, footer, crop, pro
 
     @property
     def caption(self):
         """The headline as plain words (listing.md's caption list)."""
-        return self.headline.replace("{", "").replace("}", "")
+        return ("Pro · " if self.pro else "") + self.headline.replace("{", "").replace("}", "")
 
 
-# In App Store order: the first two are what a search result shows beside the icon. The words follow listing.md's rules (no
-# comparison, no safety claim; prices are what Rivian billed, otherwise a rate or a labelled estimate) and its caption list.
+# In App Store order: the free features first (the first two are what a search result shows beside the icon), then the one
+# Pro feature, marked. The words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed,
+# otherwise a rate or a labelled estimate) and its caption list.
 SHOTS = [
-    Shot("plan", "TRIP PLANNER · RIVOLT PRO", "Road trips with {charging stops} planned", callout=None),
     Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
-    Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
     Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
+    Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
+    Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", pro=True),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     Shot("trust", "READ ONLY", "Sends {no commands} to your truck. Your Rivian password is never stored.", footer=False, crop=True),
 ]
@@ -190,6 +193,8 @@ def frame(raw_path, spec, mode):
         return canvas.convert("RGB")
 
     y = label(d, spec.label, label_font, H * 0.052, W, pal)
+    if spec.pro:
+        y = pro_tag(d, label_font, y - label_font.size * 0.5, W, pal)
     y = draw_lines(d, lines, head_font, y, line_h, W, pal)
 
     # The phone: the whole screen at 80% of the width in a plain outline (not Apple's device art), running off the bottom edge.
@@ -242,6 +247,17 @@ def label(d, text, fnt, y, W, pal):
         d.text((x, y), c, font=fnt, fill=pal["accent"])
         x += d.textlength(c, font=fnt) + spacing
     return y + fnt.size * 1.8
+
+
+def pro_tag(d, fnt, y, W, pal):
+    """A "Pro" pill in the accent colour, centred. Returns the y below it."""
+    tf = font("Geist-SemiBold.ttf", fnt.size * 1.25)
+    tw = d.textlength("Pro", font=tf)
+    pw, ph = tw + fnt.size * 1.6, tf.size * 1.6
+    x = (W - pw) / 2
+    d.rounded_rectangle((x, y, x + pw, y + ph), radius=ph / 2, fill=pal["accent"])
+    d.text(((W - tw) / 2, y + (ph - tf.size) / 2 - tf.size * 0.08), "Pro", font=tf, fill=pal["canvas"])
+    return y + ph + fnt.size * 0.9
 
 
 def main():
