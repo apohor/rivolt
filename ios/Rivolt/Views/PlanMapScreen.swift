@@ -157,14 +157,18 @@ struct PlanMapScreen: View {
         .onChange(of: plannedDays) { day = nil }
         .onChange(of: model.plan) { pickedLeg = nil; model.elevationCursor = nil }
         .onChange(of: ax) { _, large in detent = large ? .peek : .half }
-        .task { await radar.probe(source: state.client) }
+        .task {
+            await radar.probe(source: state.client, demo: state.isDemo)
+            // App Store screenshots only: the Plan shot is of the map with the radar on.
+            if state.isDemo, StoreShots.name == "plan", radar.availability == .available, !radar.isOn { await radar.toggle(source: state.client) }
+        }
         .task(id: radar.isOn) { if radar.isOn { await radar.keepFresh(source: state.client) } }
         // The forecast's hours, once the key, the Radar button and a plan are all there; asked again every ten minutes while they stay.
         .task(id: forecastWants) { if forecastWants { await forecast.fetch(source: state.client); await forecast.keepFresh(source: state.client) } }
         .onChange(of: forecastSlots.count) { forecast.restart() }
         .onChange(of: model.plan?.best?.waypoints.first?.departureTimeUTC?.date) { forecast.restart() }
         // The Trip planner settings' Radar default, once they are read (the Weather default is applied as they are read).
-        .task(id: model.plannerMap) { if let m = model.plannerMap { await radar.applyDefault(on: m.radarOn, source: state.client) } }
+        .task(id: model.plannerMap) { if let m = model.plannerMap { await radar.applyDefault(on: m.radarOn, source: state.client, demo: state.isDemo) } }
         // Moving a stop needs the map: the sheet goes down to its peek, and back where it was when the move is done or cancelled.
         .onChange(of: model.moving?.id) { old, new in
             if new != nil, old == nil {
@@ -230,7 +234,7 @@ struct PlanMapScreen: View {
                     focus: model.focusedStop, onStop: { pickLeg(nil); model.focusedStop = $0 }, onLegTag: { pickLeg($0) },
                     cursorShare: model.elevationCursor, onCursorShare: PlanElevation.shown(model.plan?.elevationProfile, designPreview: state.designPreview) == nil ? nil : { model.elevationCursor = $0 }, along: model.markers,
                     onLine: { line, _ in Task { await model.setRoadLine(line, source: state.client) } }, radar: radarLayer, truckAt: forecastOn ? forecastSlot?.t : nil, fills: true, bottomInset: coverHeight, topInset: chipsBottom, overlayFrames: overlayFrames.keys.sorted().compactMap { overlayFrames[$0] },
-                    showsCredit: false, onLongPress: { model.dropPin(lat: $0.lat, lon: $0.lon) },
+                    showsCredit: false, onLongPress: state.isDemo ? nil : { model.dropPin(lat: $0.lat, lon: $0.lon) },
                     onCenter: model.moving == nil ? nil : { model.moveCenter($0, source: state.client) })
         }
     }
@@ -244,7 +248,7 @@ struct PlanMapScreen: View {
             // at the largest size fills the small phone's sheet and leaves the day chips no room to scroll into view.
             if detent == .full { Color.clear.frame(height: 0) } else { PlanSheetCompactHeader(title: title, wraps: false) }
         } else {
-            PlanSheetHeader(title: title, summary: model.plan?.best.map { TripPlanLogic.summary($0, metric: metric) }, onEdit: onEdit)
+            PlanSheetHeader(title: title, summary: model.plan?.best.map { TripPlanLogic.summary($0, metric: metric) }, editTitle: state.isDemo ? "Sample trips" : "Edit", onEdit: onEdit)
         }
     }
 
@@ -273,9 +277,9 @@ struct PlanMapScreen: View {
                 if let summary = model.plan?.best.map({ TripPlanLogic.summary($0, metric: metric) }) {
                     Text(summary).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                 }
-                Button("Edit", action: onEdit).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
+                Button(state.isDemo ? "Sample trips" : "Edit", action: onEdit).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
                     .frame(minWidth: 44, minHeight: 44, alignment: .leading)
-                    .accessibilityHint("Change the trip or open a saved one")
+                    .accessibilityHint(state.isDemo ? "Open another sample trip" : "Change the trip or open a saved one")
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { axLead = $0 }
             networksButton
@@ -307,6 +311,8 @@ struct PlanMapScreen: View {
 struct PlanSheetHeader: View {
     let title: String
     let summary: String?
+    /// "Edit"; in the demo, which has nothing to edit, "Sample trips" (the list of them).
+    var editTitle = "Edit"
     let onEdit: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -316,9 +322,9 @@ struct PlanSheetHeader: View {
                 .accessibilityAddTraits(.isHeader)
             if let summary { Text(summary).themeText(.subline, color: Theme.textSecondary).lineLimit(1).truncationMode(.tail) }
         }
-        let edit = Button("Edit", action: onEdit).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
+        let edit = Button(editTitle, action: onEdit).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body)).tint(Theme.accent)
             .frame(minWidth: 44, minHeight: 44)
-            .accessibilityHint("Change the trip or open a saved one")
+            .accessibilityHint(editTitle == "Edit" ? "Change the trip or open a saved one" : "Open another sample trip")
         if typeSize.isAccessibilitySize {
             VStack(alignment: .leading, spacing: 6) { titles; edit }
         } else {
@@ -397,7 +403,8 @@ struct PlanLayerChips: View {
     let model: TripPlanModel
 
     var body: some View {
-        if model.layerState != .unavailable {
+        // The demo is read only: no charger, hotel or campground search along the route.
+        if model.layerState != .unavailable, !state.isDemo {
             VStack(alignment: .leading, spacing: 6) {
                 if typeSize.isAccessibilitySize {
                     layersMenu
@@ -686,6 +693,7 @@ struct RadarControls: View {
                     .frame(width: 44, height: 44)
                     .background(model.isOn ? Theme.accentButton : Theme.card.opacity(0.92), in: Circle())
                     .overlay(Circle().strokeBorder(Theme.border, lineWidth: 1))
+                    .overlay(alignment: .bottomTrailing) { ProTag().offset(x: 6, y: 4) }  // draws only in the demo
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Radar")

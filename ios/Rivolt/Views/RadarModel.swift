@@ -14,23 +14,30 @@ final class RadarModel {
     private(set) var frame: RadarFrame?
     private var minZoom = 3
     private var maxZoom = 9
+    /// The signed-out demo: its own tiles and frame, from the keys the config advertises for it.
+    private var demo = false
 
     /// How often the newest frame is asked for while the radar is on (the frames come about every ten minutes).
     var refreshEvery: Duration = .seconds(180)
 
     /// Asks the server's config once (per session and server) whether it has radar mounted: only then is there a button. Anything but an answer that
     /// says so means no button and no error.
-    func probe(source: some RadarSource) async {
+    func probe(source: some RadarSource, demo: Bool = false) async {
         guard availability == .unknown else { return }
         do {
             let config = try await source.mapsConfig()
-            guard config.hasRadar else { availability = .unavailable; return }
-            minZoom = config.tiles?.radarMinzoom ?? 3
-            maxZoom = config.tiles?.radarMaxzoom ?? 9
+            guard demo ? config.hasDemoRadar : config.hasRadar else { availability = .unavailable; return }
+            self.demo = demo
+            minZoom = (demo ? config.tiles?.radarDemoMinzoom : config.tiles?.radarMinzoom) ?? (demo ? 4 : 3)
+            maxZoom = (demo ? config.tiles?.radarDemoMaxzoom : config.tiles?.radarMaxzoom) ?? (demo ? 7 : 9)
             availability = .available
         } catch {
             availability = .unavailable
         }
+    }
+
+    private func newestFrame(_ source: some RadarSource) async throws -> RadarFrame {
+        demo ? try await source.demoRadarFrame() : try await source.radarFrame()
     }
 
     /// The button: off to on asks for the newest frame (a feed that is down means no layer and no button, quietly); on to off just turns it off.
@@ -38,7 +45,7 @@ final class RadarModel {
         guard availability == .available else { return }
         if isOn { isOn = false; return }
         do {
-            frame = try await source.radarFrame()
+            frame = try await newestFrame(source)
             isOn = true
         } catch APIError.server(let status, _, _) where status == 404 || status == 503 {
             availability = .unavailable
@@ -51,9 +58,9 @@ final class RadarModel {
 
     /// The Radar default from the Trip planner settings: on for a person who set it, applied once per session when the server has radar (so a person who then
     /// turns it off on the map is not switched back on at the next plan). Off, or no radar here, changes nothing.
-    func applyDefault(on: Bool, source: some RadarSource) async {
+    func applyDefault(on: Bool, source: some RadarSource, demo: Bool = false) async {
         guard !defaultApplied else { return }
-        await probe(source: source)
+        await probe(source: source, demo: demo)
         guard availability == .available else { return }
         defaultApplied = true
         if on, !isOn { await toggle(source: source) }
@@ -65,6 +72,7 @@ final class RadarModel {
         availability = .unknown
         isOn = false
         frame = nil
+        demo = false
     }
 
     /// While the radar is on, a newer frame is fetched every few minutes; a feed that goes down takes the layer away quietly.
@@ -73,7 +81,7 @@ final class RadarModel {
             try? await Task.sleep(for: refreshEvery)
             if Task.isCancelled || !isOn { return }
             do {
-                frame = try await source.radarFrame()
+                frame = try await newestFrame(source)
             } catch APIError.server(let status, _, _) where status == 404 || status == 503 {
                 isOn = false
                 availability = .unavailable
@@ -87,7 +95,7 @@ final class RadarModel {
     /// The layer for the map: nil when the button is off (or there is no frame yet).
     func layer(server: URL) -> RadarLayer? {
         guard isOn, availability == .available, let frame else { return nil }
-        return RadarLayer(server: server, frameUnix: frame.frameUnix, minZoom: minZoom, maxZoom: maxZoom)
+        return RadarLayer(server: server, frameUnix: frame.frameUnix, minZoom: minZoom, maxZoom: maxZoom, demo: demo)
     }
 }
 

@@ -29,7 +29,7 @@ struct TripPlanView: View {
 
     /// A signed-in plan to look at: the full-height map and the itinerary sheet.
     private var showsMapScreen: Bool {
-        if case .planned(let plan) = model.state, plan.best != nil, !state.isDemo, !editing { return true }
+        if case .planned(let plan) = model.state, plan.best != nil, !editing { return true }
         return false
     }
 
@@ -73,7 +73,11 @@ struct TripPlanView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                         if state.isDemo {
-                            // The demo plans nothing and saves nothing: it shows the sample trips, as the web's /sample-trips does.
+                            // The demo plans nothing and saves nothing: it shows the sample trips, as the web's /sample-trips does. A trip that is open
+                            // shows on the map screen, like a saved trip does; this list is where its "Sample trips" button comes.
+                            if editing, model.plan != nil {
+                                Button { editing = false } label: { Label("Back to the map", systemImage: "map") }.buttonStyle(ThemeSecondaryButtonStyle())
+                            }
                             ProNote(text: ProTagLogic.planning)
                             DemoTripsList(model: demoTrips, plan: model)
                             TripPlanResult(model: model, metric: NowFormat.usesMetric).id("plan-result")

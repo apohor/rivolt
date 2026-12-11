@@ -10,12 +10,14 @@ final class StoreShotsTests: XCTestCase {
                        kind: "ac", place: "home", network: nil)
     }
 
-    func testThePlanShotOpensTheFirstSampleTripWithAChargingStop() throws {
+    func testThePlanShotOpensSeattleToPortlandWhereTheRadarHasRainThenFallsBackToAChargingStop() throws {
         let presets = try Fixture.decode(DemoTrips.self, "demo_trips").trips
-        let pick = try XCTUnwrap(StoreShots.planTrip(presets))
+        XCTAssertEqual(StoreShots.planTrip(presets)?.id, "seattle-portland")
+        let others = presets.filter { $0.id != "seattle-portland" }
+        let pick = try XCTUnwrap(StoreShots.planTrip(others))
         XCTAssertGreaterThan(pick.summary?.chargeStops ?? 0, 0)
-        XCTAssertEqual(pick.id, presets.first { ($0.summary?.chargeStops ?? 0) > 0 }?.id)
-        let noStops = presets.filter { ($0.summary?.chargeStops ?? 0) == 0 }
+        XCTAssertEqual(pick.id, others.first { ($0.summary?.chargeStops ?? 0) > 0 }?.id)
+        let noStops = others.filter { ($0.summary?.chargeStops ?? 0) == 0 }
         XCTAssertEqual(StoreShots.planTrip(noStops)?.id, noStops.first?.id)
         XCTAssertNil(StoreShots.planTrip([]))
     }
