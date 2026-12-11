@@ -39,6 +39,7 @@ struct MoneyView: View {
                         ProLimitNote(limit: .proRequired, message: ProCopy.vehicleLimit)
                     } else {
                         VStack(spacing: 16) {
+                            if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history).frame(maxWidth: .infinity, alignment: .leading) }
                             VehicleScopeNote(vehicles: vehicles)
                             YearCardView(answer: yearAnswer)
                             OffpeakPromptView()
@@ -97,7 +98,6 @@ struct MoneyView: View {
     private var titleRow: some View {
         VStack(spacing: 0) {
             moneyTitle
-            ProNote(text: ProTagLogic.history).padding(.horizontal, 4 * Theme.unit).padding(.vertical, Theme.unit).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

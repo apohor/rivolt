@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The demo's "Pro" marks: one small outline pill (a star and "Pro", the web demo's twin) on every feature that is part of Rivolt Pro, so a
+/// The demo's "Pro" marks: one small filled pill ("Pro", the web demo's twin) on every feature that is part of Rivolt Pro, so a
 /// visitor sees what is free and what is Pro. Demo only: nothing is drawn outside the demo, whatever the plan. It is a mark, not a button:
 /// no price, no buy or upgrade control, no sheet.
 enum ProTagLogic {
@@ -9,7 +9,6 @@ enum ProTagLogic {
     static let partOfPro = "Part of Pro"
     static let history = "Full history is part of Pro; the free tier shows a recent window."
     static let planning = "Trip planning is part of Pro."
-    static let multiday = "Multi-day plans with overnights are part of Pro."
 
     /// Whether a tag is drawn: in the demo only.
     static func shows(isDemo: Bool) -> Bool { isDemo }

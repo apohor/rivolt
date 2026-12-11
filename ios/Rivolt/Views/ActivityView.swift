@@ -113,6 +113,8 @@ struct ActivityView: View {
     private var listBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                // Outside the demo no row is added, so no stack spacing either.
+                if ProTagLogic.shows(isDemo: state.isDemo) { ProNote(text: ProTagLogic.history) }
                 controls
                 status
                 ForEach(days) { day in
@@ -198,7 +200,6 @@ struct ActivityView: View {
                 PeriodControl(activity: true)
             }
             VehicleScopeNote(vehicles: vehicles).padding(.horizontal, 4 * Theme.unit)
-            ProNote(text: ProTagLogic.history).padding(.horizontal, 4 * Theme.unit).padding(.vertical, Theme.unit).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
