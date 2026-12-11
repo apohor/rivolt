@@ -1,6 +1,7 @@
 # iOS PR checks on your own Mac
 
-Every iOS PR job (`build-test` and the four `ui-tests` shards in `.github/workflows/ios.yml`) normally waits for an `xcode-27` runner.
+Every iOS PR job (`build-test`, which runs the unit tests and the `rest` UI shard, and the three other `ui-tests` shards in
+`.github/workflows/ios.yml`: four jobs, so four runners run a PR's iOS checks at once) normally waits for an `xcode-27` runner.
 When the repository variable `IOS_PR_RUNNER` is set to a runner label, PRs from this repo's own branches run those jobs on the
 self-hosted Mac with that label instead, as long as at least one of its runners is online. A first job (`runner`) checks that
 through the API with the secret `RUNNER_STATUS_TOKEN`, so a Mac that is asleep or off sends the run to `xcode-27`:

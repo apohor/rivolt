@@ -25,6 +25,7 @@ EXPR = re.compile(r"\$\{\{\s*(.+?)\s*\}\}")
 SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVATE", re.I)
 # The only step conditions this runner reproduces; any other `if:` refuses.
 ALWAYS_AFTER_SIM = "always() && steps.sim.outcome == 'success'"
+SELF_HOSTED_ONLY = "always() && runner.environment == 'self-hosted'"
 JOB_IF_OK = "github.event.action != 'labeled'"
 
 
@@ -195,6 +196,14 @@ def run_check(wf, name, checkout, temp, result_path):
             print(f"-- skip: {sname} (this Mac's {xcodebuild_v}, xcodegen {xcodegen_v})")
             continue
         cond = step.get("if")
+        if cond == SELF_HOSTED_ONLY:   # cleanup for a shared self-hosted Mac; this run is not a runner
+            continue
+        # `matrix.x` alone, or `... && matrix.x`: a step for some matrix entries only (build-test's unit tests).
+        m = re.fullmatch(r"(?:(.*) && )?matrix\.([A-Za-z0-9_-]+)", cond or "")
+        if m:
+            if not (entry or {}).get(m.group(2)):
+                continue
+            cond = m.group(1)
         if cond is not None and cond != ALWAYS_AFTER_SIM:
             raise Unsupported(f"step '{sname}' if: {cond}")
         if cond == ALWAYS_AFTER_SIM:
