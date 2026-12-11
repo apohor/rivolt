@@ -40,6 +40,10 @@ permissions:
 # Main pushes cancel too (since Dec 11): a newer main commit supersedes the older one's run, so a burst of merges no longer queues four
 # macOS UI shards per commit behind each other. Nothing deploys from this workflow; the newest commit's run still checks everything.
 # A manual run is never cancelled.
+# The label group above means a newer push cannot cancel a run that a label event started (a different group): on #2807 the full-ci
+# label run for the old head ran 34 min after the next push and held the macOS runners the new run was waiting for. The cancel-superseded
+# job below closes that gap: a pull_request run cancels this workflow's older runs of the same PR that are for a different head, whatever
+# event started them. Runs for the same head (a label event on the current head) are left alone.
 concurrency:
   group: ios-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
@@ -51,6 +55,36 @@ env:
   XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
 
 jobs:
+  cancel-superseded:
+    # Same-repo branches only: a fork PR's token cannot cancel runs. Never runs for workflow_dispatch or main pushes.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Cancel this PR's ios runs for older heads
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          n=0
+          for status in queued in_progress waiting pending requested; do
+            ids=$(gh api -X GET "repos/$REPO/actions/workflows/ios.yml/runs" -f event=pull_request -f branch="$BRANCH" -f status="$status" -f per_page=100 \
+              --jq ".workflow_runs[] | select(.run_number < $RUN_NUMBER) | select(.head_sha != \"$HEAD_SHA\") | select(.head_repository.full_name == \"$REPO\") | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $PR)) | .id")
+            for id in $ids; do
+              echo "cancelling run $id ($status)"
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || { echo "::warning::could not cancel run $id (finished already, or the token lacks actions: write)"; continue; }
+              n=$((n + 1))
+            done
+          done
+          echo "cancelled $n older run(s) of PR #$PR"
+
   # The Python tooling under ios/ (stdlib only): the certificate revoke and
   # cleanup selection, whose mistakes would revoke the wrong certificate.
   tools:
