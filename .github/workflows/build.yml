@@ -1015,6 +1015,8 @@ jobs:
         run: bash .github/ci/release-verdict.test.sh
       - name: The preview tags guard
         run: bash .github/ci/preview-tags-agree.test.sh
+      - name: The TestFlight gate (green iOS suite on main)
+        run: bash .github/ci/ios-main-green.test.sh
       - name: The cloud pin wiring in bump-prod
         run: bash .github/ci/cloud-pin-wiring.test.sh
       - name: Policy text changed, date moved
