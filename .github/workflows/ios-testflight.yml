@@ -39,7 +39,32 @@ env:
   XCODEGEN_SHA256: 4d9e34b62172d645eed6457cac13fc222569974098ef4ee9c3368bedf0196806
 
 jobs:
+  # A red main can't ship: an upload (an ios-v* tag, or a manual run with dry_run off) goes ahead only when the full iOS suite (build-test,
+  # the UI shards, the iOS 26 compat run) passed on main for this commit's app, the same ios/ tree (.github/ci/ios-main-green.sh). PRs no
+  # longer run that suite, so this is where it gates a release. Dry runs and check_only upload nothing and are not gated. When it refuses: fix
+  # main, or re-run the red run's failed jobs if they were flaky, then re-run this workflow's failed jobs (no new tag needed).
+  gate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0   # the main commits the runs name, to compare their ios/ trees
+      - name: The iOS suite is green on main for this app
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          UPLOAD: ${{ startsWith(github.ref, 'refs/tags/ios-v') || (!inputs.dry_run && !inputs.check_only) }}
+        run: |
+          set -euo pipefail
+          if [ "$UPLOAD" != "true" ]; then echo "Not an upload (dry run or check_only): not gated."; exit 0; fi
+          bash .github/ci/ios-main-green.sh "$GITHUB_SHA"
+
   upload:
+    needs: gate
     runs-on: xcode-27
     timeout-minutes: 45
     environment: testflight
