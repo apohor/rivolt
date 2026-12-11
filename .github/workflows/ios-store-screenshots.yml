@@ -130,7 +130,7 @@ jobs:
             sleep 70
           }
           for mode in dark light; do
-            for name in money drive now charge plan truck; do shoot "$name" "$mode" -rivolt-store-shot "$name"; done
+            for name in money plan drive now charge truck; do shoot "$name" "$mode" -rivolt-store-shot "$name"; done
             shoot trust "$mode" -rivolt-preview signin
           done
           ls -l "$RUNNER_TEMP/raw"

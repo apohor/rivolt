@@ -18,7 +18,7 @@ class Shot:
     shown larger, as (top, bottom) in points from the top of the screen (the same on every iPhone size: only the width differs);
     None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline. `pro` marks a Rivolt Pro
     feature: a "Pro" tag above the headline and "Pro · " before the caption (guideline 2.3.2: say which featured items need a
-    purchase). Tier facts only: no price and no buy, upgrade or subscribe wording (DA ruling D7)."""
+    purchase). No price: prices differ by storefront."""
 
     def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False):
         self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.pro = name, label, headline, callout, footer, crop, pro
@@ -29,15 +29,15 @@ class Shot:
         return ("Pro · " if self.pro else "") + self.headline.replace("{", "").replace("}", "")
 
 
-# In App Store order: the free features first (the first two are what a search result shows beside the icon), then the one
-# Pro feature, marked. The words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed,
+# In App Store order. The first two are what a search result shows beside the icon: charging costs (free, where Rivolt ranks
+# best) and the trip planner (goal 1, the one Pro feature shown, tagged). The words follow listing.md's rules (no comparison, no safety claim; prices are what Rivian billed,
 # otherwise a rate or a labelled estimate) and its caption list.
 SHOTS = [
     Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
+    Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", pro=True),
     Shot("drive", "ACTIVITY", "Each drive: {route, speed and energy}", callout=(264, 512)),
     Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
-    Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", pro=True),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     Shot("trust", "READ ONLY", "Sends {no commands} to your truck. Your Rivian password is never stored.", footer=False, crop=True),
 ]

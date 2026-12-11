@@ -36,7 +36,7 @@ API = "https://api.appstoreconnect.apple.com"
 BUNDLE_ID = "dev.rivolt.app"
 LOCALE = "en-US"
 COPYRIGHT = "2026 ZERODOWNTIME LLC"
-SHOT_ORDER = ["money", "drive", "now", "charge", "plan", "truck", "trust"]  # the caption order in listing.md
+SHOT_ORDER = ["money", "plan", "drive", "now", "charge", "truck", "trust"]  # the caption order in listing.md
 SHOT_MODE = "dark"  # dark is the primary set (listing.md)
 # Size folder -> App Store Connect display type. Apple's spec 4.6.1 has no 6.9" or 6.3" type: APP_IPHONE_67 is the set
 # that takes the 6.9" 1320x2868 shots, and the 6.9" set is the one Apple requires. The 6.3" shots are not uploaded.
