@@ -9,6 +9,11 @@ final class AppearanceChoiceTests: XCTestCase {
         XCTAssertEqual(AppearanceChoice.dark.scheme, .dark)
     }
 
+    func testTheDefaultIsDark() {
+        XCTAssertEqual(AppearanceChoice.defaultChoice, .dark)
+        XCTAssertEqual(AppearanceChoice.defaultChoice.scheme, .dark)
+    }
+
     func testTheSavedValueRoundTripsAndAnUnknownOneIsNotAChoice() {
         for c in AppearanceChoice.allCases { XCTAssertEqual(AppearanceChoice(rawValue: c.rawValue), c) }
         XCTAssertNil(AppearanceChoice(rawValue: "sepia"))

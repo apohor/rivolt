@@ -139,10 +139,11 @@ test("the demo's ledger calls use the fixed Pacific zone, whatever the viewer's"
   await ctx.close();
 });
 
-test("the demo follows the OS theme, set before the app bundle loads", async ({ browser }) => {
-  for (const [os, expectLight] of [["light", true], ["dark", false]] as const) {
-    const ctx = await browser.newContext({ colorScheme: os, viewport: { width: 390, height: 844 } });
+test("the demo is dark by default and follows the OS on Auto, set before the app bundle loads", async ({ browser }) => {
+  for (const [os, choice, expectLight] of [["light", null, false], ["light", "system", true], ["dark", "system", false]] as const) {
+    const ctx = await browser.newContext({ colorScheme: os, viewport: { width: 390, height: 844 }, storageState: { cookies: [], origins: [] } });
     const page = await ctx.newPage();
+    if (choice) await page.addInitScript((c) => localStorage.setItem("rivolt.theme", c), choice);
     // Block the app bundle: only theme-init.js can have set the attribute.
     await page.route("**/assets/*.js", (r) => r.abort());
     await page.goto("/demo", { waitUntil: "domcontentloaded" });

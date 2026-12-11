@@ -39,7 +39,15 @@ describe("useSystemTheme", () => {
     vi.unstubAllGlobals();
   });
 
+  it("defaults to Dark under an OS in light", () => {
+    const os = mockOS(true);
+    render(<Probe enabled />);
+    expect(theme()).toBeNull();
+    expect(os.listeners.size).toBe(0);
+  });
+
   it("System follows the OS, including live changes", () => {
+    writeThemeChoice("system");
     const os = mockOS(false);
     render(<Probe enabled />);
     expect(theme()).toBeNull();
@@ -50,6 +58,7 @@ describe("useSystemTheme", () => {
   });
 
   it("Dark and Light ignore the OS", () => {
+    writeThemeChoice("system");
     const os = mockOS(true);
     render(<Probe enabled />);
     expect(theme()).toBe("light");

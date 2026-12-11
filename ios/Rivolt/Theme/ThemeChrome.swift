@@ -184,7 +184,7 @@ struct ThemeStepper: View {
 
 /// A sun or moon in the top bar: one tap flips light and dark (the account menu and Settings keep Auto). Shows what a tap switches to.
 struct ThemeModeSwitch: View {
-    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.system
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.defaultChoice
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {

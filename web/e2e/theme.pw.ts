@@ -3,7 +3,7 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import { stubApi } from "./stub";
 
-// Theme option (System / Light / Dark): the choice beats the OS, is kept
+// Theme option (Auto / Light / Dark, Dark by default): the choice beats the OS, is kept
 // per device, and survives a reload without a flash (theme-init.js).
 //
 
@@ -11,18 +11,21 @@ const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 test.beforeAll(() => fs.mkdirSync(SHOTS, { recursive: true }));
 
 const html = (page: import("@playwright/test").Page) => page.locator("html");
+// No stored choice (the config starts every other context on Auto): the default, Dark.
+const NO_CHOICE = { cookies: [], origins: [] };
 
 for (const [os, choice, expectLight] of [
+  ["light", "default", false],
   ["light", "dark", false],
   ["dark", "light", true],
   ["light", "system", true],
   ["dark", "system", false],
 ] as const) {
   test(`settings · OS ${os} · choice ${choice}`, async ({ browser }) => {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: os });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: os, storageState: NO_CHOICE });
     const page = await ctx.newPage();
     await stubApi(page);
-    if (choice !== "system") {
+    if (choice !== "default") {
       await page.addInitScript((c) => localStorage.setItem("rivolt.theme", c), choice);
     }
     await page.goto("/settings");
@@ -53,17 +56,19 @@ test("choosing Dark under an OS in light sticks across a reload", async ({ brows
   await expect(html(page)).not.toHaveAttribute("data-theme", "light");
   await page.locator("main").getByRole("radio", { name: "Auto" }).click();
   await expect(html(page)).toHaveAttribute("data-theme", "light");
-  expect(await page.evaluate(() => localStorage.getItem("rivolt.theme"))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("rivolt.theme"))).toBe("system");
   await ctx.close();
 });
 
 test("header switch: one tap sets the theme, stays in sync with Settings, fits at 390 px and aA 300 %", async ({ browser }) => {
-  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light" });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, colorScheme: "light", storageState: NO_CHOICE });
   const page = await ctx.newPage();
   await stubApi(page);
   await page.goto("/settings");
   const sw = page.locator("[data-theme-switch]");
-  await expect(sw.getByRole("radio", { name: "Auto" })).toHaveAttribute("aria-checked", "true");
+  // Dark by default, even under an OS in light.
+  await expect(sw.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
+  await expect(html(page)).not.toHaveAttribute("data-theme", "light");
   for (const [name, light] of [["Dark", false], ["Light", true], ["Dark", false]] as const) {
     await sw.getByRole("radio", { name }).click();
     if (light) await expect(html(page)).toHaveAttribute("data-theme", "light");

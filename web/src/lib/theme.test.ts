@@ -29,26 +29,27 @@ import { readThemeChoice, resolveLight, THEME_KEY, writeThemeChoice } from "./th
 describe("theme choice", () => {
   beforeEach(() => window.localStorage.clear());
 
-  it("defaults to System and persists Light and Dark", () => {
-    expect(readThemeChoice()).toBe("system");
+  it("defaults to Dark and persists Light, Dark and System", () => {
+    expect(readThemeChoice()).toBe("dark");
     writeThemeChoice("light");
     expect(window.localStorage.getItem(THEME_KEY)).toBe("light");
     expect(readThemeChoice()).toBe("light");
     writeThemeChoice("dark");
     expect(readThemeChoice()).toBe("dark");
     writeThemeChoice("system");
-    expect(window.localStorage.getItem(THEME_KEY)).toBeNull();
+    expect(window.localStorage.getItem(THEME_KEY)).toBe("system");
+    expect(readThemeChoice()).toBe("system");
   });
-  it("falls back to System when storage is blocked", () => {
+  it("falls back to Dark when storage is blocked", () => {
     const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("blocked");
     });
-    expect(readThemeChoice()).toBe("system");
+    expect(readThemeChoice()).toBe("dark");
     spy.mockRestore();
   });
   it("ignores junk values", () => {
     window.localStorage.setItem(THEME_KEY, "sepia");
-    expect(readThemeChoice()).toBe("system");
+    expect(readThemeChoice()).toBe("dark");
   });
   it("resolves each mode against the OS preference", () => {
     expect(resolveLight("light", false)).toBe(true);

@@ -44,6 +44,7 @@ function themeFilter(): RegExp | undefined {
   return undefined;
 }
 const grepInvert = themeFilter();
+const BASE_URL = LIVE || `http://127.0.0.1:${PORT}`;
 
 // Smoke + screenshot harness. Serves the built SPA with `vite preview`
 // and stubs every /api/* call in the specs (see e2e/stub.ts), so it
@@ -63,7 +64,11 @@ export default defineConfig({
     : [["list"]],
   outputDir: "./e2e/__results__",
   use: {
-    baseURL: LIVE || `http://127.0.0.1:${PORT}`,
+    baseURL: BASE_URL,
+    // The app is Dark by default (src/lib/theme.ts). Specs that pick an OS colorScheme mean the page to follow it, so every context starts
+    // on Auto (rivolt.theme = "system"); a spec that sets rivolt.theme itself still wins. The default itself is checked with an empty
+    // storageState (theme.pw.ts, demo-detail.pw.ts).
+    storageState: { cookies: [], origins: [{ origin: new URL(BASE_URL).origin, localStorage: [{ name: "rivolt.theme", value: "system" }] }] },
     // CI keeps a screenshot of every failed attempt and a trace of the retry of a failed test in e2e/__results__ (uploaded with the report);
     // a green test leaves neither. Not "retain-on-failure": that records a trace for every test and discards it on a pass, which took each
     // chromium test from about 0.59 s to 0.80 s of wall time (the Playwright step from about 320 s to 440 s a shard, Dec 3 to Dec 10).

@@ -17,7 +17,7 @@ struct AccountMenu: View {
     /// Called when the Settings sheet closes, so a screen that shows something saved there can read it again.
     var onSettingsClosed: (() -> Void)?
 
-    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.system
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.defaultChoice
     @State private var showSettings = false
     @State private var showAcknowledgements = false
     @State private var showAbout = false
