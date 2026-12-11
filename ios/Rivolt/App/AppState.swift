@@ -141,7 +141,9 @@ final class AppState {
         let signedIn = APIClient(baseURL: server, tokens: tokens, session: session)
         self.client = signedIn
         self.signedInClient = signedIn
-        Task { await signedIn.setTermsRequiredHandler { [weak self] in Task { @MainActor in self?.termsRequired = true } } }
+        // A data route's 403 raises the gate at once, then `me` says which version and whether one was accepted before (the screen's words and its
+        // Continue need them).
+        Task { await signedIn.setTermsRequiredHandler { [weak self] in Task { @MainActor in self?.termsRequired = true; await self?.recheckTerms() } } }
     }
 
     var isDemo: Bool { phase == .demo }
@@ -516,11 +518,17 @@ final class AppState {
         }
     }
 
+    enum TermsAcceptError: Error { case versionUnknown }
+
     /// Accepts the Terms version the person was shown, in the app (no trip to the web), then reads `me` again so the gate
     /// follows the server. A 409 (the version moved on while the screen was open) is not an error here: the re-read shows the
     /// new version and the screen asks again. Other failures are thrown for the screen to say.
     func acceptTerms() async throws {
-        guard case .loggedIn = phase, let version = termsVersion else { return }
+        guard case .loggedIn = phase else { return }
+        // The gate can be up with no version known (a data route's 403 before `me` answered): ask `me` first, and say so if it still does not.
+        if termsVersion == nil { await recheckTerms() }
+        guard termsRequired else { return }
+        guard let version = termsVersion else { throw TermsAcceptError.versionUnknown }
         do {
             let r = try await client.acceptTerms(version: version)
             if let t = r.terms {

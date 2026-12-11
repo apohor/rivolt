@@ -118,6 +118,23 @@ final class TermsRequiredTests: XCTestCase {
         XCTAssertTrue(accept.contains(#""version":"2026-10-23""#), accept)
     }
 
+    /// The gate raised by a data route's 403 before `me` said which version: Continue asks `me` first and sends that version (never nothing).
+    func testAcceptAfterADataRoute403SendsTheVersionFromMe() async throws {
+        let s = try await state()
+        TermsStub.status = 403
+        TermsStub.body = #"{"error":"terms_required","current":"2026-10-23"}"#
+        _ = try? await s.client.vehicles()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(s.termsRequired)
+        TermsStub.status = 200
+        TermsStub.acceptStatus = 200
+        TermsStub.body = #"{"username":"sam","terms":{"current":"2026-10-23","accepted":null,"required":true}}"#
+        TermsStub.seen = []
+        try await s.acceptTerms()
+        let accept = try XCTUnwrap(TermsStub.seen.first { $0.hasPrefix("POST /api/terms/accept") }, "Continue must send the accept")
+        XCTAssertTrue(accept.contains(#""version":"2026-10-23""#), accept)
+    }
+
     /// The version moved on while the screen was open: 409 is no error, the screen shows the new version and asks again.
     func testAStaleVersionRereadsAndAsksAgain() async throws {
         let s = try await state()

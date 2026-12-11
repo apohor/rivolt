@@ -46,6 +46,8 @@ final class TermsAndConnectUITests: XCTestCase {
         let demo = app.buttons["Try the demo truck first"]
         XCTAssertTrue(demo.waitForExistence(timeout: 20))
         demo.tap()
-        XCTAssertFalse(text("Connect your Rivian", in: app).waitForExistence(timeout: 5), "the demo replaced the connect step")
+        let pill = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "Demo.")).firstMatch
+        XCTAssertTrue(pill.waitForExistence(timeout: 20), "the demo's DEMO pill shows")
+        XCTAssertFalse(text("Connect your Rivian", in: app).exists, "the demo replaced the connect step")
     }
 }

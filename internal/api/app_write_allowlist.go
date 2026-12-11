@@ -25,9 +25,9 @@ import (
 var appWrites = map[string]bool{
 	"POST /api/auth/logout": true, // sign out (revokes this token)
 	// Accepting the current Terms in the app (owner, Dec 11: no trip to the browser). The same handler and rule as the web's
-	// "I agree": only the current version is recorded, for the token's own account, and it is idempotent. A leaked token can at
-	// worst record an acceptance for an account that is already signed in on that phone; it unlocks nothing an app session could
-	// not already read once the person accepts. The gate keeps it open (termsGateExempt).
+	// "I agree": only the current version is recorded, for the token's own account, and it is idempotent; the gate keeps it open
+	// (termsGateExempt). What this adds: a leaked app token can accept for the person (after a Terms version bump, or while they
+	// decline) and so read their data again through that token. A leaked web cookie could already do the same.
 	"POST /api/terms/accept": true,
 	// Also allowed, by pattern (appSessionRevokePath): DELETE /api/auth/sessions/{uuid}, to sign one device out from the phone.
 	// Not allowed: POST /api/auth/sessions/revoke-others, which from a leaked phone token would sign the owner out everywhere
