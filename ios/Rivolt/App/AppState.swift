@@ -224,6 +224,45 @@ final class AppState {
         storeUpdates = StoreKit2Gateway.listen(purchasing: purchasing)
     }
 
+    // MARK: Promoted purchase (App Store product page)
+
+    /// A short answer to a purchase the App Store started, shown once (an alert on the root view).
+    var promotedNotice: String?  // shown by `PromotedNoticePresenter` on top of whatever is open
+
+    /// Acts on the purchases the App Store starts: held until sign-in, never a second subscription (see `PromotedLogic`).
+    @ObservationIgnored lazy var promoted = PromotedPurchaseHandler(
+        phase: { [unowned self] in
+            if isDemo { return .demo }
+            if case .loggedIn = phase { return .signedIn }
+            return .waiting
+        },
+        facts: { [unowned self] in
+            guard let config = try? await client.appConfig(), let me = try? await readMe() else { return nil }
+            return PromotedFacts(billingEnabled: me.billingEnabled, iapAvailable: config.purchasesAvailable, paidViaStripe: me.paidViaStripe, plan: PlanLogic.state(me),
+                                  termsRequired: me.terms?.isRequired ?? false)
+        },
+        buy: { [unowned self] id in
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") { try await UITestFakePurchasing().purchase(yearly: id.hasSuffix("yearly")); _ = try? await readMe(); return }
+            #endif
+            let client = self.client
+            guard let config = try? await client.appConfig(), let products = config.iap?.products,
+                  let me = try? await readMe(), let token = StoreLogic.accountToken(me.userId) else { throw StoreError.notConfigured }
+            let purchasing = StorePurchasing(gateway: StoreKit2Gateway(), productIDs: products, accountToken: token, report: { try await client.reportAppleTransaction(signed: $0) })
+            try await purchasing.purchase(productID: id)
+            // The plan now includes Pro: the widgets and screens read it again.
+            _ = try? await readMe()
+        },
+        say: { [unowned self] in promotedNotice = $0 })
+
+    @ObservationIgnored private var promotedTask: Task<Void, Never>?
+
+    /// Starts listening for promoted purchases at app launch (once), before anyone has signed in.
+    func startPromotedPurchases(source: PromotedIntentSource = StoreKitIntentSource()) {
+        guard promotedTask == nil else { return }
+        promotedTask = promoted.start(source)
+    }
+
     func stopStoreUpdates() {
         storeUpdates?.cancel()
         storeUpdates = nil
@@ -259,6 +298,7 @@ final class AppState {
                 await notifications.signedIn(server: client)
                 liveActivity.attach(server: client)
                 await startStoreUpdates()
+                await promoted.resume()
                 return
             } catch where APIError.isTransient(error) {
                 guard phase == .bootstrapping, !Task.isCancelled else { reconnecting = nil; return }
@@ -395,6 +435,7 @@ final class AppState {
         await notifications.signedIn(server: client)
         liveActivity.attach(server: client)
         await startStoreUpdates()
+        await promoted.resume()
     }
 
     /// The person is being sent to the web page that deletes the account (Apple's 5.1.1(v) asks for a way to delete it from the app).

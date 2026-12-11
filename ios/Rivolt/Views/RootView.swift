@@ -8,6 +8,14 @@ struct RootView: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
+        screen.onChange(of: state.promotedNotice) { _, words in
+            guard let words else { return }
+            PromotedNoticePresenter.show(words)
+            state.promotedNotice = nil
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
         switch state.phase {
         case .bootstrapping:
             SplashView()
