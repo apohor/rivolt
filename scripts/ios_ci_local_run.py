@@ -27,6 +27,11 @@ SECRET_ENV = re.compile(r"TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|API_?KEY|PRIVA
 ALWAYS_AFTER_SIM = "always() && steps.sim.outcome == 'success'"
 SELF_HOSTED_ONLY = "always() && runner.environment == 'self-hosted'"
 JOB_IF_OK = "github.event.action != 'labeled'"
+# The full-suite jobs (UI shards, iOS 26 compat): main, manual runs and PRs labelled full-ci on GitHub. A local run is asked for by
+# name, so it runs them like the PR jobs.
+JOB_IF_FULL = ("github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && "
+               "(github.event.action != 'labeled' || github.event.label.name == 'full-ci'))")
+JOB_IFS = (None, JOB_IF_OK, JOB_IF_FULL)
 
 
 class Unsupported(Exception):
@@ -66,7 +71,7 @@ def mac_jobs(wf):
         runs_on = job.get("runs-on", "")
         if str(runs_on).startswith("ubuntu"):
             continue
-        if job.get("if") not in (None, JOB_IF_OK):   # label-gated jobs (screenshots, appstore) are not PR checks
+        if job.get("if") not in JOB_IFS:   # label-gated jobs (screenshots, appstore) are not PR checks
             continue
         yield key, job
 
@@ -150,7 +155,7 @@ def run_check(wf, name, checkout, temp, result_path):
         return 2
     _, key, job, entry = found[0]
     jif = job.get("if")
-    if jif is not None and jif != JOB_IF_OK:
+    if jif not in JOB_IFS:
         raise Unsupported(f"job if: {jif}")
     # needs: the local run takes no runner from another job (runs-on here is the Mac it runs on), so it is ignored.
     extra = set(job) - {"name", "if", "runs-on", "needs", "timeout-minutes", "env", "steps", "strategy", "permissions"}

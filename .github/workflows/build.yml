@@ -544,7 +544,7 @@ jobs:
       fail-fast: false
       matrix:
         # One suite: every spec, with the new look (the only one users get).
-        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok). Main pushes and a
+        # PRs: chromium, six shards (about 4,800 test-seconds over 6 x 4 workers: about 200 s a shard; three shards ran 7 to 9 minutes) (WebKit runs beside them in e2e-webkit-pr below, outside e2e-ok, on PRs labelled full-ci only). Main pushes and a
         # manual run: WebKit (the iPhone Safari engine; the phone specs and the "@webkit" map specs, see
         # web/playwright.config.ts), four shards. Both are balanced by each spec's test time from main's newest runs
         # (web/scripts/e2e-shard.mjs; e2e-report and the nightly run save the timings). WebKit left the PR path
@@ -668,13 +668,14 @@ jobs:
           retention-days: 7
 
   # WebKit on pull requests (Maps 9a): the same specs as main's WebKit shards, four shards, in Playwright's image. A separate job and NOT in
-  # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button; the
-  # owner's Oct 23 call took WebKit off the PR path for speed, and this adds no wall time (it runs beside the Chromium shards). Whether it should
-  # block is the owner's to decide: add this job to e2e-ok's needs.
+  # e2e-ok's needs, so a Safari failure shows red on the PR (no continue-on-error: a failure is a failure) but does not block the merge button.
+  # Since Dec 11 only on a PR labelled full-ci (the label is read when a push starts the run: add it, then push or re-run): the light PR path is
+  # Chromium only, and WebKit runs on every main push (e2e above, which gates bump-preview through e2e-ok) and nightly. A Safari-only break
+  # now shows up on main after the merge, as "e2e red on main", and holds preview until fixed.
   e2e-webkit-pr:
     name: e2e (webkit PR ${{ matrix.shard }}/${{ matrix.total }})
     needs: changes
-    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request'"
+    if: "needs.changes.outputs.web == 'true' && github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci')"
     runs-on: ubuntu-latest
     container: mcr.microsoft.com/playwright:v1.64.1-noble@sha256:7852dc5a7d72f5fe458a597d690f6c42fbc8e9e26ddfa95f8e6ef552558d9bbf
     timeout-minutes: 15
