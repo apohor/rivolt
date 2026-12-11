@@ -18,10 +18,13 @@ class Shot:
     shown larger, as (top, bottom) in points from the top of the screen (the same on every iPhone size: only the width differs);
     None for no callout. `crop` shows only the sign-in card (the trust shot), without a phone outline. `pro` marks a Rivolt Pro
     feature: a "Pro" tag above the headline and "Pro · " before the caption (guideline 2.3.2: say which featured items need a
-    purchase). No price: prices differ by storefront. `sub` is an optional line in the muted colour under the headline."""
+    purchase). No price: prices differ by storefront. `sub` is an optional line in the muted colour under the headline.
+    `callout_small` replaces `callout` on the 6.3" screen, where the sheet sits lower and shows less. `cap` is the lowest the callout
+    may reach, as a fraction of the picture height."""
 
-    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False, sub=""):
+    def __init__(self, name, label, headline, callout=None, footer=True, crop=False, pro=False, sub="", callout_small=None, cap=0.9):
         self.name, self.label, self.headline, self.callout, self.footer, self.crop, self.pro, self.sub = name, label, headline, callout, footer, crop, pro, sub
+        self.callout_small, self.cap = callout_small, cap
 
     @property
     def caption(self):
@@ -38,8 +41,8 @@ SHOTS = [
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
     Shot("money", "MONEY", "Your {charging costs}, month by month", callout=(210, 390)),
     # The Plan shot is the sample trip on the map with the radar on (owner, Dec 11: headline and subline picked from his options).
-    Shot("plan", "TRIP PLANNER", "See how {weather} changes your range", callout=(452, 790), pro=True,
-         sub="Arrival charge adjusted for cold, wind and rain"),
+    Shot("plan", "TRIP PLANNER", "See how {weather} changes your range", callout=(470, 866), pro=True,
+         sub="Arrival charge adjusted for cold, wind and rain", callout_small=(440, 658), cap=0.94),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
     Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored.",
@@ -221,12 +224,12 @@ def frame(raw_path, spec, mode):
 
     # The callout: one part of the same screen, larger, over the phone at about the height it sits on the screen.
     if spec.callout:
-        top_pt, bottom_pt = spec.callout
+        top_pt, bottom_pt = spec.callout_small if (spec.callout_small and W < 1290) else spec.callout
         inset = 10 * pt
         part = raw.crop((int(inset), int(top_pt * pt - 4 * pt), int(W - inset), int(bottom_pt * pt + 4 * pt)))
         cw = int(W * 0.92)
         part = part.resize((cw, int(part.size[1] * cw / part.size[0])), Image.LANCZOS)
-        cy = min(phone_top + max(top_pt, TITLE_BOTTOM_PT) * pt * scale, H * 0.9 - part.size[1])
+        cy = min(phone_top + max(top_pt, TITLE_BOTTOM_PT) * pt * scale, H * spec.cap - part.size[1])
         r = int(W * 0.035)
         framed = rounded(part, r)
         ImageDraw.Draw(framed).rounded_rectangle((0, 0, cw - 1, part.size[1] - 1), radius=r, outline=pal["accent"] + (150,), width=max(3, W // 330))
