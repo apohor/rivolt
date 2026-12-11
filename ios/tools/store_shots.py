@@ -40,7 +40,7 @@ SHOTS = [
     Shot("plan", "TRIP PLANNER", "Plan every {stop, charge} and arrival", pro=True),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
     # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
-    Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored. Not affiliated with Rivian.",
+    Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored.",
          footer=False, crop=True),
 ]
 # Where each screen's own title row ends, in points: a callout starts no higher, so the screen's name stays in view.
