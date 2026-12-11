@@ -20,21 +20,29 @@ on:
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
+      - "scripts/ios-ci.sh"
   push:
     branches: [main]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
+      - "scripts/ios-ci.sh"
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# PRs are the light path: only tools (the Python tooling, on Linux). Every macOS job (build-test, the UI shards, the iOS 26 compatibility
+# run) is the full suite: main pushes and manual runs, or a PR labelled full-ci (adding the label starts them on that PR). A red full suite on main opens or
+# comments on the "iOS red on main" issue (ios-report below), so a break the PR path no longer catches is still reported.
 # A label event (the team adds flow:needs-review, flow:verified, ... to every PR) must not cancel the run that is testing the PR's head and start
 # the same macOS jobs again: it gets its own group and its jobs are skipped, except the ios-screens ones below.
+# Main pushes cancel too (since Dec 11): a newer main commit supersedes the older one's run, so a burst of merges no longer queues four
+# macOS UI shards per commit behind each other. Nothing deploys from this workflow; the newest commit's run still checks everything.
+# A manual run is never cancelled.
 concurrency:
   group: ios-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   XCODE_APP: /Applications/Xcode_27.2.app
@@ -64,38 +72,11 @@ jobs:
           python3 -I ios/store/test_rank_check.py -v
           python3 -I ios/store/check_listing.py ios/store/listing.md
 
-  # Where build-test and the UI shards run. PRs from this repo's own branches go to the self-hosted Mac labelled vars.IOS_PR_RUNNER
-  # when at least one runner with that label is online, so they don't wait for an xcode-27 runner; when the Mac is asleep or off, or
-  # the variable is unset, they run on xcode-27 as before. Fork PRs, main pushes and manual runs always use xcode-27. Listing the
-  # repository's runners needs a token with Administration: read (secrets.RUNNER_STATUS_TOKEN): without it, xcode-27.
-  runner:
-    if: github.event.action != 'labeled'
-    runs-on: ubuntu-latest
-    timeout-minutes: 2
-    outputs:
-      label: ${{ steps.pick.outputs.label }}
-    steps:
-      - id: pick
-        env:
-          WANT: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && vars.IOS_PR_RUNNER || '' }}
-          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          label=xcode-27
-          if [ -n "$WANT" ] && [ -n "$GH_TOKEN" ]; then
-            online=$(gh api "repos/$REPO/actions/runners?per_page=100" \
-              --jq "[.runners[] | select(.status == \"online\" and ([.labels[].name] | index(\"$WANT\")))] | length" || echo 0)
-            echo "runners labelled $WANT online: $online"
-            if [ "${online:-0}" -gt 0 ]; then label=$WANT; fi
-          fi
-          echo "label=$label" >> "$GITHUB_OUTPUT"
-          echo "iOS jobs run on: $label" >> "$GITHUB_STEP_SUMMARY"
-
   # Compatibility run: the unit tests on the older toolchain and iOS 26.2 simulator,
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
   unit-tests-ios-26-compat:
-    if: github.event.action != 'labeled'
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -117,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -143,6 +124,7 @@ jobs:
       - name: Unit tests (RivoltTests only)
         run: |
           set -euo pipefail
+          scripts/ios-ci.sh resolve Rivolt
           xcodebuild test \
             -project ios/Rivolt.xcodeproj \
             -scheme Rivolt \
@@ -166,14 +148,12 @@ jobs:
           total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
           if [ "${total:-0}" -lt 1 ]; then echo "no tests ran"; exit 1; fi
 
-  # The required check. Kept short so a PR hears back fast: build, unit tests
-  # and the Now card renders (uploaded as soon as the tests finish). The slow
-  # simulator screenshots and the Release device build run beside it.
+  # Build, unit tests and the Now card renders (uploaded as soon as the tests finish). Not a required check. Since Dec 11 part of the
+  # full suite (main, manual runs, PRs labelled full-ci), not the PR path: a compile break or a red unit test shows up on main, in the
+  # "iOS red on main" issue.
   build-test:
-    if: github.event.action != 'labeled'
-    # The runner job picks the self-hosted Mac or xcode-27 (docs/IOS_SELF_HOSTED_RUNNER.md).
-    needs: runner
-    runs-on: ${{ needs.runner.outputs.label }}
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    runs-on: xcode-27
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -192,7 +172,7 @@ jobs:
 
       # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
       # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
-      # The defaults write is for GitHub's own runners only: it never touches a self-hosted Mac's or a Mac running scripts/ios-ci-local.sh.
+      # The defaults write is for GitHub's own runners only: it never touches a Mac running scripts/ios-ci-local.sh.
       - name: Let the restored build be reused
         run: |
           set -euo pipefail
@@ -224,7 +204,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -249,19 +229,6 @@ jobs:
           if [ -z "$udid" ]; then
             echo "no iPhone simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
           fi
-          if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
-            # Several runners share one Mac and its simulators, and a job that boots or erases the device another job is
-            # testing on kills that job's test host ("Test crashed with signal kill"). So each job gets a device of its own,
-            # named for its runner and made fresh from the same model and runtime; the last step deletes it.
-            name="rivolt-ci-$RUNNER_NAME"
-            list=$(xcrun simctl list devices -j)
-            for old in $(jq -r --arg n "$name" '.devices[][] | select(.name == $n) | .udid' <<<"$list"); do
-              xcrun simctl shutdown "$old" 2>/dev/null || true
-              xcrun simctl delete "$old" || true
-            done
-            read -r rt dt < <(jq -r --arg u "$udid" '.devices | to_entries[] | .key as $k | .value[] | select(.udid == $u) | "\($k) \(.deviceTypeIdentifier)"' <<<"$list")
-            udid=$(xcrun simctl create "$name" "$dt" "$rt")
-          fi
           xcrun simctl list devices | grep "$udid"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
@@ -271,6 +238,7 @@ jobs:
           TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
         run: |
           set -euo pipefail
+          scripts/ios-ci.sh resolve Rivolt
           xcodebuild test \
             -project ios/Rivolt.xcodeproj \
             -scheme Rivolt \
@@ -328,13 +296,6 @@ jobs:
           path: ${{ runner.temp }}/dd
           key: ios-dd-unit-xcode-27.2-${{ hashFiles('ios/**') }}
 
-      - name: Delete this job's simulator (self-hosted)
-        if: always() && runner.environment == 'self-hosted'
-        run: |
-          for u in $(xcrun simctl list devices -j | jq -r --arg n "rivolt-ci-$RUNNER_NAME" '.devices[][] | select(.name == $n) | .udid'); do
-            xcrun simctl shutdown "$u" 2>/dev/null || true
-            xcrun simctl delete "$u" || true
-          done
 
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
@@ -343,11 +304,9 @@ jobs:
   # other class (-skip-testing of the same list), so a class added later lands in "rest" and no test is left out of both.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
-    if: github.event.action != 'labeled'
-    # The runner job picks the self-hosted Mac or xcode-27 (docs/IOS_SELF_HOSTED_RUNNER.md).
-    needs: runner
-    runs-on: ${{ needs.runner.outputs.label }}
-    timeout-minutes: 40
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
+    runs-on: xcode-27
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -403,7 +362,7 @@ jobs:
 
       # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
       # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
-      # The defaults write is for GitHub's own runners only: it never touches a self-hosted Mac's or a Mac running scripts/ios-ci-local.sh.
+      # The defaults write is for GitHub's own runners only: it never touches a Mac running scripts/ios-ci-local.sh.
       - name: Let the restored build be reused
         run: |
           set -euo pipefail
@@ -435,7 +394,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -456,82 +415,29 @@ jobs:
           if [ -z "$udid" ]; then
             echo "no ${{ matrix.device || 'iPhone' }} simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
           fi
-          if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
-            # Several runners share one Mac and its simulators, and a job that boots or erases the device another job is
-            # testing on kills that job's test host ("Test crashed with signal kill"). So each job gets a device of its own,
-            # named for its runner and made fresh from the same model and runtime; the last step deletes it.
-            name="rivolt-ci-$RUNNER_NAME"
-            list=$(xcrun simctl list devices -j)
-            for old in $(jq -r --arg n "$name" '.devices[][] | select(.name == $n) | .udid' <<<"$list"); do
-              xcrun simctl shutdown "$old" 2>/dev/null || true
-              xcrun simctl delete "$old" || true
-            done
-            read -r rt dt < <(jq -r --arg u "$udid" '.devices | to_entries[] | .key as $k | .value[] | select(.udid == $u) | "\($k) \(.deviceTypeIdentifier)"' <<<"$list")
-            udid=$(xcrun simctl create "$name" "$dt" "$rt")
-          fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: UI tests
-        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 35 (the step takes 15 to 19 minutes on green runs), so the summary step
-        # below still runs and a stuck shard no longer holds a PR for an hour (#2410: ui-tests (plan) ran 50 minutes).
-        timeout-minutes: 35
-        run: |
-          set -euo pipefail
-          xcodebuild test \
-            -project ios/Rivolt.xcodeproj \
-            -scheme RivoltUITests \
-            -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 240 \
-            -maximum-test-execution-time-allowance 240 \
-            -retry-tests-on-failure \
-            -test-iterations 2 \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            ${{ matrix.select }} \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            -quiet
+        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 42 (about 20 on green
+        # runs, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and why), so the summary step below
+        # still runs and a stuck shard no longer holds a PR for an hour (#2410: ui-tests (plan) ran 50 minutes).
+        timeout-minutes: 42
+        run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" ${{ matrix.select }}
 
       - name: Test summary (fail if no tests ran)
         if: always() && steps.sim.outcome == 'success'
-        run: |
-          set -euo pipefail
-          # Name every failed test even when xcodebuild died after a long run and left a thin bundle (run 44838705727: "TEST FAILED" and no
-          # name). Each read is tolerant: a bundle that cannot be read must say so, not end the step before the names are printed.
-          bundle="$RUNNER_TEMP/ui.xcresult"
-          if ! xcrun xcresulttool get test-results summary --path "$bundle" --compact > "$RUNNER_TEMP/summary.json"; then
-            echo "the result bundle could not be read (xcodebuild died before finishing it?)"; ls -la "$bundle" || true; exit 1
-          fi
-          jq '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
-          jq -r '.testFailures[]? | "FAILED \(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/summary.json"
-          # Anything not Passed or Skipped in the test tree, with the failure text under it.
-          xcrun xcresulttool get test-results tests --path "$bundle" --compact \
-            | jq -r '.. | objects | select(.nodeType? == "Test Case" and (.result? != "Passed") and (.result? != "Skipped")) | "case \(.result // "no result"): \(.nodeIdentifier // .name)"' || true
-          # Build and runner-level problems (crash, launch failure, timeout) that belong to no single test.
-          xcrun xcresulttool get build-results --path "$bundle" --compact \
-            | jq -r '(.errors[]?, (.warnings[]? | select(.message | test("crash|timed out|Timed out|failed to launch|Failed to launch|Lost connection")))) | "runner: \(.message)"' || true
-          total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
-          if [ "${total:-0}" -lt 1 ]; then echo "no UI tests ran"; exit 1; fi
-          # A test that failed its first run and passed the retry (-retry-tests-on-failure: one retry, no more) is a pass for the job and a flake for
-          # us: name it here and in the job summary so the flaky list can be counted run by run.
-          xcrun xcresulttool get test-results tests --path "$bundle" --compact \
-            | jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Passed" and ([.. | objects | select(.nodeType? == "Repetition" and .result? == "Failed")] | length) > 0) | .nodeIdentifier // .name' \
-            > "$RUNNER_TEMP/retried.txt" || true
-          if [ -s "$RUNNER_TEMP/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$RUNNER_TEMP/retried.txt")"; fi
-          {
-            echo "### iOS UI tests (${{ matrix.shard }})"
-            jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$RUNNER_TEMP/summary.json"
-            if [ -s "$RUNNER_TEMP/retried.txt" ]; then echo; echo "Passed on retry (flaky):"; sed 's/^/- /' "$RUNNER_TEMP/retried.txt"; fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        # Names every failed test even when xcodebuild died after a long run and left a thin bundle (run 44838705727: "TEST FAILED" and no
+        # name), and every flake: passed on xcodebuild's retry, or failed and then passed on the fresh simulator.
+        run: scripts/ios-ci.sh ui-summary "${{ matrix.shard }}"
 
       - name: Upload the result bundle
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-ui-xcresult-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ui.xcresult
+          path: |
+            ${{ runner.temp }}/ui.xcresult
+            ${{ runner.temp }}/ui-again.xcresult
           retention-days: 7
 
       - name: Save the build cache (main)
@@ -541,13 +447,36 @@ jobs:
           path: ${{ runner.temp }}/dd
           key: ios-dd-ui-xcode-27.2-${{ hashFiles('ios/**') }}
 
-      - name: Delete this job's simulator (self-hosted)
-        if: always() && runner.environment == 'self-hosted'
-        run: |
-          for u in $(xcrun simctl list devices -j | jq -r --arg n "rivolt-ci-$RUNNER_NAME" '.devices[][] | select(.name == $n) | .udid'); do
-            xcrun simctl shutdown "$u" 2>/dev/null || true
-            xcrun simctl delete "$u" || true
-          done
+  # The full suite on main: a red build-test, UI shard or compat run opens or comments on the one "iOS red on main" issue (label ci); the
+  # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit reports nothing.
+  ios-report:
+    name: ios-report
+    needs: [build-test, ui-tests, unit-tests-ios-26-compat]
+    if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true   # an issue-tracker blip must never turn main red
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+      - name: Open, update or clear the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          TITLE: iOS red on main
+          SUITE: iOS
+          JOBS_RE: ^(build-test|ui-tests|unit-tests)
+          KIND: main push
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACTS: ios-xcresult, ios-ui-xcresult-*
+        run: bash .github/scripts/e2e-red-issue.sh
 
   screenshots:
     # Slow and rarely changed by a PR: manual runs (the lead dispatches one on
@@ -576,7 +505,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -730,7 +659,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip

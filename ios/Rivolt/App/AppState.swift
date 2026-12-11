@@ -234,26 +234,68 @@ final class AppState {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init) ?? 0
     }
 
-    /// On cold launch: with a stored token for this server, ask who we are; a
-    /// 200 lands on the home screen, anything else on sign-in (an expired
-    /// token is the expected case, so no error is shown).
-    func bootstrap() async {
+    /// On cold launch: with a stored token for this server, ask who we are. A 200 lands on the home screen. A 401 (the session has
+    /// ended), and any other answer that says the server will not have us, lands on sign-in with no error shown: an expired token is
+    /// the expected case. A failure that will pass (no network, a timeout, a 5xx such as the maintenance page's 503 during a
+    /// switchover, a 429) is not a sign-out: the splash says it is reconnecting and asks again, so a launch during a ~40 s switch
+    /// lands on the home screen once it is over, with the same session.
+    /// `wait` is for tests.
+    func bootstrap(wait: @escaping @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) }) async {
         let stored: String? = (try? tokens.token(for: serverURL)) ?? nil
         guard stored != nil else {
             phase = .loggedOut
             return
         }
-        do {
-            let me = try await readMe()
-            phase = .loggedIn(username: me.username)
-            await refreshUnits(known: me.units)
-            Task { await refreshDesignPreview() }
-            await notifications.signedIn(server: client)
-        liveActivity.attach(server: client)
-        await startStoreUpdates()
-        } catch {
-            phase = .loggedOut
+        var attempt = 0
+        while true {
+            do {
+                let me = try await readMe()
+                // The person may have gone to sign-in from the reconnecting splash meanwhile; that choice stands.
+                guard phase == .bootstrapping else { reconnecting = nil; return }
+                reconnecting = nil
+                phase = .loggedIn(username: me.username)
+                await refreshUnits(known: me.units)
+                Task { await refreshDesignPreview() }
+                await notifications.signedIn(server: client)
+                liveActivity.attach(server: client)
+                await startStoreUpdates()
+                return
+            } catch where APIError.isTransient(error) {
+                guard phase == .bootstrapping, !Task.isCancelled else { reconnecting = nil; return }
+                reconnecting = Self.reconnectingText(for: error)
+                attempt += 1
+                await wait(Self.bootstrapRetryDelay(for: error, attempt: attempt))
+                guard phase == .bootstrapping, !Task.isCancelled else { reconnecting = nil; return }
+            } catch {
+                reconnecting = nil
+                if phase == .bootstrapping { phase = .loggedOut }
+                return
+            }
         }
+    }
+
+    /// Set while a cold launch could not reach the server and is asking again: the splash shows it. nil otherwise.
+    private(set) var reconnecting: String?
+
+    /// From the reconnecting splash: stop waiting and show the sign-in screen (to switch server, say). The stored token is kept.
+    func leaveReconnecting() {
+        guard phase == .bootstrapping else { return }
+        reconnecting = nil
+        phase = .loggedOut
+    }
+
+    /// What the reconnecting splash says.
+    nonisolated static func reconnectingText(for error: Error) -> String {
+        if case APIError.server(503, "maintenance", _) = error { return "Rivolt is under maintenance. Reconnecting…" }
+        return "Can't reach Rivolt. Reconnecting…"
+    }
+
+    /// How long to wait before asking again: the answer's Retry-After when it sent one, else 2, 4, 8, then 15 s. Never longer
+    /// than 15 s: the maintenance page's Retry-After (120 s) is for a browser page, and a planned switch is over in about 40 s.
+    nonisolated static func bootstrapRetryDelay(for error: Error, attempt: Int) -> Duration {
+        let cap = 15
+        if case APIError.server(_, _, let after?) = error { return .seconds(min(max(after, 1), cap)) }
+        return .seconds(min(1 << min(max(attempt, 1), 4), cap))
     }
 
     #if DEBUG

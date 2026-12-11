@@ -12,7 +12,12 @@ private final class LiveFakeServer: PushServer, @unchecked Sendable {
     func unregisterApns(token: String) async throws {}
     func testApns() async throws -> Int { 1 }
     var registeredWith: [(device: String, vehicle: String)] = []
+    /// Thrown by the next registrations, in turn, before one goes through.
+    var registerFailures: [Error] = []
+    var registerCalls = 0
     func registerActivity(deviceToken: String, activityToken: String, vehicleID: String) async throws {
+        registerCalls += 1
+        if !registerFailures.isEmpty { throw registerFailures.removeFirst() }
         registered.append(activityToken)
         registeredWith.append((deviceToken, vehicleID))
     }
@@ -172,6 +177,38 @@ final class LiveActivityManagerTests: XCTestCase {
         await m.sync(summary: try parked(), switchOn: true, vehicleID: "veh-1", deviceToken: "dev")
         XCTAssertEqual(backend.endCalls, 1)
         XCTAssertEqual(server.ended, ["abc123"])
+    }
+
+    func testARegistrationThatFailsDuringASwitchoverIsTriedAgain() async throws {
+        let backend = FakeBackend()
+        let server = LiveFakeServer()
+        server.registerFailures = [APIError.server(status: 503, message: "maintenance", retryAfter: 120), URLError(.timedOut)]
+        let m = LiveActivityManager(backend: backend)
+        m.registerRetryDelays = [.milliseconds(10), .milliseconds(10), .milliseconds(10)]
+        m.attach(server: server)
+        await m.sync(summary: try charging(), switchOn: true, vehicleID: "veh-1", deviceToken: "dev")
+        backend.onToken?("tok-r")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertEqual(server.registerCalls, 3)
+        XCTAssertEqual(server.registered, ["tok-r"])
+    }
+
+    func testARefusalIsNotTriedAgainAndRetriesStop() async throws {
+        let backend = FakeBackend()
+        let server = LiveFakeServer()
+        server.registerFailures = [APIError.server(status: 409, message: "off")]
+        let m = LiveActivityManager(backend: backend)
+        m.registerRetryDelays = [.milliseconds(10)]
+        m.attach(server: server)
+        await m.sync(summary: try charging(), switchOn: true, vehicleID: "veh-1", deviceToken: "dev")
+        backend.onToken?("tok-a")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(server.registerCalls, 1, "409: the server's switch is off")
+        server.registerFailures = Array(repeating: APIError.server(status: 503, message: "maintenance"), count: 5)
+        backend.onToken?("tok-b")
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(server.registerCalls, 3, "one try and one retry, then it gives up")
+        XCTAssertTrue(server.registered.isEmpty)
     }
 
     func testWithoutATruckOrDeviceTokenNothingStarts() async throws {
