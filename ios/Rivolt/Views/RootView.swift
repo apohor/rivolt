@@ -23,13 +23,28 @@ struct RootView: View {
 }
 
 private struct SplashView: View {
+    @Environment(AppState.self) private var state
+
     var body: some View {
         VStack(spacing: 16) {
             Image(systemName: "bolt.car.fill")
                 .font(.system(size: 56, weight: .semibold))
                 .foregroundStyle(.tint)
             ProgressView()
+            // A cold launch that could not reach the server (a switchover's maintenance window, no signal) keeps the session and
+            // asks again; the way out is there for a server that is gone for good.
+            if let text = state.reconnecting {
+                Text(text)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .accessibilityIdentifier("splash.reconnecting")
+                Button("Go to sign-in") { state.leaveReconnecting() }
+                    .font(.subheadline)
+                    .accessibilityIdentifier("splash.leave")
+            }
         }
+        .padding(.horizontal, 32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(.systemBackground))
     }
