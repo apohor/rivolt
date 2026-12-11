@@ -166,27 +166,193 @@ jobs:
           total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
           if [ "${total:-0}" -lt 1 ]; then echo "no tests ran"; exit 1; fi
 
-  # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
-  # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved.
-  # Three jobs by test class (plus plan-small), run in parallel: the suite is about 22 minutes of tests plus the build, which left no room under one 30-minute cap (a failed
-  # run at 29m54s was a real test failure after 27 minutes, not a hang). The "plan" shard names the planner and the two slowest classes; "rest" is every
-  # other class (-skip-testing of the same list), so a class added later lands in "rest" and no test is left out of both.
-  # Four jobs, one per Mac runner. build-test, the required check, is the "rest" shard plus the unit tests and the Now card renders: they share
-  # one build, and unit tests plus rest (about 24 minutes on xcode-27, 9 on the Mac) take no longer than the plan shard. It used to be a job of
-  # its own (14 minutes on xcode-27, 9 of them compiling).
-  ui-tests:
-    name: ${{ matrix.check }}
+  # The required check. Kept short so a PR hears back fast: build, unit tests
+  # and the Now card renders (uploaded as soon as the tests finish). The slow
+  # simulator screenshots and the Release device build run beside it.
+  build-test:
     if: github.event.action != 'labeled'
     # The runner job picks the self-hosted Mac or xcode-27 (docs/IOS_SELF_HOSTED_RUNNER.md).
     needs: runner
     runs-on: ${{ needs.runner.outputs.label }}
     timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history: the step below dates each file by its last commit, which a shallow clone can't.
+          fetch-depth: 0
+
+      # The last main build's DerivedData (each job compiled the app from scratch: about 9 of a UI shard's 21 to 25 minutes, Nov 27 to Dec 9).
+      # Restored only: main pushes save it (the last step). A miss, or a stale entry, is a full build as before.
+      - name: Restore the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/dd
+          key: ios-dd-unit-xcode-27.2-${{ hashFiles('ios/**') }}
+          restore-keys: ios-dd-unit-xcode-27.2-
+
+      # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
+      # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
+      # The defaults write is for GitHub's own runners only: it never touches a self-hosted Mac's or a Mac running scripts/ios-ci-local.sh.
+      - name: Let the restored build be reused
+        run: |
+          set -euo pipefail
+          [ -n "${GITHUB_ACTIONS:-}" ] || exit 0
+          if [ "${RUNNER_ENVIRONMENT:-}" = "github-hosted" ]; then
+            defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          fi
+          git log --format='%x00%ct' --name-only -- ios | python3 -I -c '
+          import os, sys
+          seen, t = set(), None
+          for line in sys.stdin.read().split("\n"):
+              if line.startswith("\0"):
+                  t = int(line[1:])
+              elif line and line not in seen and os.path.exists(line):
+                  seen.add(line)
+                  os.utime(line, (t, t))
+          print(f"dated {len(seen)} files")'
+
+      - name: Select Xcode
+        run: |
+          # DEVELOPER_DIR, not sudo xcode-select: the same on GitHub's runners and on a self-hosted Mac (no sudo, and the Mac's own
+          # selected Xcode is left alone).
+          export DEVELOPER_DIR="$XCODE_APP/Contents/Developer"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          xcodebuild -version
+          echo "runner image: ${ImageOS:-?} ${ImageVersion:-?}; iphoneos SDK $(xcrun --sdk iphoneos --show-sdk-version)"
+
+      - name: Install XcodeGen (pinned, checksum-verified)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o xcodegen.zip \
+            "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
+          echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
+          unzip -q xcodegen.zip
+          echo "$RUNNER_TEMP/xcodegen/bin" >> "$GITHUB_PATH"
+
+      - name: Generate the Xcode project
+        working-directory: ios
+        run: |
+          xcodegen --version
+          xcodegen generate
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          # First available iPhone on the pinned runtime; the device names
+          # change with every Xcode, the runtime is what we pin.
+          udid=$(xcrun simctl list devices available -j | jq -r --arg rt "$SIM_RUNTIME" '
+            .devices | to_entries[]
+            | select(.key | test("SimRuntime\\.iOS-" + ($rt | sub("^iOS "; "") | gsub("\\."; "-")) + "$"))
+            | .value[] | select(.name | startswith("iPhone")) | .udid' | head -n1)
+          if [ -z "$udid" ]; then
+            echo "no iPhone simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
+          fi
+          if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
+            # Several runners share one Mac and its simulators, and a job that boots or erases the device another job is
+            # testing on kills that job's test host ("Test crashed with signal kill"). So each job gets a device of its own,
+            # named for its runner and made fresh from the same model and runtime; the last step deletes it.
+            name="rivolt-ci-$RUNNER_NAME"
+            list=$(xcrun simctl list devices -j)
+            for old in $(jq -r --arg n "$name" '.devices[][] | select(.name == $n) | .udid' <<<"$list"); do
+              xcrun simctl shutdown "$old" 2>/dev/null || true
+              xcrun simctl delete "$old" || true
+            done
+            read -r rt dt < <(jq -r --arg u "$udid" '.devices | to_entries[] | .key as $k | .value[] | select(.udid == $u) | "\($k) \(.deviceTypeIdentifier)"' <<<"$list")
+            udid=$(xcrun simctl create "$name" "$dt" "$rt")
+          fi
+          xcrun simctl list devices | grep "$udid"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        env:
+          # Seen by the tests as SNAPSHOT_DIR: the Now card renders land here.
+          TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
+        run: |
+          set -euo pipefail
+          xcodebuild test \
+            -project ios/Rivolt.xcodeproj \
+            -scheme Rivolt \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGN_STYLE=Manual \
+            CODE_SIGN_IDENTITY=- \
+            DEVELOPMENT_TEAM= \
+            -quiet
+
+      - name: Test summary (fail if no tests ran)
+        if: always() && steps.sim.outcome == 'success'
+        run: |
+          set -euo pipefail
+          # -quiet hides the per-test lines; the result bundle has the counts.
+          xcrun xcresulttool get test-results summary \
+            --path "$RUNNER_TEMP/ios.xcresult" --compact > "$RUNNER_TEMP/summary.json"
+          jq '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
+          # Failures and what they said, so a red run is readable without
+          # downloading the result bundle (nobody has Xcode locally).
+          jq -r '.testFailures[]? | "FAILED \(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/summary.json"
+          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/ios.xcresult" --compact \
+            | jq -r '.. | objects | select(.result? == "Failed" and .nodeType? == "Test Case") | "case: \(.name)"' || true
+          total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
+          if [ "${total:-0}" -lt 1 ]; then
+            echo "no tests ran"; exit 1
+          fi
+          {
+            echo "### iOS unit tests"
+            jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$RUNNER_TEMP/summary.json"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the UI snapshots
+        if: always() && steps.sim.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-snapshots
+          path: ${{ runner.temp }}/snapshots
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload the result bundle
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ios-xcresult
+          path: ${{ runner.temp }}/ios.xcresult
+          retention-days: 7
+
+      - name: Save the build cache (main)
+        if: success() && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/dd
+          key: ios-dd-unit-xcode-27.2-${{ hashFiles('ios/**') }}
+
+      - name: Delete this job's simulator (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          for u in $(xcrun simctl list devices -j | jq -r --arg n "rivolt-ci-$RUNNER_NAME" '.devices[][] | select(.name == $n) | .udid'); do
+            xcrun simctl shutdown "$u" 2>/dev/null || true
+            xcrun simctl delete "$u" || true
+          done
+
+  # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
+  # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
+  # Three jobs by test class (plus plan-small), run in parallel: the suite is about 22 minutes of tests plus the build, which left no room under one 30-minute cap (a failed
+  # run at 29m54s was a real test failure after 27 minutes, not a hang). The "plan" shard names the planner and the two slowest classes; "rest" is every
+  # other class (-skip-testing of the same list), so a class added later lands in "rest" and no test is left out of both.
+  ui-tests:
+    name: ui-tests (${{ matrix.shard }})
+    if: github.event.action != 'labeled'
+    # The runner job picks the self-hosted Mac or xcode-27 (docs/IOS_SELF_HOSTED_RUNNER.md).
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.label }}
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
         include:
           - shard: plan
-            check: ui-tests (plan)
             select: >-
               -only-testing:RivoltUITests/PlanSheetUITests
               -only-testing:RivoltUITests/PlannerLayerPinsUITests
@@ -195,14 +361,12 @@ jobs:
           # The planner sheet on the smallest supported phone (iPhone 17e), where the sheet's chips and the (i) have the least room. Only the two
           # planner classes: the rest of the suite does not depend on the screen's height.
           - shard: plan-small
-            check: ui-tests (plan-small)
             device: iPhone 17e
             select: >-
               -only-testing:RivoltUITests/PlanSheetUITests
               -only-testing:RivoltUITests/PlannerLayerPinsUITests
           # The other planner-side classes (17 tests), split off "rest" because rest (47 tests) ran 32 minutes of tests on the runner and hit the step cap.
           - shard: planner-more
-            check: ui-tests (planner-more)
             select: >-
               -only-testing:RivoltUITests/PlannerWeatherLabelsUITests
               -only-testing:RivoltUITests/ForecastRadarUITests
@@ -211,8 +375,6 @@ jobs:
               -only-testing:RivoltUITests/TripReceiptUITests
               -only-testing:RivoltUITests/ShareMapToggleUITests
           - shard: rest
-            check: build-test
-            unit: true
             select: >-
               -skip-testing:RivoltUITests/PlanSheetUITests
               -skip-testing:RivoltUITests/PlannerLayerPinsUITests
@@ -308,64 +470,6 @@ jobs:
             udid=$(xcrun simctl create "$name" "$dt" "$rt")
           fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
-
-      # build-test only: the unit tests (RivoltTests) and the Now card renders, before the UI tests reuse the same build.
-      - name: Unit tests
-        if: matrix.unit
-        env:
-          # Seen by the tests as SNAPSHOT_DIR: the Now card renders land here.
-          TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
-        run: |
-          set -euo pipefail
-          xcodebuild test \
-            -project ios/Rivolt.xcodeproj \
-            -scheme Rivolt \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath "$RUNNER_TEMP/ios.xcresult" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            -quiet
-
-      - name: Unit test summary (fail if no tests ran)
-        if: always() && steps.sim.outcome == 'success' && matrix.unit
-        run: |
-          set -euo pipefail
-          # -quiet hides the per-test lines; the result bundle has the counts.
-          xcrun xcresulttool get test-results summary \
-            --path "$RUNNER_TEMP/ios.xcresult" --compact > "$RUNNER_TEMP/unit-summary.json"
-          jq '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/unit-summary.json"
-          # Failures and what they said, so a red run is readable without
-          # downloading the result bundle (nobody has Xcode locally).
-          jq -r '.testFailures[]? | "FAILED \(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/unit-summary.json"
-          xcrun xcresulttool get test-results tests --path "$RUNNER_TEMP/ios.xcresult" --compact \
-            | jq -r '.. | objects | select(.result? == "Failed" and .nodeType? == "Test Case") | "case: \(.name)"' || true
-          total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/unit-summary.json")
-          if [ "${total:-0}" -lt 1 ]; then
-            echo "no tests ran"; exit 1
-          fi
-          {
-            echo "### iOS unit tests"
-            jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$RUNNER_TEMP/unit-summary.json"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload the UI snapshots
-        if: always() && steps.sim.outcome == 'success' && matrix.unit
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ios-snapshots
-          path: ${{ runner.temp }}/snapshots
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Upload the unit test result bundle
-        if: failure() && matrix.unit
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ios-xcresult
-          path: ${{ runner.temp }}/ios.xcresult
-          retention-days: 7
 
       - name: UI tests
         # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 35 (the step takes 15 to 19 minutes on green runs), so the summary step

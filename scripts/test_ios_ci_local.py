@@ -44,9 +44,8 @@ class T(unittest.TestCase):
             self.skipTest("no yq")
         w = json.loads(subprocess.check_output(["yq", "-o=json", ".", os.path.join(ROOT, ".github/workflows/ios.yml")]))
         names = [c[0] for c in r.checks(w)]
-        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (planner-more)", "ui-tests (plan-small)"):
+        for n in ("build-test", "unit-tests-ios-26-compat", "ui-tests (plan)", "ui-tests (rest)"):
             self.assertIn(n, names)
-        self.assertNotIn("ui-tests (rest)", names)   # folded into build-test
         self.assertNotIn("tools", names)
         self.assertNotIn("screenshots", names)
         self.assertNotIn("appstore", names)
@@ -113,19 +112,11 @@ class T(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(os.path.exists(marker))
 
-    def test_matrix_only_and_self_hosted_steps(self):
-        unit, cleanup = os.path.join(self.tmp, "unit"), os.path.join(self.tmp, "cleanup")
-        steps = [{"name": "Unit", "if": "matrix.unit", "run": f"touch {unit}"},
-                 {"name": "Unit summary", "if": "always() && steps.sim.outcome == 'success' && matrix.unit", "run": "false"},
-                 {"name": "Delete sim", "if": "always() && runner.environment == 'self-hosted'", "run": f"touch {cleanup}"}]
-        rc, _ = self.go(wf(steps))
+    def test_self_hosted_cleanup_is_skipped(self):
+        marker = os.path.join(self.tmp, "cleanup")
+        rc, _ = self.go(wf([{"name": "Delete sim", "if": "always() && runner.environment == 'self-hosted'", "run": f"touch {marker}"}]))
         self.assertEqual(rc, 0)
-        self.assertFalse(os.path.exists(unit))
-        self.assertFalse(os.path.exists(cleanup))
-        w = wf(steps)
-        w["jobs"]["j"]["strategy"]["matrix"]["include"][0]["unit"] = True
-        self.go(w)
-        self.assertTrue(os.path.exists(unit))
+        self.assertFalse(os.path.exists(marker))
 
     def test_secrets_not_passed_to_steps(self):
         os.environ["GH_TOKEN"] = "sekrit-value"
