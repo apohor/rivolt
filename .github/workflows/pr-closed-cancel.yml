@@ -1,0 +1,40 @@
+name: pr-closed-cancel
+
+# When a PR merges or closes, its runs still in flight are of no use: the PR's checks no longer gate anything, and main's own push run
+# tests the merged result. Without this they ran to the end (#2801's iOS run held four macOS runners for half an hour after the merge).
+# Cancels every pull_request run of the PR's head branch that is queued or running, from any workflow. Same-repo branches only: a fork
+# PR's token cannot cancel runs.
+on:
+  pull_request:
+    types: [closed]
+
+permissions:
+  actions: write
+
+jobs:
+  cancel:
+    name: cancel
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Cancel the PR's runs in flight
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR: ${{ github.event.pull_request.number }}
+          SELF: ${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          n=0
+          for status in queued in_progress waiting pending requested; do
+            ids=$(gh api -X GET "repos/$REPO/actions/runs" -f event=pull_request -f branch="$BRANCH" -f status="$status" -f per_page=100 \
+              --jq ".workflow_runs[] | select(.id != $SELF) | select((.pull_requests | length) == 0 or any(.pull_requests[]; .number == $PR)) | .id")
+            for id in $ids; do
+              echo "cancelling run $id ($status)"
+              gh api -X POST "repos/$REPO/actions/runs/$id/cancel" >/dev/null || echo "  could not cancel $id (already finished?)"
+              n=$((n + 1))
+            done
+          done
+          echo "cancelled $n run(s) of PR #$PR"

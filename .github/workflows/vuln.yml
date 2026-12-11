@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same PR cancels the run in flight. The weekly and manual runs are never cancelled.
+concurrency:
+  group: vuln-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   govulncheck:
     name: govulncheck
