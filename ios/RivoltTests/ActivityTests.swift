@@ -347,7 +347,7 @@ final class ActivityWordingTests: XCTestCase {
         XCTAssertEqual(home["energy"]?.value, "40.1")
         XCTAssertEqual(home["power"]?.value, "11.4")
         XCTAssertEqual(home["cost"]?.value, "$5.21")
-        XCTAssertEqual(home["cost"]?.hint, "at your own rate")
+        XCTAssertEqual(home["cost"]?.hint, "your rate")
         let away = Dictionary(uniqueKeysWithValues: ActivityLogic.tiles(try XCTUnwrap(r.charges.first { $0.id == "chg-away-1" })).map { ($0.id, $0) })
         XCTAssertEqual(away["cost"]?.value, "—")
         XCTAssertEqual(away["cost"]?.hint, "price unknown")

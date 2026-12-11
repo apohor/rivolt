@@ -114,7 +114,7 @@ jobs:
             for attempt in 1 2 3; do
               xcrun simctl launch --terminate-running-process "$udid" "$bid" "$@" || { echo "launch failed: $name $mode"; failed=1; return; }
               # The sample truck's answers come over the network, and a detail screen loads its charts after that.
-              case "$name" in now|drive|charge) sleep 110 ;; *) sleep 40 ;; esac
+              case "$name" in now|drive|charge|plan) sleep 110 ;; *) sleep 40 ;; esac
               for try in 1 2 3; do
                 xcrun simctl io "$udid" screenshot "$out" || true
                 [ -f "$out" ] && [ "$(stat -f%z "$out")" -gt 20000 ] && break
@@ -130,7 +130,7 @@ jobs:
             sleep 70
           }
           for mode in dark light; do
-            for name in now money drive charge truck; do shoot "$name" "$mode" -rivolt-store-shot "$name"; done
+            for name in plan money now drive charge truck; do shoot "$name" "$mode" -rivolt-store-shot "$name"; done
             shoot trust "$mode" -rivolt-preview signin
           done
           ls -l "$RUNNER_TEMP/raw"

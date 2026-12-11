@@ -288,7 +288,7 @@ extension ActivityLogic {
         case .missing: out.append(KpiTile(id: "cost", label: "Cost", value: "—", unit: "", hint: line.text == "Unpriced" ? "price unknown" : line.text))
         case .estimate: out.append(KpiTile(id: "cost", label: "Cost", value: line.text.replacingOccurrences(of: " (estimate)", with: ""), unit: "", hint: "estimate"))
         case .free: out.append(KpiTile(id: "cost", label: "Cost", value: "Free", unit: "", hint: nil))
-        case .billed: out.append(KpiTile(id: "cost", label: "Cost", value: line.text, unit: "", hint: c.costSourceEffective == "rivian" ? "billed" : "at your own rate"))
+        case .billed: out.append(KpiTile(id: "cost", label: "Cost", value: line.text, unit: "", hint: c.costSourceEffective == "rivian" ? "billed" : "your rate"))
         }
         return out
     }

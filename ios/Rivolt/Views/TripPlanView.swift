@@ -75,7 +75,7 @@ struct TripPlanView: View {
                         if state.isDemo {
                             // The demo plans nothing and saves nothing: it shows the sample trips, as the web's /sample-trips does.
                             DemoTripsList(model: demoTrips, plan: model)
-                            TripPlanResult(model: model, metric: NowFormat.usesMetric)
+                            TripPlanResult(model: model, metric: NowFormat.usesMetric).id("plan-result")
                         } else {
                             if editing, model.plan != nil {
                                 Button { editing = false } label: { Label("Back to the map", systemImage: "map") }.buttonStyle(ThemeSecondaryButtonStyle())
@@ -101,6 +101,14 @@ struct TripPlanView: View {
                 }
                 // A plan that arrives (planned, or a saved trip opened) goes back to the map.
                 .onChange(of: model.state) { _, new in if case .planned = new { editing = false } }
+                // App Store screenshots only: open a sample trip with a charging stop and bring its map and plan to the top.
+                .task(id: demoTrips.phase) {
+                    guard StoreShots.name == "plan", case .loaded(let presets) = demoTrips.phase, demoTrips.openedID == nil,
+                          let trip = StoreShots.planTrip(presets) else { return }
+                    await demoTrips.open(trip, source: state.client, on: model)
+                    try? await Task.sleep(nanoseconds: 3_000_000_000)
+                    proxy.scrollTo("plan-result", anchor: .top)
+                }
             }
     }
 }
