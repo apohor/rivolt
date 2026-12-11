@@ -115,7 +115,12 @@ html[data-theme="light"] [data-admin-frame] {
   color: var(--adm-dim);
   background: var(--adm-panel);
   white-space: nowrap;
+  /* A chip never runs past its card or the screen: a long pod name ("streaming · rivolt-preview-ingest-b57b79cbb-zgx66") or the header's
+     dev version (v1.6.0-dev.2+sha-af34146) at phone width ran 24 to 40 px past the edge (Dec 11). Short chips stay one line. */
+  max-width: 100%;
+  min-width: 0;
 }
+.adm-chip:where(:not(button)) { white-space: normal; overflow-wrap: anywhere; }
 
 .adm-nav a {
   display: block;
