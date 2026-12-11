@@ -105,7 +105,7 @@ struct SettingsView: View {
     /// The truck the vehicle and notification settings are for.
     var vehicleID: String?
 
-    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.system
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.defaultChoice
     @State private var showDelete = false
     @State private var plan: PlanState = .off
     /// The account is on the free tier (or lapsed) whether or not this build bills: the server limits it either way.

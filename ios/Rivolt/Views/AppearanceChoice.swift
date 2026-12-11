@@ -1,11 +1,15 @@
 import SwiftUI
 
-/// The account menu's Appearance switch: follow the phone, or stay light or dark. Saved on this iPhone only.
+/// The account menu's Appearance switch: follow the phone, or stay light or dark. Saved on this iPhone only. Dark until the user picks
+/// another (Auto is saved as "system", so a phone that chose it keeps following the system).
 /// The widgets and the Live Activity follow the system appearance (iOS gives them no app-side override).
 enum AppearanceChoice: String, CaseIterable, Identifiable {
     case system, light, dark
 
     static let storageKey = "rivolt.appearance"
+
+    /// The appearance before the user picks one. iOS only: the web keeps Auto as its default (web/src/lib/theme.ts).
+    static let defaultChoice = AppearanceChoice.dark
 
     var id: String { rawValue }
 
@@ -38,7 +42,7 @@ enum AppearanceChoice: String, CaseIterable, Identifiable {
 
 /// Auto / Light / Dark as one segmented control, shown only with the theme switch (design_preview key theme_switch); where the text is too large for three segments it becomes a menu.
 struct AppearancePicker: View {
-    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.system
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.defaultChoice
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -63,7 +67,7 @@ struct AppearancePicker: View {
 /// The chosen appearance, applied live. A sheet is its own presentation and does not always take a change made under it from the app
 /// root's `preferredColorScheme`, so the root and every sheet (and what a sheet pushes) read the same setting through this one modifier.
 private struct FollowsAppearance: ViewModifier {
-    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.system
+    @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.defaultChoice
 
     func body(content: Content) -> some View {
         content.preferredColorScheme(appearance.scheme)
