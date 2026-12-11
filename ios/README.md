@@ -88,6 +88,10 @@ CI also launches the app with `-rivolt-preview <prompt|notifications|notificatio
 (fixed screens, no network) and uploads simulator screenshots in light and dark
 as the `ios-screenshots` artifact.
 
+App Store screenshots come from the `ios-store-screenshots` workflow (label `store-shots` on a PR, or run it by hand). When the GitHub
+macOS runners queue, `ios/tools/capture-local.sh OUT_DIR` makes the same set on a Mac (same build, launch arguments, waits and framing);
+`ios/store/asc_listing.py --shots-dir OUT_DIR/store` reads the 6.9 inch set from there. Open every picture before any upload.
+
 ## QA sign-in (simulator, preview server only)
 
 A Debug build (the `QA_SIGNIN` flag, set in the Debug configuration only) signs in without the browser when the launch environment has
