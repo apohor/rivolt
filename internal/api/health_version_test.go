@@ -16,6 +16,9 @@ func TestEffectiveVersion(t *testing.T) {
 		{"preview sha tag", stamp, "sha-6dc87c0", stamp},
 		{"branch tag", stamp, "main", stamp},
 		{"latest tag", stamp, "latest", stamp},
+		// a notes-only commit's image is its parent's retagged: the stamp names the deployed commit
+		{"reused image, sha tag of another commit", stamp, "sha-aaaaaaa", "v0.35.0-dev.24+sha-aaaaaaa"},
+		{"reused image, stamp without a sha", "v0.35.0-dev.24", "sha-aaaaaaa", "v0.35.0-dev.24"},
 		// no stamp: any podinfo tag beats "dev"
 		{"unstamped build, sha tag", "dev", "sha-6dc87c0", "sha-6dc87c0"},
 		{"empty build, sha tag", "", "sha-6dc87c0", "sha-6dc87c0"},

@@ -1691,7 +1691,8 @@ jobs:
           set -euo pipefail
           src="${IMAGE}:sha-${PARENT:0:7}"; dst="${IMAGE}:sha-${SHA:0:7}"
           docker buildx imagetools inspect "$src" >/dev/null
-          docker buildx imagetools create --tag "$dst" "$src"
+          # --prefer-index=false: copy the manifest as it is. The default wraps a single manifest in a new index, whose digest differs.
+          docker buildx imagetools create --prefer-index=false --tag "$dst" "$src"
           a=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}')
           b=$(docker buildx imagetools inspect "$dst" --format '{{json .Manifest.Digest}}')
           [ -n "$a" ] && [ "$a" = "$b" ] || { echo "::error::$dst is not the same manifest as $src ($a vs $b)"; exit 1; }

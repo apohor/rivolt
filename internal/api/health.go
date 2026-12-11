@@ -143,6 +143,14 @@ func effectiveVersion(build, podTag string) string {
 		return podTag
 	case build == "" || build == "dev":
 		return podTag
+	case strings.HasPrefix(podTag, "sha-") && !strings.Contains(build, podTag):
+		// A commit-tagged image whose stamp names another commit: a notes-only commit's image is its parent's, retagged to this commit
+		// (build.yml reuse-image). The stamp's commit is rewritten to the one deployed, so the preview canary check (the version must
+		// contain the rolled sha-<7> tag) and the footer name the commit the pod was rolled to.
+		if i := strings.LastIndex(build, "+sha-"); i >= 0 {
+			return build[:i+1] + podTag
+		}
+		return build
 	default:
 		return build
 	}
