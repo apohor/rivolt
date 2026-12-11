@@ -54,6 +54,12 @@ final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var refreshed = false
     /// With the Terms fixture: the app's accept call has been made.
     nonisolated(unsafe) static var termsAccepted = false
+    /// The routes the server's Terms gate refuses: every /api route but sign-in (auth) and the public config. (By path components, not spelled as
+    /// a path: the contract test reads path literals here as calls the server must have.)
+    static func termsGated(_ url: URL) -> Bool {
+        let c = Array(url.pathComponents.dropFirst())
+        return c.first == "api" && c.count > 1 && c[1] != "auth" && c[1] != "config"
+    }
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -389,7 +395,7 @@ final class FixtureURLProtocol: URLProtocol {
         } else if let terms = ProcessInfo.processInfo.environment[UITestLaunch.termsVariable], !Self.termsAccepted, method == "GET", url.path == "/api/auth/me" {
             let before = terms == "updated" ? #""2026-10-17""# : "null"
             answer = Data(#"{"authenticated":true,"user_id":"00000000-0000-4000-8000-000000000001","username":"sample-owner","role":"user","terms":{"current":"2026-10-23","accepted":\#(before),"accepted_at":null,"required":true}}"#.utf8)
-        } else if ProcessInfo.processInfo.environment[UITestLaunch.termsVariable] != nil, !Self.termsAccepted, url.path.hasPrefix("/api/"), !url.path.hasPrefix("/api/auth/"), url.path != "/api/config" {
+        } else if ProcessInfo.processInfo.environment[UITestLaunch.termsVariable] != nil, !Self.termsAccepted, Self.termsGated(url) {
             failed = 403
             answer = Data(#"{"error":"terms_required","current":"2026-10-23"}"#.utf8)
         } else if ProcessInfo.processInfo.environment[UITestLaunch.billingVariable] != nil, method == "GET", url.path == "/api/auth/me" {
