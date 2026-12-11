@@ -112,6 +112,12 @@ class T(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertTrue(os.path.exists(marker))
 
+    def test_self_hosted_cleanup_is_skipped(self):
+        marker = os.path.join(self.tmp, "cleanup")
+        rc, _ = self.go(wf([{"name": "Delete sim", "if": "always() && runner.environment == 'self-hosted'", "run": f"touch {marker}"}]))
+        self.assertEqual(rc, 0)
+        self.assertFalse(os.path.exists(marker))
+
     def test_secrets_not_passed_to_steps(self):
         os.environ["GH_TOKEN"] = "sekrit-value"
         self.addCleanup(lambda: os.environ.pop("GH_TOKEN", None))
