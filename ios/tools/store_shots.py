@@ -48,9 +48,9 @@ TITLE_BOTTOM_PT = 196
 FOOTER = "Sample truck, generated data"
 PALETTE = {
     "dark": {"canvas": (11, 15, 21), "text": (245, 245, 245), "muted": (146, 146, 146), "accent": (94, 233, 181),
-             "bezel": (30, 35, 44), "edge": (64, 71, 84), "shadow": (0, 0, 0, 170), "glow": 46},
+             "bezel": (30, 35, 44), "edge": (64, 71, 84), "shadow": (0, 0, 0, 170), "glow": 46, "on_accent": (11, 15, 21)},
     "light": {"canvas": (233, 236, 241), "text": (23, 23, 23), "muted": (99, 99, 99), "accent": (0, 106, 73),
-              "bezel": (24, 27, 33), "edge": (200, 205, 214), "shadow": (20, 30, 40, 90), "glow": 30},
+              "bezel": (24, 27, 33), "edge": (200, 205, 214), "shadow": (20, 30, 40, 90), "glow": 30, "on_accent": (255, 255, 255)},
 }
 
 
@@ -254,13 +254,14 @@ def label(d, text, fnt, y, W, pal):
 
 
 def pro_tag(d, fnt, y, W, pal):
-    """A "Pro" pill in the accent colour, centred. Returns the y below it."""
+    """A "Pro" pill in the accent colour, centred, its text in the palette's on-accent colour (contrast about 12:1 dark, 6.6:1
+    light; the light page colour on the light accent would be about 3:1). Returns the y below it."""
     tf = font("Geist-SemiBold.ttf", fnt.size * 1.25)
     tw = d.textlength("Pro", font=tf)
     pw, ph = tw + fnt.size * 1.6, tf.size * 1.6
     x = (W - pw) / 2
     d.rounded_rectangle((x, y, x + pw, y + ph), radius=ph / 2, fill=pal["accent"])
-    d.text(((W - tw) / 2, y + (ph - tf.size) / 2 - tf.size * 0.08), "Pro", font=tf, fill=pal["canvas"])
+    d.text(((W - tw) / 2, y + (ph - tf.size) / 2 - tf.size * 0.08), "Pro", font=tf, fill=pal["on_accent"])
     return y + ph + fnt.size * 0.9
 
 
