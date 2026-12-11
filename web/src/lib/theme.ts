@@ -45,7 +45,70 @@ export function readThemeChoice(): ThemeChoice {
   }
 }
 
-export function writeThemeChoice(c: ThemeChoice) {
+// Where the circle starts: the centre of the control that was used.
+export type RevealOrigin = { x: number; y: number };
+
+export function originOf(el: Element | null | undefined): RevealOrigin | undefined {
+  if (!el) return undefined;
+  const r = el.getBoundingClientRect();
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+}
+
+export const REVEAL_MS = 450;
+
+// revealRadius: the circle must reach the farthest corner from the origin.
+export function revealRadius(o: RevealOrigin, w: number, h: number): number {
+  return Math.hypot(Math.max(o.x, w - o.x), Math.max(o.y, h - o.y));
+}
+
+type ViewTransitionDoc = Document & {
+  startViewTransition?: (cb: () => void) => { ready: Promise<void>; finished: Promise<void>; updateCallbackDone?: Promise<void> };
+};
+
+// runThemeSwitch: run `change` (which flips the theme) inside a circular reveal from `origin`
+// with the View Transitions API. Without the API, without an origin, on the admin site or with
+// Reduce Motion, `change` simply runs and the switch is instant. A second switch while one is
+// playing skips the first to its end state, so nothing is left half-done.
+export function runThemeSwitch(change: () => void, origin?: RevealOrigin): Promise<void> {
+  const doc = typeof document === "undefined" ? undefined : (document as ViewTransitionDoc);
+  const reduced = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  if (!doc || !doc.startViewTransition || !origin || reduced || isAdminHost(location.hostname)) {
+    change();
+    return Promise.resolve();
+  }
+  let t: ReturnType<NonNullable<ViewTransitionDoc["startViewTransition"]>>;
+  try {
+    t = doc.startViewTransition(change);
+  } catch {
+    change();
+    return Promise.resolve();
+  }
+  const r = revealRadius(origin, window.innerWidth, window.innerHeight);
+  void t.ready
+    .then(() => {
+      document.documentElement.animate(
+        { clipPath: [`circle(0px at ${origin.x}px ${origin.y}px)`, `circle(${r}px at ${origin.x}px ${origin.y}px)`] },
+        { duration: REVEAL_MS, easing: "cubic-bezier(0.22, 1, 0.36, 1)", pseudoElement: "::view-transition-new(root)" },
+      );
+    })
+    .catch(() => {
+      /* skipped by a newer switch: the theme is already applied */
+    });
+  // Resolves once the new theme is applied (the transition has taken its snapshot), not at the end of the animation.
+  return t.updateCallbackDone ?? Promise.resolve();
+}
+
+export function writeThemeChoice(c: ThemeChoice, origin?: RevealOrigin): Promise<void> {
+  const apply = () => {
+    if (typeof window !== "undefined" && window.matchMedia && !isAdminHost(location.hostname)) {
+      applyTheme(resolveLight(c, window.matchMedia("(prefers-color-scheme: light)").matches));
+    }
+    store(c);
+  };
+  return runThemeSwitch(apply, origin);
+}
+
+function store(c: ThemeChoice) {
   try {
     if (c === "system") window.localStorage.removeItem(THEME_KEY);
     else window.localStorage.setItem(THEME_KEY, c);
@@ -62,14 +125,14 @@ export function resolveLight(choice: ThemeChoice, osPrefersLight: boolean): bool
 
 // useThemeChoice reads and sets the choice; every user of it (the
 // Settings control and the applier) stays in sync.
-export function useThemeChoice(): [ThemeChoice, (c: ThemeChoice) => void] {
+export function useThemeChoice(): [ThemeChoice, (c: ThemeChoice, origin?: RevealOrigin) => Promise<void>] {
   const [choice, setChoice] = useState<ThemeChoice>(() => readThemeChoice());
   useEffect(() => {
     const on = (e: Event) => setChoice((e as CustomEvent<ThemeChoice>).detail ?? readThemeChoice());
     window.addEventListener(CHANGE_EVENT, on);
     return () => window.removeEventListener(CHANGE_EVENT, on);
   }, []);
-  const set = useCallback((c: ThemeChoice) => writeThemeChoice(c), []);
+  const set = useCallback((c: ThemeChoice, origin?: RevealOrigin) => writeThemeChoice(c, origin), []);
   return [choice, set];
 }
 

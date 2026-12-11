@@ -49,7 +49,7 @@ import { PrimaryVehicleCard } from "../components/PrimaryVehicleCard";
 import { DeleteHistoryCard } from "../components/DeleteHistoryCard";
 import { SignOutButton } from "../components/SignOutButton";
 import { track } from "../lib/track";
-import { useThemeChoice, type ThemeChoice } from "../lib/theme";
+import { originOf, useThemeChoice, type ThemeChoice } from "../lib/theme";
 import { useImpersonationTarget } from "../lib/impersonation";
 import {
   setTemperatureUnit,
@@ -2164,7 +2164,7 @@ export function AppearanceCard() {
             type="button"
             role="radio"
             aria-checked={choice === o.key}
-            onClick={() => setChoice(o.key)}
+            onClick={(e) => setChoice(o.key, originOf(e.currentTarget))}
             className={`rounded-md px-3 py-1.5 ${choice === o.key ? "bg-neutral-800 text-neutral-100" : "text-neutral-400 hover:text-neutral-100"}`}
           >
             {o.label}

@@ -23,7 +23,7 @@ describe("rememberAppSeen", () => {
   });
 });
 
-import { beforeEach, vi } from "vitest";
+import { afterEach, beforeEach, vi } from "vitest";
 import { readThemeChoice, resolveLight, THEME_KEY, writeThemeChoice } from "./theme";
 
 describe("theme choice", () => {
@@ -55,5 +55,68 @@ describe("theme choice", () => {
     expect(resolveLight("dark", true)).toBe(false);
     expect(resolveLight("system", true)).toBe(true);
     expect(resolveLight("system", false)).toBe(false);
+  });
+});
+
+import { originOf, revealRadius, runThemeSwitch } from "./theme";
+
+describe("circular reveal", () => {
+  const mm = (reduced: boolean) =>
+    vi.stubGlobal("matchMedia", (q: string) => ({ matches: reduced && q.includes("reduced-motion"), addEventListener() {}, removeEventListener() {} }));
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    delete (document as unknown as Record<string, unknown>).startViewTransition;
+  });
+
+  it("radius reaches the farthest corner", () => {
+    expect(revealRadius({ x: 0, y: 0 }, 300, 400)).toBe(500);
+    expect(revealRadius({ x: 300, y: 400 }, 300, 400)).toBe(500);
+  });
+
+  it("origin is the centre of the control", () => {
+    const el = document.createElement("button");
+    el.getBoundingClientRect = () => ({ left: 10, top: 20, width: 30, height: 40 }) as DOMRect;
+    expect(originOf(el)).toEqual({ x: 25, y: 40 });
+    expect(originOf(null)).toBeUndefined();
+  });
+
+  it("switches instantly without the API", () => {
+    mm(false);
+    const change = vi.fn();
+    runThemeSwitch(change, { x: 1, y: 1 });
+    expect(change).toHaveBeenCalledOnce();
+  });
+
+  it("switches instantly with Reduce Motion even when supported", () => {
+    mm(true);
+    const start = vi.fn();
+    (document as unknown as Record<string, unknown>).startViewTransition = start;
+    const change = vi.fn();
+    runThemeSwitch(change, { x: 1, y: 1 });
+    expect(start).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledOnce();
+  });
+
+  it("uses a view transition when supported and motion is allowed", () => {
+    mm(false);
+    const change = vi.fn();
+    const start = vi.fn((cb: () => void) => {
+      cb();
+      return { ready: Promise.resolve(), finished: Promise.resolve() };
+    });
+    (document as unknown as Record<string, unknown>).startViewTransition = start;
+    runThemeSwitch(change, { x: 1, y: 1 });
+    expect(start).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenCalledOnce();
+  });
+
+  it("falls back to instant when no origin (keyboard-less programmatic change)", () => {
+    mm(false);
+    const start = vi.fn();
+    (document as unknown as Record<string, unknown>).startViewTransition = start;
+    const change = vi.fn();
+    runThemeSwitch(change);
+    expect(start).not.toHaveBeenCalled();
+    expect(change).toHaveBeenCalledOnce();
   });
 });

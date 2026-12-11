@@ -102,3 +102,38 @@ test("header switch: one tap sets the theme, stays in sync with Settings, fits a
   await page.screenshot({ path: path.join(SHOTS, "theme-header-cycle-130.png") });
   await ctx.close();
 });
+
+// Circular reveal: the toggle plays a view transition when the browser has one and motion is
+// allowed; the end state is the same either way.
+for (const reduce of [false, true]) {
+  test(`header toggle · reduced motion ${reduce} · reveal ${reduce ? "off" : "on when supported"} @webkit`, async ({ browser }) => {
+    const ctx = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      colorScheme: "dark",
+      reducedMotion: reduce ? "reduce" : "no-preference",
+    });
+    const page = await ctx.newPage();
+    await stubApi(page);
+    await page.addInitScript(() => {
+      (window as unknown as { __vt: number }).__vt = 0;
+      const d = document as unknown as { startViewTransition?: (cb: () => void) => unknown };
+      const orig = d.startViewTransition?.bind(document);
+      if (orig) {
+        d.startViewTransition = (cb) => {
+          (window as unknown as { __vt: number }).__vt++;
+          return orig(cb);
+        };
+      }
+    });
+    await page.goto("/settings");
+    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await page.locator("[data-theme-switch]").getByRole("radio", { name: "Light" }).click();
+    await expect(html(page)).toHaveAttribute("data-theme", "light");
+    const supported = await page.evaluate(() => typeof document.startViewTransition === "function");
+    const used = await page.evaluate(() => (window as unknown as { __vt: number }).__vt);
+    expect(used).toBe(!reduce && supported ? 1 : 0);
+    await page.locator("[data-theme-switch]").getByRole("radio", { name: "Dark" }).click();
+    await expect(html(page)).not.toHaveAttribute("data-theme", "light");
+    await ctx.close();
+  });
+}
