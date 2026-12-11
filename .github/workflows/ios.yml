@@ -20,11 +20,13 @@ on:
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
+      - "scripts/ios-ci.sh"
   push:
     branches: [main]
     paths:
       - "ios/**"
       - ".github/workflows/ios.yml"
+      - "scripts/ios-ci.sh"
   workflow_dispatch:
 
 permissions:
@@ -96,7 +98,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -122,6 +124,7 @@ jobs:
       - name: Unit tests (RivoltTests only)
         run: |
           set -euo pipefail
+          scripts/ios-ci.sh resolve Rivolt
           xcodebuild test \
             -project ios/Rivolt.xcodeproj \
             -scheme Rivolt \
@@ -201,7 +204,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -235,6 +238,7 @@ jobs:
           TEST_RUNNER_SNAPSHOT_DIR: ${{ runner.temp }}/snapshots
         run: |
           set -euo pipefail
+          scripts/ios-ci.sh resolve Rivolt
           xcodebuild test \
             -project ios/Rivolt.xcodeproj \
             -scheme Rivolt \
@@ -302,7 +306,7 @@ jobs:
     name: ui-tests (${{ matrix.shard }})
     if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -390,7 +394,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -414,66 +418,26 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: UI tests
-        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 35 (the step takes 15 to 19 minutes on green runs), so the summary step
-        # below still runs and a stuck shard no longer holds a PR for an hour (#2410: ui-tests (plan) ran 50 minutes).
-        timeout-minutes: 35
-        run: |
-          set -euo pipefail
-          xcodebuild test \
-            -project ios/Rivolt.xcodeproj \
-            -scheme RivoltUITests \
-            -test-timeouts-enabled YES \
-            -default-test-execution-time-allowance 240 \
-            -maximum-test-execution-time-allowance 240 \
-            -retry-tests-on-failure \
-            -test-iterations 2 \
-            -destination "id=${{ steps.sim.outputs.udid }}" \
-            -resultBundlePath "$RUNNER_TEMP/ui.xcresult" \
-            -derivedDataPath "$RUNNER_TEMP/dd" \
-            ${{ matrix.select }} \
-            CODE_SIGN_STYLE=Manual \
-            CODE_SIGN_IDENTITY=- \
-            DEVELOPMENT_TEAM= \
-            -quiet
+        # A test that hangs fails by name after 4 minutes (the longest here takes about 40 s), and the step as a whole after 42 (about 20 on green
+        # runs, plus room for the failed tests' second run on a fresh simulator: scripts/ios-ci.sh says when and why), so the summary step below
+        # still runs and a stuck shard no longer holds a PR for an hour (#2410: ui-tests (plan) ran 50 minutes).
+        timeout-minutes: 42
+        run: scripts/ios-ci.sh ui-tests "${{ steps.sim.outputs.udid }}" ${{ matrix.select }}
 
       - name: Test summary (fail if no tests ran)
         if: always() && steps.sim.outcome == 'success'
-        run: |
-          set -euo pipefail
-          # Name every failed test even when xcodebuild died after a long run and left a thin bundle (run 44838705727: "TEST FAILED" and no
-          # name). Each read is tolerant: a bundle that cannot be read must say so, not end the step before the names are printed.
-          bundle="$RUNNER_TEMP/ui.xcresult"
-          if ! xcrun xcresulttool get test-results summary --path "$bundle" --compact > "$RUNNER_TEMP/summary.json"; then
-            echo "the result bundle could not be read (xcodebuild died before finishing it?)"; ls -la "$bundle" || true; exit 1
-          fi
-          jq '{result, totalTestCount, passedTests, failedTests, skippedTests}' "$RUNNER_TEMP/summary.json"
-          jq -r '.testFailures[]? | "FAILED \(.testIdentifierString // .testName): \(.failureText)"' "$RUNNER_TEMP/summary.json"
-          # Anything not Passed or Skipped in the test tree, with the failure text under it.
-          xcrun xcresulttool get test-results tests --path "$bundle" --compact \
-            | jq -r '.. | objects | select(.nodeType? == "Test Case" and (.result? != "Passed") and (.result? != "Skipped")) | "case \(.result // "no result"): \(.nodeIdentifier // .name)"' || true
-          # Build and runner-level problems (crash, launch failure, timeout) that belong to no single test.
-          xcrun xcresulttool get build-results --path "$bundle" --compact \
-            | jq -r '(.errors[]?, (.warnings[]? | select(.message | test("crash|timed out|Timed out|failed to launch|Failed to launch|Lost connection")))) | "runner: \(.message)"' || true
-          total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
-          if [ "${total:-0}" -lt 1 ]; then echo "no UI tests ran"; exit 1; fi
-          # A test that failed its first run and passed the retry (-retry-tests-on-failure: one retry, no more) is a pass for the job and a flake for
-          # us: name it here and in the job summary so the flaky list can be counted run by run.
-          xcrun xcresulttool get test-results tests --path "$bundle" --compact \
-            | jq -r '.. | objects | select(.nodeType? == "Test Case" and .result? == "Passed" and ([.. | objects | select(.nodeType? == "Repetition" and .result? == "Failed")] | length) > 0) | .nodeIdentifier // .name' \
-            > "$RUNNER_TEMP/retried.txt" || true
-          if [ -s "$RUNNER_TEMP/retried.txt" ]; then echo "passed on retry: $(paste -sd, "$RUNNER_TEMP/retried.txt")"; fi
-          {
-            echo "### iOS UI tests (${{ matrix.shard }})"
-            jq -r '"\(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped (\(.totalTestCount) total)"' "$RUNNER_TEMP/summary.json"
-            if [ -s "$RUNNER_TEMP/retried.txt" ]; then echo; echo "Passed on retry (flaky):"; sed 's/^/- /' "$RUNNER_TEMP/retried.txt"; fi
-          } >> "$GITHUB_STEP_SUMMARY"
+        # Names every failed test even when xcodebuild died after a long run and left a thin bundle (run 44838705727: "TEST FAILED" and no
+        # name), and every flake: passed on xcodebuild's retry, or failed and then passed on the fresh simulator.
+        run: scripts/ios-ci.sh ui-summary "${{ matrix.shard }}"
 
       - name: Upload the result bundle
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: ios-ui-xcresult-${{ matrix.shard }}
-          path: ${{ runner.temp }}/ui.xcresult
+          path: |
+            ${{ runner.temp }}/ui.xcresult
+            ${{ runner.temp }}/ui-again.xcresult
           retention-days: 7
 
       - name: Save the build cache (main)
@@ -541,7 +505,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
@@ -695,7 +659,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
-          curl -sSfL -o xcodegen.zip \
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 -o xcodegen.zip \
             "https://github.com/yonaskolb/XcodeGen/releases/download/${XCODEGEN_VERSION}/xcodegen.zip"
           echo "${XCODEGEN_SHA256}  xcodegen.zip" | shasum -a 256 -c -
           unzip -q xcodegen.zip
