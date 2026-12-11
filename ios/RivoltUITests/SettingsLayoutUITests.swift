@@ -52,8 +52,8 @@ final class SettingsLayoutUITests: XCTestCase {
         shoot(app, "settings-ax3")
     }
 
-    func testUnitsChoicesAreStackedAtAX5AndSegmentedAtDefault() {
-        for (size, large) in [("UICTContentSizeCategoryAccessibilityXXXL", true), ("UICTContentSizeCategoryL", false)] {
+    func testUnitsChoicesAreStackedAtAX3AX5AndSegmentedAtDefault() {
+        for (size, large) in [("UICTContentSizeCategoryAccessibilityXXXL", true), ("UICTContentSizeCategoryAccessibilityXL", true), ("UICTContentSizeCategoryL", false)] {
             let app = launch(size: size)
             let units = app.staticTexts["Units"].firstMatch
             var tries = 0
@@ -70,7 +70,7 @@ final class SettingsLayoutUITests: XCTestCase {
             } else {
                 XCTAssertEqual(app.segmentedControls.count, 2, "two segmented controls at normal sizes")
             }
-            shoot(app, large ? "units-ax5" : "units-default")
+            shoot(app, large ? "units-\(size.hasSuffix("XXXL") ? "ax5" : "ax3")" : "units-default")
             app.terminate()
         }
     }
