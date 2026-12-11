@@ -30,8 +30,8 @@ on:
 permissions:
   contents: read
 
-# PRs are the light path: tools and build-test (build plus unit tests). The UI shards and the iOS 26 compatibility run are the full suite:
-# main pushes and manual runs, or a PR labelled full-ci (adding the label starts them on that PR). A red full suite on main opens or
+# PRs are the light path: only tools (the Python tooling, on Linux). Every macOS job (build-test, the UI shards, the iOS 26 compatibility
+# run) is the full suite: main pushes and manual runs, or a PR labelled full-ci (adding the label starts them on that PR). A red full suite on main opens or
 # comments on the "iOS red on main" issue (ios-report below), so a break the PR path no longer catches is still reported.
 # A label event (the team adds flow:needs-review, flow:verified, ... to every PR) must not cancel the run that is testing the PR's head and start
 # the same macOS jobs again: it gets its own group and its jobs are skipped, except the ios-screens ones below.
@@ -145,11 +145,11 @@ jobs:
           total=$(jq -r '.totalTestCount' "$RUNNER_TEMP/summary.json")
           if [ "${total:-0}" -lt 1 ]; then echo "no tests ran"; exit 1; fi
 
-  # The required check. Kept short so a PR hears back fast: build, unit tests
-  # and the Now card renders (uploaded as soon as the tests finish). The slow
-  # simulator screenshots and the Release device build run beside it.
+  # Build, unit tests and the Now card renders (uploaded as soon as the tests finish). Not a required check. Since Dec 11 part of the
+  # full suite (main, manual runs, PRs labelled full-ci), not the PR path: a compile break or a red unit test shows up on main, in the
+  # "iOS red on main" issue.
   build-test:
-    if: github.event.action != 'labeled'
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
     timeout-minutes: 45
     steps:
