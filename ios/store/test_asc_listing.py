@@ -231,9 +231,9 @@ class RunTests(unittest.TestCase):
         do("apply", api)
         w = api.writes()
         self.assertEqual([c[1] for c in w if c[0] == "DELETE"], ["/v1/appScreenshots/old1", "/v1/appScreenshots/old2"])
-        self.assertEqual(len([c for c in w if c[:2] == ("POST", "/v1/appScreenshots")]), 6)
-        self.assertEqual(len([c for c in w if c[0] == "PUT"]), 6)
-        self.assertEqual(len([c for c in w if c[0] == "PATCH" and c[1] == "/v1/appScreenshots/shot1"]), 6)
+        self.assertEqual(len([c for c in w if c[:2] == ("POST", "/v1/appScreenshots")]), len(al.SHOT_ORDER))
+        self.assertEqual(len([c for c in w if c[0] == "PUT"]), len(al.SHOT_ORDER))
+        self.assertEqual(len([c for c in w if c[0] == "PATCH" and c[1] == "/v1/appScreenshots/shot1"]), len(al.SHOT_ORDER))
         first_delete = next(i for i, c in enumerate(w) if c[0] == "DELETE")
         last_commit = max(i for i, c in enumerate(w) if c[0] == "PATCH" and c[1] == "/v1/appScreenshots/shot1")
         self.assertLess(last_commit, first_delete)
@@ -248,7 +248,7 @@ class RunTests(unittest.TestCase):
             elif c[0] == "DELETE":
                 size -= 1
             peak = max(peak, size)
-        self.assertEqual(size, 6)
+        self.assertEqual(size, len(al.SHOT_ORDER))
         self.assertLessEqual(peak, 10)
         self.assertEqual(len([c for c in api.writes() if c[0] == "DELETE"]), 6)
 

@@ -12,6 +12,7 @@ on:
     types: [labeled, synchronize]
     paths:
       - "ios/tools/store_shots.py"
+      - "ios/tools/pro_promo.py"
       - ".github/workflows/ios-store-screenshots.yml"
       - "ios/Rivolt/Views/StoreShots.swift"
 
@@ -114,7 +115,7 @@ jobs:
             for attempt in 1 2 3; do
               xcrun simctl launch --terminate-running-process "$udid" "$bid" "$@" || { echo "launch failed: $name $mode"; failed=1; return; }
               # The sample truck's answers come over the network, and a detail screen loads its charts after that.
-              case "$name" in now|drive|charge) sleep 110 ;; *) sleep 40 ;; esac
+              case "$name" in plan) sleep 150 ;; now|drive|charge) sleep 110 ;; *) sleep 40 ;; esac  # plan: the map tiles come after the plan
               for try in 1 2 3; do
                 xcrun simctl io "$udid" screenshot "$out" || true
                 [ -f "$out" ] && [ "$(stat -f%z "$out")" -gt 20000 ] && break
@@ -129,8 +130,10 @@ jobs:
             # The demo server limits how many heavy reads one client may make a minute: let the budget refill before the next launch.
             sleep 70
           }
-          for mode in dark light; do
-            for name in now money drive charge truck; do shoot "$name" "$mode" -rivolt-store-shot "$name"; done
+          # Dark only: the app starts in its own Dark theme whatever the simulator's appearance (a "light" shot came out dark), and
+          # dark is the set App Store Connect gets (asc_listing.py SHOT_MODE).
+          for mode in dark; do
+            for name in now drive charge money plan truck; do shoot "$name" "$mode" -rivolt-store-shot "$name"; done
             shoot trust "$mode" -rivolt-preview signin
           done
           ls -l "$RUNNER_TEMP/raw"
@@ -143,9 +146,11 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/venv"
           # Pillow is pinned by version and hash (ios/tools/requirements.txt): a release more than 3 days old, never "whatever is newest".
           "$RUNNER_TEMP/venv/bin/pip" install --quiet --require-hashes --only-binary=:all: -r ios/tools/requirements.txt
-          for mode in dark light; do
+          for mode in dark; do
             "$RUNNER_TEMP/venv/bin/python" ios/tools/store_shots.py "$RUNNER_TEMP/raw" "$RUNNER_TEMP/store/${{ matrix.size }}" "$mode"
           done
+          # The Rivolt Pro promoted in-app purchase image (1024 x 1024, the same for monthly and yearly): drawn, not shot.
+          if [ "${{ matrix.size }}" = "6.9" ]; then "$RUNNER_TEMP/venv/bin/python" ios/tools/pro_promo.py "$RUNNER_TEMP/store/pro-promo.png"; fi
 
       - name: Upload
         if: always()

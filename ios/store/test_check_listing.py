@@ -51,6 +51,48 @@ class ListingTests(unittest.TestCase):
         self.assertTrue(any("'secure'" in p for p in probs))
         self.assertTrue(any("'exact'" in p for p in probs))
 
+    def test_captions_keep_out_banned_phrases(self):
+        for cap in ("Charges priced at your own rate", "An unofficial Rivian app"):
+            bad = replace_section(good(), "Screenshot captions", f"1. {cap}\n")
+            self.assertTrue(any("banned phrase" in p for p in cl.check(bad)), cap)
+
+    def test_the_captions_match_the_shots_the_pipeline_frames_and_uploads(self):
+        """listing.md's numbered captions, store_shots.py's SHOTS (names and headlines) and asc_listing.py's SHOT_ORDER are one
+        list in one order: a shot added in one place and not the others would upload under the wrong caption. store_shots.py needs
+        Pillow, so its SHOTS are read from the source rather than imported."""
+        import ast
+        import re
+        caps = [re.sub(r"^\d+\.\s*", "", l) for l in cl.sections(good())["Screenshot captions"].splitlines() if re.match(r"^\d+\.\s", l)]
+        src = open(os.path.join(HERE, "..", "tools", "store_shots.py"), encoding="utf-8").read()
+        shots = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "SHOTS")
+        names = [c.args[0].value for c in shots.elts]
+        def caption(c):
+            pro = any(k.arg == "pro" and k.value.value for k in c.keywords)
+            return ("Pro · " if pro else "") + c.args[2].value.replace("{", "").replace("}", "")
+        heads = [caption(c) for c in shots.elts]
+        al_spec = importlib.util.spec_from_file_location("asc_listing", os.path.join(HERE, "asc_listing.py"))
+        al = importlib.util.module_from_spec(al_spec)
+        al_spec.loader.exec_module(al)
+        self.assertEqual(heads, caps)
+        self.assertEqual(names, al.SHOT_ORDER)
+
+    def test_the_pro_tag_text_reads_on_its_accent_in_both_themes(self):
+        """store_shots.py's "Pro" pill: on_accent text on the accent fill is at least 4.5:1 (WCAG AA for small text) in each palette."""
+        import ast
+        src = open(os.path.join(HERE, "..", "tools", "store_shots.py"), encoding="utf-8").read()
+        node = next(n.value for n in ast.parse(src).body if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "PALETTE")
+        palette = ast.literal_eval(node)
+
+        def lum(c):
+            def ch(v):
+                v /= 255
+                return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            return 0.2126 * ch(c[0]) + 0.7152 * ch(c[1]) + 0.0722 * ch(c[2])
+
+        for mode, pal in palette.items():
+            hi, lo = sorted([lum(pal["accent"]), lum(pal["on_accent"])], reverse=True)
+            self.assertGreaterEqual((hi + 0.05) / (lo + 0.05), 4.5, mode)
+
 
 if __name__ == "__main__":
     unittest.main()
