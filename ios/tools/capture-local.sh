@@ -8,12 +8,15 @@
 # ios/Rivolt differed from the v1.5.21 tag only in screens no shot shows). Needs Xcode with the iOS 27.2 simulator runtime, xcodegen,
 # and Python 3.10 or newer for Pillow (PYTHON=/opt/homebrew/bin/python3.12 when the system python3 is older). One heavy iOS job at a time on a shared Mac: this one takes about 50 minutes.
 #
-# OUT_DIR gets raw/<size>/<name>-dark.png (the screens), store/<size>/<name>-dark.png (framed: 6.9 is 1320x2868 and is the set
+# xcodegen regenerates ios/Rivolt.xcodeproj in this checkout (not tracked in Git), as the workflow does.
+# OUT_DIR (new, or without raw/ and store/) gets raw/<size>/<name>-dark.png (the screens), store/<size>/<name>-dark.png (framed: 6.9 is 1320x2868 and is the set
 # ios/store/asc_listing.py uploads with --shots-dir OUT_DIR/store; 6.3 is 1206x2622), store/pro-promo.png, and dd/ (the build).
 # The two simulators it creates are deleted at the end. Sizes run one after the other: the demo server limits heavy reads per client.
 set -uo pipefail
 out=${1:?usage: ios/tools/capture-local.sh OUT_DIR}
 mkdir -p "$out" && out=$(cd "$out" && pwd)
+# A screenshot that fails would leave an older picture in place, framed as new: start only with no earlier shots in OUT_DIR.
+[ -z "$(ls -A "$out/raw" "$out/store" 2>/dev/null)" ] || { echo "$out already holds raw/ or store/ shots: use a new OUT_DIR"; exit 2; }
 cd "$(dirname "$0")/../.." || exit 1
 py=${PYTHON:-python3}
 for t in xcodebuild xcrun xcodegen "$py"; do command -v "$t" >/dev/null || { echo "missing tool: $t"; exit 2; }; done
