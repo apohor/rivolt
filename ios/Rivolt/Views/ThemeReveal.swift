@@ -4,6 +4,7 @@ import UIKit
 /// the control that was used, and the new look shows through it. Reduce Motion, no windows, or an animation off switch means an
 /// instant change. A second change while one plays ends the first at once (its overlay is removed, the new look is already there), so
 /// nothing is left half-done.
+@MainActor
 enum ThemeReveal {
     static let duration: TimeInterval = 0.45
 
@@ -29,11 +30,10 @@ enum ThemeReveal {
 
     /// Removes an overlay still playing on `window`.
     static func finish(_ window: UIWindow) {
-        window.viewWithTag(overlayTag)?.removeFromSuperview()
+        window.subviews.first(where: { $0.tag == overlayTag })?.removeFromSuperview()
     }
 
     /// Runs `change` (which switches the windows' appearance) under a reveal from `origin` (window coordinates).
-    @MainActor
     static func run(on window: UIWindow?, origin: CGPoint, reduceMotion: Bool = UIAccessibility.isReduceMotionEnabled, change: () -> Void) {
         guard let window, shouldAnimate(reduceMotion: reduceMotion, hasWindow: true, sizeIsEmpty: window.bounds.isEmpty) else {
             if let window { finish(window) }
@@ -77,13 +77,17 @@ final class TouchOrigin: NSObject, UIGestureRecognizerDelegate {
     static let shared = TouchOrigin()
     private(set) var last: (point: CGPoint, at: Date)?
 
-    private final class Recorder: UIGestureRecognizer {
+    final class Recorder: UIGestureRecognizer {
         var onTouch: ((CGPoint) -> Void)?
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
             if let t = touches.first, let v = view { onTouch?(t.location(in: v)) }
             state = .failed
         }
     }
+
+    func recorders(on window: UIWindow) -> [UIGestureRecognizer] { (window.gestureRecognizers ?? []).filter { $0 is Recorder } }
+
+    func record(_ point: CGPoint, at date: Date = Date()) { last = (point, date) }
 
     func install(on window: UIWindow) {
         if window.gestureRecognizers?.contains(where: { $0 is Recorder }) == true { return }
@@ -92,7 +96,7 @@ final class TouchOrigin: NSObject, UIGestureRecognizerDelegate {
         r.delaysTouchesBegan = false
         r.delaysTouchesEnded = false
         r.delegate = self
-        r.onTouch = { [weak self] p in self?.last = (p, Date()) }
+        r.onTouch = { [weak self] p in self?.record(p) }
         window.addGestureRecognizer(r)
     }
 

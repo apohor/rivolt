@@ -2,6 +2,7 @@ import UIKit
 import XCTest
 @testable import Rivolt
 
+@MainActor
 final class ThemeRevealTests: XCTestCase {
     func testTheRadiusReachesTheFarthestCorner() {
         let size = CGSize(width: 300, height: 400)
@@ -24,7 +25,6 @@ final class ThemeRevealTests: XCTestCase {
         XCTAssertFalse(path.contains(CGPoint(x: 50, y: 100), using: .evenOdd), "inside the circle shows the new look")
     }
 
-    @MainActor
     func testReduceMotionChangesAtOnceAndLeavesNoOverlay() {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
         var changed = 0
@@ -33,31 +33,68 @@ final class ThemeRevealTests: XCTestCase {
         XCTAssertTrue(window.subviews.isEmpty)
     }
 
-    @MainActor
     func testNoWindowStillChanges() {
         var changed = 0
         ThemeReveal.run(on: nil, origin: .zero, reduceMotion: false) { changed += 1 }
         XCTAssertEqual(changed, 1)
     }
 
-    /// Switching again mid-animation: the first overlay goes at once and the change still happens, once per call.
-    @MainActor
-    func testASecondChangeRemovesTheFirstOverlay() {
+    private func overlays(_ w: UIWindow) -> [UIView] { w.subviews.filter { $0.tag != 0 } }
+
+    /// Switching again mid-animation: the first overlay goes at once, exactly one (the newest) is left, and the change happens once per call.
+    func testASecondChangeReplacesTheFirstOverlay() {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.rootViewController = UIViewController()
         window.isHidden = false
         var changed = 0
         ThemeReveal.run(on: window, origin: CGPoint(x: 10, y: 10), reduceMotion: false) { changed += 1 }
+        let first = overlays(window)
+        XCTAssertEqual(first.count, 1, "the reveal's overlay is on the window")
         ThemeReveal.run(on: window, origin: CGPoint(x: 90, y: 90), reduceMotion: false) { changed += 1 }
+        let second = overlays(window)
         XCTAssertEqual(changed, 2)
-        XCTAssertLessThanOrEqual(window.subviews.count, 1, "at most the newest overlay")
+        XCTAssertEqual(second.count, 1)
+        XCTAssertFalse(second[0] === first[0], "the first overlay was replaced")
+        XCTAssertNil(first[0].superview)
         ThemeReveal.run(on: window, origin: .zero, reduceMotion: true) { changed += 1 }
-        XCTAssertTrue(window.subviews.isEmpty, "an instant switch clears any overlay")
+        XCTAssertTrue(overlays(window).isEmpty, "an instant switch clears any overlay")
     }
 
-    @MainActor
+    /// Several open views that follow the appearance report the same change: the repeat must not replace the playing reveal.
+    func testARepeatOfTheSameChoiceKeepsTheFirstOverlay() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        window.rootViewController = UIViewController()
+        window.isHidden = false
+        AppearanceWindows.apply(.dark, to: [window])
+        AppearanceWindows.apply(.light, animated: true, in: [window])
+        let first = overlays(window)
+        XCTAssertEqual(first.count, 1)
+        AppearanceWindows.apply(.light, animated: true, in: [window])
+        XCTAssertEqual(overlays(window).count, 1)
+        XCTAssertTrue(overlays(window)[0] === first[0], "the repeat did not replace the playing reveal")
+    }
+
+    func testTheRecogniserNeverDelaysOrCancelsTouchesAndIsInstalledOnce() {
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 400))
+        let t = TouchOrigin()
+        t.install(on: window)
+        t.install(on: window)
+        let rs = t.recorders(on: window)
+        XCTAssertEqual(rs.count, 1)
+        XCTAssertFalse(rs[0].cancelsTouchesInView)
+        XCTAssertFalse(rs[0].delaysTouchesBegan)
+        XCTAssertFalse(rs[0].delaysTouchesEnded)
+    }
+
     func testTheTouchOriginIsTheLastRecentTouchElseTheTopMiddle() {
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 200, height: 400))
         let t = TouchOrigin()
-        XCTAssertEqual(t.origin(in: window), CGPoint(x: 100, y: 0))
+        let now = Date()
+        XCTAssertEqual(t.origin(in: window, now: now), CGPoint(x: 100, y: 0), "no touch yet")
+        t.record(CGPoint(x: 30, y: 40), at: now)
+        XCTAssertEqual(t.origin(in: window, now: now.addingTimeInterval(5)), CGPoint(x: 30, y: 40))
+        XCTAssertEqual(t.origin(in: window, now: now.addingTimeInterval(11)), CGPoint(x: 100, y: 0), "an old touch is not the origin")
+        t.record(CGPoint(x: 500, y: 40), at: now)
+        XCTAssertEqual(t.origin(in: window, now: now), CGPoint(x: 100, y: 0), "outside the window")
     }
 }
