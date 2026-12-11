@@ -72,6 +72,17 @@ struct StorePurchasing: ProPurchasing {
     func purchase(yearly: Bool) async throws {
         guard !productIDs.isEmpty else { throw StoreError.notConfigured }
         guard let product = StoreLogic.pick(try await gateway.products(ids: productIDs), yearly: yearly) else { throw StoreError.productMissing }
+        try await buy(product)
+    }
+
+    /// A purchase the App Store started (a promoted in-app purchase): the product it names, if the server sells it, through the same flow.
+    func purchase(productID: String) async throws {
+        guard !productIDs.isEmpty else { throw StoreError.notConfigured }
+        guard let product = try await gateway.products(ids: productIDs).first(where: { $0.id == productID }) else { throw StoreError.productMissing }
+        try await buy(product)
+    }
+
+    private func buy(_ product: StoreProduct) async throws {
         switch try await gateway.purchase(product, appAccountToken: accountToken) {
         case .cancelled: throw StoreError.cancelled
         case .pending: throw StoreError.pending

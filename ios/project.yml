@@ -210,6 +210,9 @@ targets:
       # The vehicle-discovery words, likewise (VehicleDiscoveryTests).
       - path: design/vehicle-discovery.json
         buildPhase: resources
+      # The two Pro products as StoreKit's test environment knows them (PromotedPurchaseTests, and Xcode runs of the app).
+      - path: StoreKitConfig/Rivolt.storekit
+        buildPhase: resources
     dependencies:
       - target: Rivolt
     settings:
@@ -242,6 +245,8 @@ schemes:
         RivoltNotificationService: all
         RivoltWidgets: all
         RivoltTests: [test]
+    run:
+      storeKitConfiguration: StoreKitConfig/Rivolt.storekit
     test:
       targets:
         - RivoltTests

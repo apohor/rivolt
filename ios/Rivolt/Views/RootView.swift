@@ -8,6 +8,14 @@ struct RootView: View {
     @Environment(AppState.self) private var state
 
     var body: some View {
+        screen.alert("Rivolt Pro", isPresented: Binding(get: { state.promotedNotice != nil }, set: { if !$0 { state.promotedNotice = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(state.promotedNotice ?? "")
+        }
+    }
+
+    @ViewBuilder private var screen: some View {
         switch state.phase {
         case .bootstrapping:
             SplashView()
