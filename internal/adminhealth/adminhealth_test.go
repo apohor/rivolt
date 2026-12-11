@@ -329,13 +329,17 @@ func TestAlertsFilteredByNamespace(t *testing.T) {
 		 {"labels":{"alertname":"ProdOnly","severity":"warning","namespace":"rivolt"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
 		 {"labels":{"alertname":"PreviewOnly","severity":"warning","namespace":"rivolt-preview"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
 		 {"labels":{"alertname":"DemoOnly","severity":"warning","namespace":"rivolt-demo"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"ProdValkey","severity":"warning","namespace":"redis"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"PreviewValkey","severity":"warning","namespace":"redis-preview"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"PreviewAuth","severity":"warning","namespace":"ory-preview"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
+		 {"labels":{"alertname":"EdgePodNotReady","severity":"warning","namespace":"rivolt-public-edge"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
 		 {"labels":{"alertname":"NodeDiskFull","severity":"critical"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}},
 		 {"labels":{"alertname":"OperatorDown","severity":"warning","namespace":"monitoring"},"startsAt":"2026-10-18T10:00:00Z","status":{"state":"active"}}]`))
 	}))
 	defer am.Close()
 	for ns, want := range map[string][]string{
-		"rivolt":         {"NodeDiskFull", "OperatorDown", "ProdOnly"},
-		"rivolt-preview": {"NodeDiskFull", "OperatorDown", "PreviewOnly"},
+		"rivolt":         {"EdgePodNotReady", "NodeDiskFull", "OperatorDown", "ProdOnly", "ProdValkey"},
+		"rivolt-preview": {"EdgePodNotReady", "NodeDiskFull", "OperatorDown", "PreviewAuth", "PreviewOnly", "PreviewValkey"},
 	} {
 		s := New(Config{AlertmanagerURL: am.URL, Namespace: ns})
 		var got []string

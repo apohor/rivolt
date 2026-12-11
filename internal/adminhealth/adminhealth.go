@@ -305,11 +305,25 @@ func (s *Service) alerts(ctx context.Context) Alerts {
 	return out
 }
 
-// ownsAlert says whether an alert belongs on this release's admin page. One Alertmanager serves every Rivolt namespace (prod rivolt, preview
-// rivolt-preview, demo), so an alert labelled with another Rivolt namespace is that release's news and is hidden. An alert with no namespace
-// label, or one in a shared infrastructure namespace (monitoring, argocd, a node or database operator), concerns every release and shows on all.
+// releaseOf names the release a namespace belongs to. One Alertmanager serves prod, preview and demo, so an alert in another release's
+// namespaces is that release's news. Shared namespaces (monitoring, argocd, rivolt-public-edge, operators) belong to none and show on every page.
+func releaseOf(ns string) string {
+	switch ns {
+	case "rivolt", "redis", "ory":
+		return "prod"
+	case "rivolt-preview", "redis-preview", "ory-preview":
+		return "preview"
+	case "rivolt-demo":
+		return "demo"
+	}
+	return ""
+}
+
+// ownsAlert says whether an alert with this namespace label belongs on this release's admin page: no namespace, a shared namespace, or one of
+// this release's own. The demo release has no admin page, so its alerts show on neither.
 func (s *Service) ownsAlert(ns string) bool {
-	return ns == "" || ns == s.cfg.Namespace || !strings.HasPrefix(ns, "rivolt")
+	rel := releaseOf(ns)
+	return ns == "" || rel == "" || ns == s.cfg.Namespace || rel == releaseOf(s.cfg.Namespace)
 }
 
 func severityRank(s string) int {
