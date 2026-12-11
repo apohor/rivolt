@@ -22,7 +22,7 @@ const V = (rid: string, user: string, more: object) => ({ id: `id-${rid}`, rivia
 const CUR = "a+b&c#d%e"; // a cursor with characters a URL must escape
 const PAGE1 = [
   V("v1", "a1", { last_data_at: ago(60_000), streaming: true, pod: "rivolt-api-7c9", driving: true, power_state: "go" }),
-  V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-api-2b1", quiet: true, power_state: "sleep" }),
+  V("v2", "u2", { last_data_at: ago(5 * H), streaming: true, pod: "rivolt-preview-ingest-b57b79cbb-zgx66", quiet: true, power_state: "sleep" }),
 ];
 const NOW = { streaming: 2, driving: 1, charging: 1, quiet: 1, quiet_after_hours: 2 };
 const PAGE2 = [V("v3", "u3", { model: "R1T", last_data_at: ago(26 * H), open_charge: true, sleep_safe: true, power_state: "sleep" })];
@@ -87,6 +87,8 @@ async function open(page: Page, url: string, setup?: (page: Page, calls: string[
   await page.route("**/api/admin/fleet/pods", (r) => r.fulfill({ json: PODS }));
   // Problems also reads alerts, failed sign-in removals and unreadable settings: none here.
   await page.route("**/api/admin/health-summary", (r) => r.fulfill({ json: HEALTH }));
+  // A preview-length version: the header chip ran past a 393 px screen with it (Dec 11).
+  await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, version: "1.6.0-dev.2+sha-af34146", time: new Date().toISOString() } }));
   await page.route("**/api/admin/idp-delete-failures", (r) => r.fulfill({ json: [] }));
   await page.route("**/api/admin/config", (r) => r.fulfill({ json: { items: [], refresh_seconds: 10 } }));
   if (setup) await setup(page, calls); // registered last, so these routes win
@@ -106,6 +108,15 @@ for (const theme of ["dark", "light"] as const) {
         if (name === "pods") await expect(page.locator("[data-admin-pods] [data-pod]")).toHaveCount(3);
         else await expect(page.locator(sel).getByRole("link", { name: "Quiet" }).first()).toBeVisible(); // owner names, looked up by id
         expect(await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1)).toBe(false);
+        // No chip past its card's or the screen's right edge (a long pod name in a vehicle row, the header's version).
+        const past = await page.evaluate(() =>
+          [...document.querySelectorAll<HTMLElement>(".adm-chip")].filter((c) => {
+            const r = c.getBoundingClientRect();
+            const box = (c.closest(".adm-card") ?? document.documentElement).getBoundingClientRect();
+            return r.width > 0 && r.right > Math.min(box.right, window.innerWidth) + 1;
+          }).map((c) => c.textContent),
+        );
+        expect(past).toEqual([]);
         const ax = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
         const summary = ax.violations.map((x) => `${x.id}: ${x.nodes.slice(0, 3).map((n) => n.target.join(" ")).join(" | ")}`);
         expect(summary, summary.join("\n")).toEqual([]);
