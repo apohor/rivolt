@@ -40,7 +40,7 @@ enum SettingsLogic {
             case .notices: return "bell.badge"
             case .connection: return "antenna.radiowaves.left.and.right"
             case .signOut: return "rectangle.portrait.and.arrow.right"
-            case .devices: return "iphone.and.macbook"
+            case .devices: return "macbook.and.iphone"
             case .passkeys: return "person.badge.key"
             case .vehicleProfile: return "car"
             case .primaryVehicle: return "car.2"
@@ -162,11 +162,7 @@ struct SettingsView: View {
     }
 
     private func label(_ row: SettingsLogic.Row, color: Color = Theme.textPrimary) -> some View {
-        Label {
-            Text(row.title).themeText(.value, color: color)
-        } icon: {
-            Image(systemName: row.symbol).foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
-        }
+        SettingsRowLabel(row: row, color: color)
     }
 
     @ViewBuilder
@@ -257,5 +253,35 @@ struct PasskeysView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
         }
         .task { await model.load(source: state.client) }
+    }
+}
+
+/// A Settings row's icon and name. Not a `Label`: at accessibility text sizes a `Label` in a list moves the icon above the name and wraps the
+/// name back to the row's outer edge, left of the card's text inset, so "Signed-in devices" clipped to "Signed- / evices" and long words broke
+/// mid-word. This keeps the name in its own column, wrapping whole words inside the inset; at accessibility sizes the icon (which only repeats
+/// the name) is left out so the name gets the full width.
+struct SettingsRowLabel: View {
+    let row: SettingsLogic.Row
+    var color: Color = Theme.textPrimary
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 28
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 3 * Theme.unit) {
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: row.symbol).imageScale(.large)
+                    .foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
+                    .frame(width: iconWidth, alignment: .center)
+                    .accessibilityHidden(true)
+            }
+            Text(row.title).themeText(.value, color: color)
+                .multilineTextAlignment(.leading)
+                // A one-word name that is wider than the row shrinks to fit rather than breaking inside the word; names with spaces wrap at the spaces.
+                .lineLimit(row.title.contains(" ") ? nil : 1)
+                .minimumScaleFactor(0.5)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
