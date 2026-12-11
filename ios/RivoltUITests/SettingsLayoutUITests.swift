@@ -2,7 +2,8 @@ import XCTest
 
 /// Settings and Units at accessibility text sizes (fixtures answer every call, Rivolt/App/UITestFixtures.swift): each row's name wraps whole words
 /// inside the card's text inset and nothing clips ("Signed-in devices" once read "Signed- / evices"), and the Units choices are not the
-/// small-text segmented controls.
+/// small-text segmented controls. The row checks are proven to fail on the iPhone 17e simulator with the old `Label`; on another simulator the old
+/// layout may not wrap "Signed-in devices", so a regression there is caught by the single-word and shared-left-edge checks only where a name wraps.
 final class SettingsLayoutUITests: XCTestCase {
     private func launch(size: String) -> XCUIApplication {
         let app = XCUIApplication()
@@ -41,13 +42,20 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertLessThanOrEqual(f.maxX, c.maxX, "\(title) does not run out of its row: \(f) in \(c)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(f.minY, c.minY - 1, "\(title) is not clipped at the top of its row", file: file, line: line)
         XCTAssertLessThanOrEqual(f.maxY, c.maxY + 1, "\(title) is not clipped at the bottom of its row", file: file, line: line)
+        heights[title] = f.height
         return f.minX
     }
+    private var heights: [String: CGFloat] = [:]
 
     /// Every row's name starts at the same left edge. (The broken layout wrapped a long name back under its icon, so its text began left of the others.)
     private func assertRows(_ app: XCUIApplication) {
-        let edges = ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units"].map { assertRowReads(app, $0) }
+        let edges = ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units", "Appearance", "Acknowledgements"].map { assertRowReads(app, $0) }
         XCTAssertLessThan((edges.max() ?? 0) - (edges.min() ?? 0), 2, "all rows' names share one left edge: \(edges)")
+        // A single word stays on one line: a break inside it would make the frame about twice as tall as a one-line name.
+        let one = heights["Units"] ?? 0
+        for word in ["Appearance", "Acknowledgements"] {
+            XCTAssertLessThan(heights[word] ?? 0, one * 1.5, "\(word) is one line, not broken inside the word")
+        }
     }
 
     func testRowsWrapWholeWordsInsideTheInsetAtAX5() {
@@ -77,11 +85,24 @@ final class SettingsLayoutUITests: XCTestCase {
                 }
                 let miles = app.buttons["units-distance-0"], km = app.buttons["units-distance-1"]
                 XCTAssertLessThanOrEqual(miles.frame.maxY, km.frame.minY + 1, "the choices are stacked, not side by side")
+                XCTAssertFalse(km.isSelected, "Miles is in force at first")
+                km.tap()
+                XCTAssertTrue(km.isSelected, "tapping Kilometres selects it")
+                XCTAssertFalse(miles.isSelected)
             } else {
                 XCTAssertEqual(app.segmentedControls.count, 2, "two segmented controls at normal sizes")
             }
             shoot(app, large ? "units-\(size.hasSuffix("XXXL") ? "ax5" : "ax3")" : "units-default")
             app.terminate()
         }
+    }
+}
+
+extension SettingsLayoutUITests {
+    /// Default text: the whole Settings list in screenshots (top to bottom), to compare the row layout against main's by eye.
+    func testSettingsAtDefaultTextSizeScreenshots() {
+        let app = launch(size: "UICTContentSizeCategoryL")
+        shoot(app, "settings-default-0")
+        for page in 1...6 { app.swipeUp(); shoot(app, "settings-default-\(page)") }
     }
 }

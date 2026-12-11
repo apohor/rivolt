@@ -25,11 +25,11 @@ struct UnitsView: View {
             Text("Saved to your account, so the web and the iPhone app agree.").themeText(.value, color: Theme.textBody)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                Text("Distance").themeText(.subline, color: Theme.textTertiary)
+                Text("Distance").themeText(.subline, color: Theme.textTertiary).accessibilityAddTraits(.isHeader)
                 UnitsChoice(title: "Distance", options: [("mi", "Miles"), ("km", "Kilometres")], selection: $distance, identifier: "units-distance")
             }
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
-                Text("Temperature").themeText(.subline, color: Theme.textTertiary)
+                Text("Temperature").themeText(.subline, color: Theme.textTertiary).accessibilityAddTraits(.isHeader)
                 UnitsChoice(title: "Temperature", options: Temperature.allCases.map { ($0, $0.title) }, selection: $temperature, identifier: "units-temperature")
             }
             if failed {
