@@ -214,3 +214,37 @@ final class DemoSnapshotTests: XCTestCase {
         try render("demo-about", DemoAboutSheet().environment(s).frame(height: 360))
     }
 }
+
+/// The demo's Pro marks: drawn in the demo only, plain facts, nothing to buy.
+@MainActor
+final class ProTagTests: XCTestCase {
+    func testShownInDemoOnly() {
+        XCTAssertTrue(ProTagLogic.shows(isDemo: true))
+        XCTAssertFalse(ProTagLogic.shows(isDemo: false))
+    }
+
+    func testWordsHaveNoPriceOrBuyControl() {
+        for t in [ProTagLogic.label, ProTagLogic.partOfPro, ProTagLogic.history, ProTagLogic.planning, ProTagLogic.multiday] {
+            XCTAssertNil(t.range(of: #"\$|subscribe|upgrade|buy|trial"#, options: [.regularExpression, .caseInsensitive]), t)
+        }
+    }
+
+    func testTagRendersInDemoAndNothingOutside() {
+        func width(_ demo: Bool) -> CGFloat {
+            let host = UIHostingController(rootView: ProTag().environment(\.isDemo, demo))
+            return host.sizeThatFits(in: CGSize(width: 300, height: 100)).width
+        }
+        XCTAssertGreaterThan(width(true), 10)
+        XCTAssertEqual(width(false), 0, accuracy: 0.5)
+    }
+
+    func testSectionTagOnlyWhenProAndDemo() {
+        func height(pro: Bool, demo: Bool) -> CGFloat {
+            let host = UIHostingController(rootView: ThemeSection(title: "Trends", pro: pro) { Text("x") }.environment(\.isDemo, demo).frame(width: 120))
+            return host.sizeThatFits(in: CGSize(width: 120, height: 1000)).height
+        }
+        // At 120 pt wide the tag wraps under the title only when drawn, so the section is taller.
+        XCTAssertGreaterThanOrEqual(height(pro: true, demo: true), height(pro: false, demo: true))
+        XCTAssertEqual(height(pro: true, demo: false), height(pro: false, demo: false), accuracy: 0.5)
+    }
+}

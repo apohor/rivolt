@@ -74,6 +74,7 @@ struct TripPlanView: View {
                     VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                         if state.isDemo {
                             // The demo plans nothing and saves nothing: it shows the sample trips, as the web's /sample-trips does.
+                            ProNote(text: ProTagLogic.planning)
                             DemoTripsList(model: demoTrips, plan: model)
                             TripPlanResult(model: model, metric: NowFormat.usesMetric)
                         } else {
@@ -438,6 +439,7 @@ struct MultidaySections: View {
                     Button { model.focusedStop = nightIndex } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Night at \(o.name ?? "the stay")").themeText(.value, color: model.focusedStop == nightIndex ? Theme.accent : Theme.textPrimary)
+                            ProTag()
                             Text(TripPlanLogic.nightLine(o)).themeText(.subline, color: Theme.textSecondary)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -575,7 +577,7 @@ struct PlanVsActualSection: View {
     @State private var model = PlanVsActualModel()
 
     var body: some View {
-        ThemeSection(title: "Plan vs actual") {
+        ThemeSection(title: "Plan vs actual", pro: true) {
             switch model.phase {
             case .idle, .loading:
                 HStack(spacing: 8) { ProgressView().tint(Theme.textSecondary); Text("Looking…").themeText(.value, color: Theme.textSecondary) }

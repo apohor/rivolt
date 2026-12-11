@@ -95,6 +95,13 @@ struct MoneyView: View {
     }
 
     private var titleRow: some View {
+        VStack(spacing: 0) {
+            moneyTitle
+            ProNote(text: ProTagLogic.history).padding(.horizontal, 4 * Theme.unit).padding(.vertical, Theme.unit).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    private var moneyTitle: some View {
         ThemeTitleRow(title: "Money") {
             if vehicles.count > 1 {
                 Menu {

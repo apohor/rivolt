@@ -198,6 +198,7 @@ struct ActivityView: View {
                 PeriodControl(activity: true)
             }
             VehicleScopeNote(vehicles: vehicles).padding(.horizontal, 4 * Theme.unit)
+            ProNote(text: ProTagLogic.history).padding(.horizontal, 4 * Theme.unit).padding(.vertical, Theme.unit).frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
