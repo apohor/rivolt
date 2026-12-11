@@ -5,6 +5,7 @@ struct UnitsView: View {
     @Environment(AppState.self) private var state
     @Environment(\.dismiss) private var dismiss
     @Environment(\.inSettings) private var inSettings
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     enum Temperature: String, CaseIterable, Identifiable {
         case auto, c, f
@@ -17,6 +18,7 @@ struct UnitsView: View {
     @State private var failed = false
 
     var body: some View {
+        ScrollView {
         VStack(alignment: .leading, spacing: 5 * Theme.unit) {
             if !inSettings {
                 Text("Units").font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary).accessibilityAddTraits(.isHeader)
@@ -29,25 +31,28 @@ struct UnitsView: View {
                     Text("Miles").tag("mi")
                     Text("Kilometres").tag("km")
                 }
-                .pickerStyle(.segmented)
+                .unitsPickerStyle(large: typeSize.isAccessibilitySize)
+                .accessibilityIdentifier("units-distance")
             }
             VStack(alignment: .leading, spacing: 2 * Theme.unit) {
                 Text("Temperature").themeText(.subline, color: Theme.textTertiary)
                 Picker("Temperature", selection: $temperature) {
                     ForEach(Temperature.allCases) { Text($0.title).tag($0) }
                 }
-                .pickerStyle(.segmented)
+                .unitsPickerStyle(large: typeSize.isAccessibilitySize)
+                .accessibilityIdentifier("units-temperature")
             }
             if failed {
                 Text("That didn't save. Check your connection and try again.").themeText(.subline, color: Theme.estimate)
             }
             if !inSettings { Button("Done") { dismiss() }.buttonStyle(ThemeButtonStyle()) }
-            Spacer(minLength: 0)
         }
         .padding(6 * Theme.unit)
         .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        // Scrolls, so at large text the first line is not stuck under the title in a half-height sheet; and the sheet can be pulled up.
         .themePage()
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
         .navigationTitle(inSettings ? "Units" : "")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear { state.unitsScreenClosed() }
@@ -64,6 +69,18 @@ struct UnitsView: View {
                 self.distance = DisplayUnits.distanceMetric ? "km" : "mi"
                 self.temperature = DisplayUnits.temperatureFollowsDistance ? .auto : (DisplayUnits.celsius ? .c : .f)
             }
+        }
+    }
+}
+
+private extension View {
+    /// Segmented controls keep their small system text at any Dynamic Type size, so at accessibility sizes the choices go in a menu, whose current
+    /// value is shown in the scaled text (as the Appearance control does).
+    @ViewBuilder func unitsPickerStyle(large: Bool) -> some View {
+        if large {
+            self.pickerStyle(.menu).tint(Theme.textSecondary).font(Theme.sans(ThemeTokens.typeValue, .medium, relativeTo: .body))
+        } else {
+            self.pickerStyle(.segmented)
         }
     }
 }

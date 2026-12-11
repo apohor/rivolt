@@ -162,11 +162,7 @@ struct SettingsView: View {
     }
 
     private func label(_ row: SettingsLogic.Row, color: Color = Theme.textPrimary) -> some View {
-        Label {
-            Text(row.title).themeText(.value, color: color)
-        } icon: {
-            Image(systemName: row.symbol).foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
-        }
+        SettingsRowLabel(row: row, color: color)
     }
 
     @ViewBuilder
@@ -257,5 +253,33 @@ struct PasskeysView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
         }
         .task { await model.load(source: state.client) }
+    }
+}
+
+/// A Settings row's icon and name. Not a `Label`: at accessibility text sizes a `Label` in a list moves the icon above the name and wraps the
+/// name back to the row's outer edge, left of the card's text inset, so "Signed-in devices" clipped to "Signed- / evices" and long words broke
+/// mid-word. This keeps the name in its own column, wrapping whole words inside the inset; at accessibility sizes the icon (which only repeats
+/// the name) is left out so the name gets the full width.
+struct SettingsRowLabel: View {
+    let row: SettingsLogic.Row
+    var color: Color = Theme.textPrimary
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var iconWidth: CGFloat = 26
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 3 * Theme.unit) {
+            if !typeSize.isAccessibilitySize {
+                Image(systemName: row.symbol)
+                    .foregroundStyle(color == Theme.textPrimary ? Theme.textSecondary : color)
+                    .frame(width: iconWidth, alignment: .center)
+                    .accessibilityHidden(true)
+            }
+            Text(row.title).themeText(.value, color: color)
+                .multilineTextAlignment(.leading)
+                .minimumScaleFactor(0.8)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .accessibilityElement(children: .combine)
     }
 }
