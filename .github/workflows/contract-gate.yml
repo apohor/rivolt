@@ -22,6 +22,11 @@ on:
 permissions:
   contents: read
 
+# A newer event on the same PR (a push, an edit, a label) supersedes the run in flight: the check reads the PR as it is now.
+concurrency:
+  group: contract-gate-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   contract-gate:
     name: contract-gate

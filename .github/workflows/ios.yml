@@ -30,11 +30,17 @@ on:
 permissions:
   contents: read
 
+# PRs are the light path: tools and build-test (build plus unit tests). The UI shards and the iOS 26 compatibility run are the full suite:
+# main pushes and manual runs, or a PR labelled full-ci (adding the label starts them on that PR). A red full suite on main opens or
+# comments on the "iOS red on main" issue (ios-report below), so a break the PR path no longer catches is still reported.
 # A label event (the team adds flow:needs-review, flow:verified, ... to every PR) must not cancel the run that is testing the PR's head and start
 # the same macOS jobs again: it gets its own group and its jobs are skipped, except the ios-screens ones below.
+# Main pushes cancel too (since Dec 11): a newer main commit supersedes the older one's run, so a burst of merges no longer queues four
+# macOS UI shards per commit behind each other. Nothing deploys from this workflow; the newest commit's run still checks everything.
+# A manual run is never cancelled.
 concurrency:
   group: ios-${{ github.ref }}${{ github.event.action == 'labeled' && format('-label-{0}', github.event.label.name) || '' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 env:
   XCODE_APP: /Applications/Xcode_27.2.app
@@ -68,7 +74,7 @@ jobs:
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
   unit-tests-ios-26-compat:
-    if: github.event.action != 'labeled'
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: macos-26
     timeout-minutes: 45
     env:
@@ -294,7 +300,7 @@ jobs:
   # other class (-skip-testing of the same list), so a class added later lands in "rest" and no test is left out of both.
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
-    if: github.event.action != 'labeled'
+    if: "github.event_name != 'pull_request' || (contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))"
     runs-on: xcode-27
     timeout-minutes: 40
     strategy:
@@ -477,6 +483,36 @@ jobs:
           path: ${{ runner.temp }}/dd
           key: ios-dd-ui-xcode-27.2-${{ hashFiles('ios/**') }}
 
+  # The full suite on main: a red build-test, UI shard or compat run opens or comments on the one "iOS red on main" issue (label ci); the
+  # next green main run says so once. Same script as the web suite's "e2e red on main". A run cancelled by a newer main commit reports nothing.
+  ios-report:
+    name: ios-report
+    needs: [build-test, ui-tests, unit-tests-ios-26-compat]
+    if: "!cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true   # an issue-tracker blip must never turn main red
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          sparse-checkout: .github/scripts
+      - name: Open, update or clear the issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RESULT: ${{ contains(needs.*.result, 'failure') && 'failure' || 'success' }}
+          TITLE: iOS red on main
+          SUITE: iOS
+          JOBS_RE: ^(build-test|ui-tests|unit-tests)
+          KIND: main push
+          RUN_ID: ${{ github.run_id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          ARTIFACTS: ios-xcresult, ios-ui-xcresult-*
+        run: bash .github/scripts/e2e-red-issue.sh
 
   screenshots:
     # Slow and rarely changed by a PR: manual runs (the lead dispatches one on
