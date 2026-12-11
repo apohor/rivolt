@@ -26,7 +26,8 @@ final class SettingsLayoutUITests: XCTestCase {
     }
 
     /// Scrolls the Settings list until the row's name is on screen, and checks it sits inside its row, indented, whole.
-    private func assertRowReads(_ app: XCUIApplication, _ title: String, file: StaticString = #filePath, line: UInt = #line) {
+    @discardableResult
+    private func assertRowReads(_ app: XCUIApplication, _ title: String, file: StaticString = #filePath, line: UInt = #line) -> CGFloat {
         let text = app.staticTexts[title].firstMatch
         var tries = 0
         while !(text.exists && text.isHittable) && tries < 12 { app.swipeUp(); tries += 1 }
@@ -38,17 +39,24 @@ final class SettingsLayoutUITests: XCTestCase {
         XCTAssertLessThanOrEqual(f.maxX, c.maxX, "\(title) does not run out of its row: \(f) in \(c)", file: file, line: line)
         XCTAssertGreaterThanOrEqual(f.minY, c.minY - 1, "\(title) is not clipped at the top of its row", file: file, line: line)
         XCTAssertLessThanOrEqual(f.maxY, c.maxY + 1, "\(title) is not clipped at the bottom of its row", file: file, line: line)
+        return f.minX
+    }
+
+    /// Every row's name starts at the same left edge. (The broken layout wrapped a long name back under its icon, so its text began left of the others.)
+    private func assertRows(_ app: XCUIApplication) {
+        let edges = ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units"].map { assertRowReads(app, $0) }
+        XCTAssertLessThan((edges.max() ?? 0) - (edges.min() ?? 0), 2, "all rows' names share one left edge: \(edges)")
     }
 
     func testRowsWrapWholeWordsInsideTheInsetAtAX5() {
         let app = launch(size: "UICTContentSizeCategoryAccessibilityXXXL")
-        for title in ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units"] { assertRowReads(app, title) }
+        assertRows(app)
         shoot(app, "settings-ax5")
     }
 
     func testRowsWrapWholeWordsInsideTheInsetAtAX3() {
         let app = launch(size: "UICTContentSizeCategoryAccessibilityXL")
-        for title in ["Signed-in devices", "Connection details", "Vehicle profile", "Home location", "Units"] { assertRowReads(app, title) }
+        assertRows(app)
         shoot(app, "settings-ax3")
     }
 
