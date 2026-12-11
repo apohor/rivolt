@@ -19,6 +19,8 @@ LIMITS = {
 REQUIRED = list(LIMITS) + ["Support URL", "Marketing URL", "Privacy Policy URL", "Review notes", "Screenshot captions"]
 # Words DA keeps out of captions.
 BANNED_IN_CAPTIONS = ["safe", "secure", "ok", "normal", "exact", "measured", "towing"]
+# Phrases kept out of captions (owner): a price is what Rivian billed, otherwise your rate or a labelled estimate; never "unofficial".
+BANNED_PHRASES_IN_CAPTIONS = ["at your own rate", "unofficial"]
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+")
 
 
@@ -64,6 +66,9 @@ def check(text):
         for w in BANNED_IN_CAPTIONS:
             if re.search(rf"\b{re.escape(w)}\b", c, re.I):
                 problems.append(f"caption uses the banned word '{w}': {c}")
+        for ph in BANNED_PHRASES_IN_CAPTIONS:
+            if ph in c.lower():
+                problems.append(f"caption uses the banned phrase '{ph}': {c}")
     return problems
 
 
