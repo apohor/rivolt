@@ -3,6 +3,7 @@
 // attribute is never set, so the page stays dark.
 
 import { useCallback, useEffect, useState } from "react";
+import { useAdminOnly } from "./config";
 
 // The signed-in app applies the theme after first paint, which would flash
 // dark -> light on every load. The app marks this device once it has shown
@@ -72,12 +73,26 @@ export function useThemeChoice(): [ThemeChoice, (c: ThemeChoice) => void] {
   return [choice, set];
 }
 
+// The admin site (admin.rivolt.dev, admin-preview.rivolt.dev) is always dark, whatever the device
+// setting or the stored choice, and so is everything it shows (view-as pages included). Keep the
+// host test in step with public/theme-init.js.
+export function isAdminHost(hostname: string): boolean {
+  return /^admin(-preview)?\./.test(hostname);
+}
+
 // useSystemTheme applies the theme: the stored choice, following the OS
-// only while the choice is System. Not enabled: never set.
+// only while the choice is System. Not enabled: never set. On the admin site it is never set
+// (and an early light is cleared).
 export function useSystemTheme(enabled: boolean) {
   const [choice] = useThemeChoice();
+  const adminOnly = useAdminOnly();
+  const adminSite = adminOnly.only || (typeof location !== "undefined" && isAdminHost(location.hostname));
   useEffect(() => {
     if (!enabled || typeof window === "undefined" || !window.matchMedia) return;
+    if (adminSite) {
+      applyTheme(false);
+      return;
+    }
     const mq = window.matchMedia("(prefers-color-scheme: light)");
     const sync = () => applyTheme(resolveLight(choice, mq.matches));
     sync();
@@ -86,5 +101,5 @@ export function useSystemTheme(enabled: boolean) {
       mq.removeEventListener("change", sync);
       applyTheme(false);
     };
-  }, [enabled, choice]);
+  }, [enabled, choice, adminSite]);
 }

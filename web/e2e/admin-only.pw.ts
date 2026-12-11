@@ -151,3 +151,45 @@ test("admin site: still viewing as a user on /admin, Exit is there and gets out"
   await expect(page.getByText("Viewing as")).toHaveCount(0);
   await expect(page.locator("[data-admin-status]")).toBeVisible();
 });
+
+// The admin site is always dark: the device in light mode and a stored light choice change nothing,
+// and the pages shown while viewing as a user stay dark with it. The public app still follows the device.
+test("admin site: dark with the OS in light mode and rivolt.theme=light", async ({ browser }) => {
+  for (const w of [393, 1440]) {
+    const ctx = await browser.newContext({ viewport: { width: w, height: 900 }, colorScheme: "light" });
+    const page = await ctx.newPage();
+    await page.addInitScript(() => {
+      localStorage.setItem("rivolt.theme", "light");
+      localStorage.setItem("rivolt.money_tab_enabled", "1");
+    });
+    await open(page);
+    await expect(page.locator("[data-admin-status]")).toBeVisible();
+    await expect(page.locator("html")).not.toHaveAttribute("data-theme", "light");
+    expect(await page.locator("[data-admin-frame]").first().evaluate((el) => getComputedStyle(el).backgroundColor)).toBe("rgb(6, 8, 12)");
+    await page.screenshot({ path: path.join(SHOTS, `admin-only-dark-on-light-device-${w}.png`) });
+    await ctx.close();
+  }
+});
+
+test("admin site, viewing as a user: still dark with the OS in light mode", async ({ browser }) => {
+  const ctx = await browser.newContext({ colorScheme: "light" });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem("rivolt.theme", "light");
+    localStorage.setItem("rivolt.money_tab_enabled", "1");
+  });
+  await open(page, { impersonate: true });
+  await expect(page.getByText("Viewing as")).toBeVisible();
+  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "light");
+  await ctx.close();
+});
+
+test("the public app (not the admin site) still follows the device theme", async ({ browser }) => {
+  const ctx = await browser.newContext({ colorScheme: "light" });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => localStorage.setItem("rivolt.money_tab_enabled", "1"));
+  await open(page, { adminOnly: "absent" });
+  await expect(page.getByRole("link", { name: /Activity/ }).first()).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await ctx.close();
+});
