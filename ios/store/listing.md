@@ -11,10 +11,10 @@ Rivolt for Rivian
 Rivolt: EV charge & drive log
 
 ## Subtitle
-R1S, R1T & R2 costs and trips
+R1S, R1T & R2 charge costs
 
 ## Promotional text
-Free tier and Pro tier. See your Rivian's drives, each charge's cost and its source, tire pressures and parked drain. Open source.
+Know what your Rivian charges cost and where each price came from. Drives, range, tire pressures, parked drain. Free to start, open source.
 
 ## Description
 Rivolt is an open-source companion for Rivian owners. It records your truck's drives and charges, prices each charge, using what Rivian billed where it billed, otherwise your rate or a labelled estimate, and shows where each figure came from.
@@ -39,7 +39,7 @@ Rivolt is an independent app, not affiliated with Rivian Automotive. Rivian is a
 Terms: https://rivolt.dev/terms · Privacy: https://rivolt.dev/privacy
 
 ## Keywords
-ev,range,charging,charger,suv,truck,tracker,mileage,battery,efficiency,planner,kwh,lease,roadtrip
+ev,electric,truck,suv,range,charging,tracker,planner,trip,mileage,battery,efficiency,drive,log,kwh
 
 ## Support URL
 https://rivolt.dev/support
