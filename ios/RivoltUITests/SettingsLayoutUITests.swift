@@ -10,6 +10,8 @@ final class SettingsLayoutUITests: XCTestCase {
         let ios = here.deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path, ios.appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
         app.launchArguments += ["-UIPreferredContentSizeCategoryName", size]
+        // The app is dark until a person picks another look, so a light run says so (TEST_RUNNER_AX_APPEARANCE=light|dark).
+        if let look = ProcessInfo.processInfo.environment["AX_APPEARANCE"] { app.launchArguments += ["-rivolt.appearance", look] }
         app.launch()
         let button = app.buttons["settings-button"].firstMatch
         XCTAssertTrue(button.waitForExistence(timeout: 20))
