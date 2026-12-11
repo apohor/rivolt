@@ -145,6 +145,37 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history: the step below dates each file by its last commit, which a shallow clone can't.
+          fetch-depth: 0
+
+      # The last main build's DerivedData (each job compiled the app from scratch: about 9 of a UI shard's 21 to 25 minutes, Nov 27 to Dec 9).
+      # Restored only: main pushes save it (the last step). A miss, or a stale entry, is a full build as before.
+      - name: Restore the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/dd
+          key: ios-dd-unit-xcode-27.2-${{ hashFiles('ios/**') }}
+          restore-keys: ios-dd-unit-xcode-27.2-
+
+      # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
+      # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
+      # GitHub runners only: never touches the defaults of a Mac running scripts/ios-ci-local.sh.
+      - name: Let the restored build be reused
+        run: |
+          set -euo pipefail
+          [ -n "${GITHUB_ACTIONS:-}" ] || exit 0
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          git log --format='%x00%ct' --name-only -- ios | python3 -I -c '
+          import os, sys
+          seen, t = set(), None
+          for line in sys.stdin.read().split("\n"):
+              if line.startswith("\0"):
+                  t = int(line[1:])
+              elif line and line not in seen and os.path.exists(line):
+                  seen.add(line)
+                  os.utime(line, (t, t))
+          print(f"dated {len(seen)} files")'
 
       - name: Select Xcode
         run: |
@@ -240,6 +271,13 @@ jobs:
           path: ${{ runner.temp }}/ios.xcresult
           retention-days: 7
 
+      - name: Save the build cache (main)
+        if: success() && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/dd
+          key: ios-dd-unit-xcode-27.2-${{ hashFiles('ios/**') }}
+
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
   # Three jobs by test class (plus plan-small), run in parallel: the suite is about 22 minutes of tests plus the build, which left no room under one 30-minute cap (a failed
@@ -290,6 +328,37 @@ jobs:
               -skip-testing:RivoltUITests/ShareMapToggleUITests
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # Full history: the step below dates each file by its last commit, which a shallow clone can't.
+          fetch-depth: 0
+
+      # The last main build's DerivedData (each job compiled the app from scratch: about 9 of a UI shard's 21 to 25 minutes, Nov 27 to Dec 9).
+      # Restored only: main pushes save it (the last step). A miss, or a stale entry, is a full build as before.
+      - name: Restore the build cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/dd
+          key: ios-dd-ui-xcode-27.2-${{ hashFiles('ios/**') }}
+          restore-keys: ios-dd-ui-xcode-27.2-
+
+      # A fresh checkout gives every file a new mtime and inode, which reads as "everything changed" and rebuilds it all. Date each file
+      # under ios/ by its last commit, and tell the build system to ignore inode changes, so only what this commit changed is rebuilt.
+      # GitHub runners only: never touches the defaults of a Mac running scripts/ios-ci-local.sh.
+      - name: Let the restored build be reused
+        run: |
+          set -euo pipefail
+          [ -n "${GITHUB_ACTIONS:-}" ] || exit 0
+          defaults write com.apple.dt.XCBuild IgnoreFileSystemDeviceInodeChanges -bool YES
+          git log --format='%x00%ct' --name-only -- ios | python3 -I -c '
+          import os, sys
+          seen, t = set(), None
+          for line in sys.stdin.read().split("\n"):
+              if line.startswith("\0"):
+                  t = int(line[1:])
+              elif line and line not in seen and os.path.exists(line):
+                  seen.add(line)
+                  os.utime(line, (t, t))
+          print(f"dated {len(seen)} files")'
 
       - name: Select Xcode
         run: |
@@ -386,6 +455,13 @@ jobs:
           name: ios-ui-xcresult-${{ matrix.shard }}
           path: ${{ runner.temp }}/ui.xcresult
           retention-days: 7
+
+      - name: Save the build cache (main)
+        if: success() && github.event_name == 'push'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ${{ runner.temp }}/dd
+          key: ios-dd-ui-xcode-27.2-${{ hashFiles('ios/**') }}
 
   screenshots:
     # Slow and rarely changed by a PR: manual runs (the lead dispatches one on

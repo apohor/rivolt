@@ -185,7 +185,8 @@ def run_check(wf, name, checkout, temp, result_path):
         if bad:
             raise Unsupported(f"step '{sname}' has " + ", ".join(sorted(bad)))
         if "uses" in step:
-            ok = step["uses"].startswith(("actions/checkout@", "actions/upload-artifact@"))
+            # The build cache (actions/cache/restore, /save) only speeds up a runner: this Mac keeps its own DerivedData. Skipped, if: and all.
+            ok = step["uses"].startswith(("actions/checkout@", "actions/upload-artifact@", "actions/cache/restore@", "actions/cache/save@"))
             if not ok:
                 raise Unsupported(f"step '{sname}' uses {step['uses']}")
             continue
