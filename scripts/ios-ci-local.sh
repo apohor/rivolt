@@ -91,10 +91,13 @@ diff_busy() {
       argocd-diff-preview-*-[0-9]*) kill -0 "${n##*-}" 2>/dev/null && return 0 ;;
     esac
   done
+  # the infra kind loop (ops/kind-loop/up.sh) keeps its own colima profile rivolt-kind* running between cases
+  n=$(colima list 2>/dev/null | awk '$1 ~ /^rivolt-kind/ && $2 == "Running" {print $1; exit}')
+  [ -z "$n" ] || return 0
   return 1
 }
 while diff_busy && [ "$(date +%s)" -lt "$deadline" ]; do
-  echo "lock: a diff-preview run is still using the Mac; waiting"; sleep 30
+  echo "lock: a diff-preview run or the kind loop is still using the Mac; waiting"; sleep 30
 done
 
 # --- a clean worktree at the exact head -----------------------------------------------------------------------------------------

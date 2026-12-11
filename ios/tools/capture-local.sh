@@ -6,7 +6,7 @@
 #
 # Shoots the checkout this script is in, so check out the commit whose app code the release has (for 1.5.21: main at bb61dc3, whose
 # ios/Rivolt differed from the v1.5.21 tag only in screens no shot shows). Needs Xcode with the iOS 27.2 simulator runtime, xcodegen,
-# and Python 3.10 or newer for Pillow (PYTHON=/opt/homebrew/bin/python3.12 when the system python3 is older). One heavy iOS job at a time on a shared Mac: this one takes about 50 minutes.
+# and Python 3.10 or newer for Pillow (PYTHON=/opt/homebrew/bin/python3.12 when the system python3 is older). One heavy iOS job at a time on a shared Mac: it waits for the Mac lock (ios-ci-local and the infra diff-preview check share it) and takes about 50 minutes once it has it.
 #
 # xcodegen regenerates ios/Rivolt.xcodeproj in this checkout (not tracked in Git), as the workflow does.
 # OUT_DIR (new, or without raw/ and store/) gets raw/<size>/<name>-dark.png (the screens), store/<size>/<name>-dark.png (framed: 6.9 is 1320x2868 and is the set
@@ -14,6 +14,15 @@
 # The two simulators it creates are deleted at the end. Sizes run one after the other: the demo server limits heavy reads per client.
 set -uo pipefail
 out=${1:?usage: ios/tools/capture-local.sh OUT_DIR}
+# One heavy job at a time on a shared Mac: run inside the Mac-wide lock that scripts/ios-ci-local.sh and the infra diff-preview check share (the
+# wrapper waits for them, holds the gate for the whole run and frees it on exit or kill). Already inside it (MAC_HEAVY_HELD names the live gate owner): run.
+lock=${CI_LOCAL_LOCK:-$HOME/rivolt-worktrees/_shared/lead-backup/.ci-local.lock}
+held=$(sed -n 's/.*pid \([0-9]*\).*/\1/p' "$lock/owner" 2>/dev/null)
+if [ -z "${MAC_HEAVY_HELD:-}" ] || [ "$held" != "$MAC_HEAVY_HELD" ] || ! kill -0 "$held" 2>/dev/null; then
+  wrapper=${MAC_HEAVY_WRAPPER:-$HOME/rivolt-worktrees/_team-tools/ops/ci-local/mac-heavy.sh}
+  [ -x "$wrapper" ] || { echo "capture-local.sh needs the Mac lock wrapper ($wrapper, from rivolt-infra ops/ci-local); not found, so it will not run unlocked"; exit 2; }
+  exec "$wrapper" capture-local -- "$0" "$@"
+fi
 mkdir -p "$out" && out=$(cd "$out" && pwd)
 # A screenshot that fails would leave an older picture in place, framed as new: start only with no earlier shots in OUT_DIR.
 [ -z "$(ls -A "$out/raw" "$out/store" 2>/dev/null)" ] || { echo "$out already holds raw/ or store/ shots: use a new OUT_DIR"; exit 2; }

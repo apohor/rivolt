@@ -149,7 +149,7 @@ class T(unittest.TestCase):
 class DiffBusy(unittest.TestCase):
     """The iOS run holds the Mac lock and waits for infra diff-preview slots (ops/ci-local/lock.sh in rivolt-infra) to end."""
 
-    def run_fn(self, slots, clusters):
+    def run_fn(self, slots, clusters, kind_loop=False):
         import re
         src = open(os.path.join(ROOT, "scripts", "ios-ci-local.sh")).read()
         fn = re.search(r"(?ms)^diff_busy\(\) \{.*?^\}", src).group(0)
@@ -158,6 +158,9 @@ class DiffBusy(unittest.TestCase):
         with open(os.path.join(t, "bin", "docker"), "w") as f:
             f.write("#!/bin/sh\nprintf '%s\\n' " + " ".join(f"'{c}'" for c in clusters) + "\n")
         os.chmod(os.path.join(t, "bin", "docker"), 0o755)
+        with open(os.path.join(t, "bin", "colima"), "w") as f:  # `colima list`: the kind loop's own profile is rivolt-kind
+            f.write("#!/bin/sh\necho 'PROFILE STATUS ARCH'\necho 'default Stopped aarch64'\necho 'rivolt-kind " + ("Running" if kind_loop else "Stopped") + " aarch64'\n")
+        os.chmod(os.path.join(t, "bin", "colima"), 0o755)
         lock = os.path.join(t, "lock")
         for k, pid in slots.items():
             os.makedirs(f"{lock}.slots/{k}")
@@ -177,6 +180,10 @@ class DiffBusy(unittest.TestCase):
     def test_per_run_cluster_is_busy_only_while_its_pid_is_alive(self):
         self.assertEqual(self.run_fn({}, [f"argocd-diff-preview-880-{os.getpid()}"]), "rc=0")
         self.assertEqual(self.run_fn({}, ["argocd-diff-preview-880-999999"]), "rc=1")
+
+    def test_running_kind_loop_profile_is_busy(self):
+        self.assertEqual(self.run_fn({}, [], kind_loop=True), "rc=0")
+        self.assertEqual(self.run_fn({}, [], kind_loop=False), "rc=1")
 
     def test_legacy_cluster_name_is_busy(self):
         self.assertEqual(self.run_fn({}, ["argocd-diff-preview"]), "rc=0")
