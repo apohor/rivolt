@@ -65,49 +65,44 @@ struct AppearancePicker: View {
     }
 }
 
-/// The chosen appearance, applied live. A sheet is its own presentation and does not always take a change made under it from the app
-/// root's `preferredColorScheme`, so the root and every sheet (and what a sheet pushes) read the same setting through this one modifier.
-/// Auto is applied as the phone's own appearance, never as `preferredColorScheme(nil)`: a sheet that had Light or Dark forced keeps it
-/// when the value turns nil, so Settings stayed dark after Dark -> Auto on a light phone, and stopped following the phone (6 of 7 tries
-/// on the simulator, Dec 11). An explicit value that changes with the phone reaches every open sheet.
+/// The chosen appearance, applied live, through the windows' own override (`overrideUserInterfaceStyle`), which the root and every
+/// sheet (and what a sheet pushes) inherit. Not `preferredColorScheme`: a sheet that once had Light or Dark forced through it keeps that
+/// scheme when the value goes back to nil (Auto), so an open Settings sheet stayed light or dark after Auto was picked and stopped
+/// following the phone (6 of 7 tries on the simulator, Dec 11). Passing the phone's own scheme instead of nil did not work either: the
+/// window scene never reported the phone's flips while the app forced a scheme, so Auto stuck on the last one shown. The window's override
+/// has neither problem: `.unspecified` hands the phone's appearance back to everything under it, open sheets included.
 private struct FollowsAppearance: ViewModifier {
     @AppStorage(AppearanceChoice.storageKey) private var appearance = AppearanceChoice.defaultChoice
-    @State private var system = SystemAppearance.shared
 
     func body(content: Content) -> some View {
         content
-            .preferredColorScheme(appearance.scheme ?? system.scheme)
-            .onAppear { system.start() }
+            .onAppear { AppearanceWindows.apply(appearance) }
+            .onChange(of: appearance) { _, choice in AppearanceWindows.apply(choice) }
     }
 }
 
-/// The phone's own Light/Dark, read from the window scene: `preferredColorScheme` overrides the app's windows, not the scene, so the
-/// scene keeps reporting the system setting while the app shows something else. Updated on every change.
-@MainActor
-@Observable
-final class SystemAppearance {
-    static let shared = SystemAppearance()
-
-    private(set) var scheme: ColorScheme = UITraitCollection.current.userInterfaceStyle == .dark ? .dark : .light
-    @ObservationIgnored private var scene: UIWindowScene?
-    @ObservationIgnored private var registration: (any UITraitChangeRegistration)?
-
-    /// Starts following the active window scene; a no-op once it does.
-    func start() {
-        guard scene == nil,
-              let s = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene })
-                .first(where: { $0.activationState == .foregroundActive }) ?? UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first
-        else { return }
-        scene = s
-        read(s.traitCollection)
-        registration = s.registerForTraitChanges([UITraitUserInterfaceStyle.self]) { [weak self] (s: UIWindowScene, _: UITraitCollection) in
-            self?.read(s.traitCollection)
+extension AppearanceChoice {
+    /// The window override for this choice: Auto is `.unspecified`, so the window follows the phone.
+    var interfaceStyle: UIUserInterfaceStyle {
+        switch self {
+        case .system: return .unspecified
+        case .light: return .light
+        case .dark: return .dark
         }
     }
+}
 
-    private func read(_ traits: UITraitCollection) {
-        let now: ColorScheme = traits.userInterfaceStyle == .dark ? .dark : .light
-        if now != scheme { scheme = now }
+/// Sets the chosen appearance on the app's windows (every scene), which is what the root and all presented sheets inherit.
+@MainActor
+enum AppearanceWindows {
+    static func apply(_ choice: AppearanceChoice) {
+        apply(choice, to: UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows))
+    }
+
+    static func apply(_ choice: AppearanceChoice, to windows: [UIWindow]) {
+        for window in windows where window.overrideUserInterfaceStyle != choice.interfaceStyle {
+            window.overrideUserInterfaceStyle = choice.interfaceStyle
+        }
     }
 }
 
