@@ -62,11 +62,16 @@ at `auth.rivolt.dev` (Ory Kratos under the hood).
 
 On the sign-up screen you tick the Terms once before any of these
 buttons works; that tick is carried through the sign-in, and the account
-records its acceptance as soon as you are in. You then land on **Your
-account is ready**, with two choices:
+records its acceptance as soon as you are in. In the iPhone app, a new
+account that has not accepted yet ticks the same box on the app's own
+**One more step** screen (the Terms and the Privacy Policy open over the
+app), and the app records it with the same call as the web. You then land
+on **Your account is ready** (on the iPhone, **Connect your Rivian**),
+which says what connecting means (read-only, never sends commands to your
+truck, your Rivian password isn't stored), with two choices:
 
 - **Add my truck** (about 2 minutes): the next step, below.
-- **Try it with a sample truck**: opens the demo, a generated truck with
+- **Try the demo truck first**: opens the demo, a generated truck with
   sample drives, charges and planned trips. It is read-only and nothing you
   do there is saved to your account. You can add your truck afterwards from
   **Now** or **Settings**.

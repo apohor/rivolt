@@ -17,8 +17,21 @@ enum Onboarding {
     }
 
     static let title = "Connect your Rivian"
+    /// The older one-paragraph screen's words; the guided step below replaced it where the server says nothing about discovery.
     static let explanation = "Rivolt records the drives, charges and costs of your own Rivian, so it needs your Rivian account. Connecting opens rivolt.dev in your browser; the app never sees your Rivian password, and Rivolt stores it nowhere. Rivolt reads your truck's data and sends no commands to it."
     static let sampleCaption = "No Rivian yet, or just curious? The sample truck shows what Rivolt does, with made-up data."
+
+    // The guided step: what Rivolt does with the connection (the App Store "Trust" screenshot's words), then the three steps.
+    static let lead = "Rivolt records the drives, charges and costs of your own Rivian. To start, connect the Rivian account your truck is on."
+    static let reassurance = ["Read-only.", "Never sends commands to your truck.", "Your Rivian password isn't stored."]
+    static let steps = [
+        "Tap Connect. Rivolt opens in your browser; sign in to Rivolt there if it asks.",
+        "Sign in with your Rivian account there. If Rivian sends you a code, enter it on the next screen.",
+        "Come back to the app. Your truck shows up here.",
+    ]
+    static let connect = "Connect"
+    static let demo = "Try the demo truck first"
+    static let demoCaption = "A sample truck with made-up data. Nothing you do there is saved, and you can connect yours any time."
 }
 
 /// Decides, once signed in, between the app and the connect screen. While the list is loading it shows a spinner; if the read
@@ -55,7 +68,11 @@ struct SignedInGate: View {
                 await check()
             }
         }
-        // Back from the web after connecting or accepting the Terms: look again.
+        // Terms accepted in the app: on to the truck or the connect step.
+        .onChange(of: state.termsRequired) { _, required in
+            if !required { Task { await check() } }
+        }
+        // Back from the web after connecting: look again.
         .onChange(of: scenePhase) { _, new in
             if new == .active, gate == .noTruck || state.termsRequired { Task { await check() } }
         }
@@ -138,38 +155,96 @@ struct NoTruckContent: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4 * Theme.unit) {
-            Text(discovery?.title ?? Onboarding.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
-                .accessibilityAddTraits(.isHeader)
-            Text(discovery?.body ?? Onboarding.explanation).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
-            // Looking: wait (Check again asks Rivian now, as in none). None: the Rivian settings on the web. Reconnect: that page too.
-            if let connect, discovery?.kind != .looking {
-                Link(destination: connect) {
-                    Text(discovery?.action ?? "Connect on the web").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(ThemeButtonStyle())
-            }
-            if let notice { Text(notice).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
-            Button(action: onCheck) {
-                Text(checking ? "Checking…" : (discovery == nil ? "I've connected it, check again" : VehicleDiscoveryCopy.check)).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeSecondaryButtonStyle())
-            .disabled(checking)
-            Divider().overlay(Theme.border).padding(.vertical, Theme.unit)
-            Text(Onboarding.sampleCaption).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
-            Button(action: onSample) {
-                Text("See the sample truck").frame(maxWidth: .infinity)
-            }
-            .buttonStyle(ThemeSecondaryButtonStyle())
-            if let onPro {
-                Button(action: onPro) {
-                    Text("Rivolt Pro").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(ThemeSecondaryButtonStyle())
-            }
+            if discovery == nil { guided } else { discoveryCard }
         }
         .padding(6 * Theme.unit)
         .frame(maxWidth: .infinity, alignment: .leading)
         .themeCard(padding: 0)
         .padding(4 * Theme.unit)
+    }
+
+    /// A new account with no Rivian yet: what Rivolt does with it, the reassurance, three steps, Connect, and the demo truck.
+    @ViewBuilder private var guided: some View {
+        Text(Onboarding.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+        Text(Onboarding.lead).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+        VStack(alignment: .leading, spacing: 2 * Theme.unit) {
+            ForEach(Onboarding.reassurance, id: \.self) { line in
+                HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
+                    Image(systemName: "checkmark").font(Theme.sans(ThemeTokens.typeSubline, .semibold, relativeTo: .footnote)).foregroundStyle(Theme.accent)
+                        .accessibilityHidden(true)
+                    Text(line).themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("connect.reassurance")
+        VStack(alignment: .leading, spacing: 2 * Theme.unit) {
+            ForEach(Array(Onboarding.steps.enumerated()), id: \.offset) { i, step in
+                HStack(alignment: .firstTextBaseline, spacing: 2 * Theme.unit) {
+                    Text("\(i + 1).").themeText(.subline, color: Theme.textSecondary).monospacedDigit()
+                    Text(step).themeText(.subline, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        if let connect {
+            Link(destination: connect) {
+                Text(Onboarding.connect).frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ThemeButtonStyle())
+            .accessibilityIdentifier("connect.open")
+        }
+        Button(action: onSample) {
+            Text(Onboarding.demo).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(ThemeSecondaryButtonStyle())
+        .accessibilityIdentifier("connect.demo")
+        Text(Onboarding.demoCaption).themeText(.caption).fixedSize(horizontal: false, vertical: true)
+        if let notice { Text(notice).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
+        Divider().overlay(Theme.border).padding(.vertical, Theme.unit)
+        Button(action: onCheck) {
+            Text(checking ? "Checking…" : "I've connected it, check again").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(ThemeSecondaryButtonStyle())
+        .disabled(checking)
+        if let onPro {
+            Button(action: onPro) {
+                Text("Rivolt Pro").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ThemeSecondaryButtonStyle())
+        }
+    }
+
+    /// The server says where finding the vehicles stands (looking, none, reconnect): its words, as before.
+    @ViewBuilder private var discoveryCard: some View {
+        Text(discovery?.title ?? Onboarding.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
+            .accessibilityAddTraits(.isHeader)
+        Text(discovery?.body ?? Onboarding.explanation).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+        // Looking: wait (Check again asks Rivian now, as in none). None: the Rivian settings on the web. Reconnect: that page too.
+        if let connect, discovery?.kind != .looking {
+            Link(destination: connect) {
+                Text(discovery?.action ?? "Connect on the web").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ThemeButtonStyle())
+        }
+        if let notice { Text(notice).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true) }
+        Button(action: onCheck) {
+            Text(checking ? "Checking…" : VehicleDiscoveryCopy.check).frame(maxWidth: .infinity)
+        }
+        .buttonStyle(ThemeSecondaryButtonStyle())
+        .disabled(checking)
+        Divider().overlay(Theme.border).padding(.vertical, Theme.unit)
+        Text(Onboarding.sampleCaption).themeText(.subline, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
+        Button(action: onSample) {
+            Text("See the sample truck").frame(maxWidth: .infinity)
+        }
+        .buttonStyle(ThemeSecondaryButtonStyle())
+        if let onPro {
+            Button(action: onPro) {
+                Text("Rivolt Pro").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(ThemeSecondaryButtonStyle())
+        }
     }
 }

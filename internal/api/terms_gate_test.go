@@ -15,6 +15,7 @@ import (
 	"github.com/apohor/rivolt/internal/auth"
 	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/demo"
+	"github.com/apohor/rivolt/internal/sessions"
 )
 
 // The Terms gate through the real router, with full paths and a real session cookie: a signed-in user who must accept the
@@ -204,5 +205,34 @@ func TestTermsGateDoesNotGateTheAnonymousDemo(t *testing.T) {
 		if uid == demo.UserID() {
 			t.Error("the gate looked the demo user up; it should pass it without a query")
 		}
+	}
+}
+
+// The iPhone app accepts the Terms itself (owner, Dec 11): an app session that must accept reaches POST /api/terms/accept through
+// the real router (neither the app write list nor the gate refuses it), while its data routes stay gated. With no database here the
+// handler answers 503 for the current version and 409 for another: both are the handler's own answers, not a refusal.
+func TestAppSessionReachesTermsAcceptWhileGated(t *testing.T) {
+	svc, err := auth.New(auth.Config{UserIDFor: db.UserIDFor})
+	if err != nil {
+		t.Fatal(err)
+	}
+	router := New(Deps{Auth: svc, AuthEnforced: true, TermsLookup: func(context.Context, uuid.UUID) (db.Terms, error) {
+		return db.Terms{CreatedAt: termsEffectiveAt.Add(time.Hour)}, nil
+	}})
+	send := func(method, path, body string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(method, "https://rivolt.dev"+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		asSession(router, sessions.KindApp).ServeHTTP(rec, req)
+		return rec
+	}
+	if rec := send(http.MethodPost, "/api/terms/accept", `{"version":"`+currentTermsVersion+`"}`); rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("app accept (current) = %d %q, want the handler's 503 (no db)", rec.Code, rec.Body.String())
+	}
+	if rec := send(http.MethodPost, "/api/terms/accept", `{"version":"1999-01-01"}`); rec.Code != http.StatusConflict {
+		t.Errorf("app accept (stale) = %d %q, want 409", rec.Code, rec.Body.String())
+	}
+	if rec := send(http.MethodGet, "/api/vehicles", ""); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), termsRequiredError) {
+		t.Errorf("app GET /api/vehicles = %d %q, want 403 terms_required", rec.Code, rec.Body.String())
 	}
 }
