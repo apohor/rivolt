@@ -37,6 +37,9 @@ final class LiveActivityManager {
     @ObservationIgnored private var observing = false
     @ObservationIgnored private var registeredOK = false
     @ObservationIgnored private var testActive = false
+    /// The waits between tries when registering an activity's token fails in a way that passes (about a minute in all, past a
+    /// switchover's ~40 s). Tests shorten them.
+    @ObservationIgnored var registerRetryDelays: [Duration] = [.seconds(5), .seconds(15), .seconds(45)]
 
     /// The last "Send test Live Activity", shown under the button.
     enum TestState: Equatable {
@@ -174,13 +177,28 @@ final class LiveActivityManager {
             self.registeredToken = token
             self.registeredOK = false
             guard let device = self.deviceToken, let vehicle = self.vehicleID else { return }
-            // A 409 (the server's switch is off) or 404 is not retried: nothing is pushed for an unregistered activity.
+            // A 409 (the server's switch is off) or 404 is not retried: nothing is pushed for an unregistered activity. A failure
+            // that passes (no network, the maintenance page's 503 during a switchover) is retried a few times, or the server would
+            // never push to this charge's activity: iOS gives the token again only when it changes.
             Task {
-                do {
-                    try await self.server?.registerActivity(deviceToken: device, activityToken: token, vehicleID: vehicle)
-                    if self.registeredToken == token { self.registeredOK = true }
-                } catch {
-                    self.registeredOK = false
+                var delays = self.registerRetryDelays[...]
+                while true {
+                    do {
+                        try await self.server?.registerActivity(deviceToken: device, activityToken: token, vehicleID: vehicle)
+                        if self.registeredToken == token { self.registeredOK = true }
+                        return
+                    } catch where APIError.isTransient(error) {
+                        guard let delay = delays.popFirst() else {
+                            if self.registeredToken == token { self.registeredOK = false }
+                            return
+                        }
+                        try? await Task.sleep(for: delay)
+                        // Ended, or iOS gave a newer token, meanwhile: that one is registered on its own.
+                        guard self.registeredToken == token else { return }
+                    } catch {
+                        self.registeredOK = false
+                        return
+                    }
                 }
             }
         }

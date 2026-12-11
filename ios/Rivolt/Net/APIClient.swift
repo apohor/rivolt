@@ -876,6 +876,17 @@ enum APIError: LocalizedError {
     /// The `error` the server sends with a 403 while the person must accept updated Terms.
     static let termsRequiredMessage = "terms_required"
 
+    /// A failure that passes by itself: no network, a timeout, a 5xx (the maintenance page's 503 during a switchover, a 502
+    /// from the load balancer) or a 429. Never a sign that the session has ended. A cancelled request is not one.
+    static func isTransient(_ error: Error) -> Bool {
+        switch error {
+        case let e as URLError: return e.code != .cancelled
+        case APIError.transport: return true
+        case APIError.server(let status, _, _): return (500...599).contains(status) || status == 429
+        default: return false
+        }
+    }
+
     /// Retry-After in whole seconds; nil when absent or not a number (this server never sends an HTTP date).
     static func retryAfterSeconds(_ header: String?) -> Int? {
         guard let h = header?.trimmingCharacters(in: .whitespaces), let n = Int(h), n >= 0 else { return nil }
