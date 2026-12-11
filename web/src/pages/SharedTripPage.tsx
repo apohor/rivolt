@@ -12,8 +12,11 @@ import type { SharedTrip } from "../lib/api";
 import { fetchSharedTrip, readShareToken, tripTime, type SharedTripResult } from "../lib/tripShare";
 
 // /s#<token>: a trip someone shared, read-only, no account. The token is read from the address and cleared from it at once (see
-// lib/tripShare.ts); this page sends no analytics event and no error report, and loads no map tiles (the route is drawn as plain SVG), so
-// nothing about the visit leaves for another host. The server marks /s noindex and no-referrer; the meta tags below say the same.
+// lib/tripShare.ts); this page sends no analytics event and no error report, and loads no map tiles (the route is drawn as plain SVG). The one
+// other host it can reach is Apple: on rivolt.dev the server adds the Smart App Banner tag (app id only), and Safari on an iPhone asks Apple
+// for the app's name and icon to draw it. That request carries no token and no trip (the token never leaves the fragment, and the page is
+// no-referrer). The server marks /s noindex and no-referrer; the meta tags below say the same. The App Store link in the footer opens in a new
+// tab: the token is already gone from this tab's address, so going Back to it could not load the trip again.
 const W = 360;
 const H = 220;
 const PAD = 16;
@@ -68,7 +71,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           {appLinkKind(iosAppUrl) === "store" && (
             <>
               {" "}
-              <a href={iosAppUrl} rel="noreferrer" className="underline underline-offset-2">Plan your own trips on iPhone</a>.
+              <a href={iosAppUrl} target="_blank" rel="noopener noreferrer" className="underline underline-offset-2">Rivolt is also an iPhone app</a>.
             </>
           )}
         </div>

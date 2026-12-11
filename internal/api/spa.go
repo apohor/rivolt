@@ -72,7 +72,8 @@ func spaHandler(fsys fs.FS, assetMiss func()) http.Handler {
 			}
 		}
 		// A shared trip is the page most often opened by someone who isn't a user yet, often on an iPhone: it carries the Smart
-		// App Banner too. The tag holds only the app id; the token stays in the fragment, which the server never sees.
+		// App Banner too. The tag holds only the app id; the token stays in the fragment, which the server never sees. Safari fetches
+		// the app's name and icon from Apple to draw the banner: SharedTripPage.tsx and the privacy policy say so.
 		if isSharePagePath(r.URL.Path) && host == hostApp && (r.Method == http.MethodGet || r.Method == http.MethodHead) {
 			if b, err := fs.ReadFile(fsys, "index.html"); err == nil {
 				b = injectAppBanner(b)
