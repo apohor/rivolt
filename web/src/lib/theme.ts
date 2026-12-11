@@ -63,13 +63,15 @@ export function revealRadius(o: RevealOrigin, w: number, h: number): number {
 
 // tapThrough: while the snapshot overlay plays, browsers hit-test every tap to <html>, so a tap on
 // the switch would be lost. A tap then ends the animation at once (the new theme is already applied)
-// and is passed on to the control under the finger.
+// and, if it was a primary press on a theme control, is passed on to that control.
 function tapThrough(t: { finished: Promise<void>; skipTransition?: () => void }) {
   const onDown = (e: PointerEvent) => {
     if (e.target !== document.documentElement) return;
     t.skipTransition?.();
     const el = document.elementFromPoint(e.clientX, e.clientY);
-    el?.closest<HTMLElement>("button, a, [role=radio]")?.click();
+    // Only a primary press on a theme control is passed on; any other press just ends the reveal.
+    if (!e.isPrimary || e.button !== 0) return;
+    el?.closest<HTMLElement>("[data-theme-switch] button, [data-theme-cycle], [data-theme-choice] button")?.click();
   };
   document.addEventListener("pointerdown", onDown, true);
   const off = () => document.removeEventListener("pointerdown", onDown, true);

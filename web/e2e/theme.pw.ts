@@ -159,3 +159,27 @@ test("a second tap during the reveal still lands @webkit", async ({ browser }) =
   await expect(sw.getByRole("radio", { name: "Dark" })).toHaveAttribute("aria-checked", "true");
   await ctx.close();
 });
+
+test("a press on another control during the reveal only ends it", async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark" });
+  const page = await ctx.newPage();
+  await stubApi(page);
+  await page.goto("/settings");
+  await page.evaluate(() => {
+    const b = document.createElement("button");
+    b.id = "probe";
+    b.textContent = "probe";
+    b.style.cssText = "position:fixed;right:20px;bottom:20px;z-index:10;width:80px;height:40px";
+    (window as unknown as { __probe: number }).__probe = 0;
+    b.onclick = () => ((window as unknown as { __probe: number }).__probe += 1);
+    document.body.appendChild(b);
+  });
+  const box = (await page.locator("[data-theme-switch]").getByRole("radio", { name: "Light" }).boundingBox())!;
+  await page.mouse.click(box.x + 5, box.y + 5);
+  await page.waitForTimeout(100);
+  const p = (await page.locator("#probe").boundingBox())!;
+  await page.mouse.click(p.x + 5, p.y + 5);
+  await page.waitForTimeout(700);
+  expect(await page.evaluate(() => (window as unknown as { __probe: number }).__probe)).toBe(0);
+  await ctx.close();
+});
