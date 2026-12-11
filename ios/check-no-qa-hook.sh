@@ -6,7 +6,7 @@ set -euo pipefail
 app="${1:?path to Rivolt.app}"
 test -d "$app" || { echo "not a directory: $app" >&2; exit 2; }
 # The marker, the names of the launch variables, and the UI-test fixture server: none of them is in a build without them (Release).
-pattern="QA_SIGNIN_HOOK_MARKER|RIVOLT_QA_TOKEN|RIVOLT_QA_SERVER|RIVOLT_UITEST_FIXTURES|RIVOLT_UITEST_NO_TRUCK|RIVOLT_UITEST_TRACE|FixtureURLProtocol"
+pattern="QA_SIGNIN_HOOK_MARKER|RIVOLT_QA_TOKEN|RIVOLT_QA_SERVER|RIVOLT_UITEST_FIXTURES|RIVOLT_UITEST_NO_TRUCK|RIVOLT_UITEST_TRACE|FixtureURLProtocol|uitest-promoted-intent|uitest-fake-purchase|FixedIntentSource|UITestFakePurchasing"
 found=$(grep -rlE --binary-files=text "$pattern" "$app" 2>/dev/null || true)
 names=$(grep -rhoaE "$pattern" "$app" 2>/dev/null | sort -u || true)
 if [ "${2:-}" = "--expect-present" ]; then

@@ -89,6 +89,19 @@ final class PromotedPurchaseTests: XCTestCase {
         XCTAssertNil(h.held)
     }
 
+    func testAnAccountThatOwesTheTermsIsNotChargedAndIsToldWhy() async {
+        let c = Calls()
+        var f = facts(); f.termsRequired = true
+        await handler(c, phase: { .signedIn }, facts: f).receive(yearly)
+        XCTAssertEqual(c.bought, [])
+        XCTAssertEqual(c.said, [PromotedLogic.termsFirst])
+        // Pro already on says so first: nothing about Terms.
+        var pro = facts(plan: .pro(source: "apple", periodEnd: nil)); pro.termsRequired = true
+        let d = Calls()
+        await handler(d, phase: { .signedIn }, facts: pro).receive(yearly)
+        XCTAssertEqual(d.said, [PromotedLogic.alreadyPro])
+    }
+
     func testAnAccountThatCannotBeReadIsNotCharged() async {
         let c = Calls()
         await handler(c, phase: { .signedIn }, facts: nil).receive(yearly)
@@ -141,6 +154,9 @@ final class PromotedPurchaseTests: XCTestCase {
     }
 
     func testAnIntentForAProductTheServerDoesNotSellBuysNothing() async throws {
+        let url = try XCTUnwrap(Bundle(for: PromotedPurchaseTests.self).url(forResource: "Rivolt", withExtension: "storekit"))
+        let session = try SKTestSession(contentsOf: url)
+        session.resetToDefaultState(); session.disableDialogs = true; session.clearTransactions()
         let purchasing = StorePurchasing(gateway: StoreKit2Gateway(), productIDs: ["dev.rivolt.app.pro.monthly"], accountToken: UUID(), report: { _ in })
         do { try await purchasing.purchase(productID: "dev.rivolt.app.pro.yearly"); XCTFail("bought") } catch { XCTAssertEqual(error as? StoreError, .productMissing) }
     }

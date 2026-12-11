@@ -227,7 +227,7 @@ final class AppState {
     // MARK: Promoted purchase (App Store product page)
 
     /// A short answer to a purchase the App Store started, shown once (an alert on the root view).
-    var promotedNotice: String?
+    var promotedNotice: String?  // shown by `PromotedNoticePresenter` on top of whatever is open
 
     /// Acts on the purchases the App Store starts: held until sign-in, never a second subscription (see `PromotedLogic`).
     @ObservationIgnored lazy var promoted = PromotedPurchaseHandler(
@@ -238,7 +238,8 @@ final class AppState {
         },
         facts: { [unowned self] in
             guard let config = try? await client.appConfig(), let me = try? await readMe() else { return nil }
-            return PromotedFacts(billingEnabled: me.billingEnabled, iapAvailable: config.purchasesAvailable, paidViaStripe: me.paidViaStripe, plan: PlanLogic.state(me))
+            return PromotedFacts(billingEnabled: me.billingEnabled, iapAvailable: config.purchasesAvailable, paidViaStripe: me.paidViaStripe, plan: PlanLogic.state(me),
+                                  termsRequired: me.terms?.isRequired ?? false)
         },
         buy: { [unowned self] id in
             #if DEBUG

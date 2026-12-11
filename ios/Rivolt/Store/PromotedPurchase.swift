@@ -1,5 +1,6 @@
 import Foundation
 import StoreKit
+import UIKit
 
 /// A purchase started on the App Store product page (a promoted in-app purchase). StoreKit 2 delivers it as a `PurchaseIntent` once the app
 /// is running, and the app must act on it: tapping "Get" on the App Store and landing in an app that does nothing is a rejection.
@@ -31,6 +32,8 @@ struct PromotedFacts: Equatable {
     var iapAvailable: Bool
     var paidViaStripe: Bool?
     var plan: PlanState
+    /// The account owes acceptance of updated Terms: the server refuses to record a purchase until then, so none is started.
+    var termsRequired: Bool = false
 }
 
 enum PromotedAction: Equatable {
@@ -41,6 +44,7 @@ enum PromotedAction: Equatable {
 enum PromotedLogic {
     static let alreadyPro = "You already have Pro."
     static let unavailable = "Purchases aren't available on this server."
+    static let termsFirst = "Accept the updated Terms first, then try again. Nothing was charged."
     static let demo = "Purchases aren't available in the demo. Sign in to your account to subscribe."
     static let couldNotCheck = "We couldn't check your account just now. Nothing was charged. Open Rivolt Pro in Settings to subscribe."
 
@@ -54,6 +58,7 @@ enum PromotedLogic {
 
     static func decide(_ f: PromotedFacts) -> PromotedAction {
         if hasPro(f.plan) || f.paidViaStripe == true { return .say(alreadyPro) }
+        if f.termsRequired { return .say(termsFirst) }
         guard StoreLogic.mayOffer(billingEnabled: f.billingEnabled, iapAvailable: f.iapAvailable, paidViaStripe: f.paidViaStripe) else { return .say(unavailable) }
         return .buy
     }
@@ -133,3 +138,18 @@ struct FixedIntentSource: PromotedIntentSource {
     func intents() -> AsyncStream<PromotedIntent> { AsyncStream { $0.yield(intent); $0.finish() } }
 }
 #endif
+
+/// The answer to a promoted purchase, on top of whatever is open: a SwiftUI alert on the root view is not shown while a sheet (Settings, the Pro
+/// paywall) is up, and the person has just come from the App Store and needs to see it.
+@MainActor
+enum PromotedNoticePresenter {
+    static func show(_ words: String) {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+            ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        guard var top = scene?.windows.first(where: \.isKeyWindow)?.rootViewController ?? scene?.windows.first?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let alert = UIAlertController(title: "Rivolt Pro", message: words, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .cancel))
+        top.present(alert, animated: true)
+    }
+}
