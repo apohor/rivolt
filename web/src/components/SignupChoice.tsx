@@ -6,6 +6,8 @@ import { useDemoEnabled } from "../lib/config";
 // (in-app /demo where the install has it), opened with ?from=app so its banner can bring the user back. Nothing done there is saved.
 const DEMO_HOST = "https://demo.rivolt.dev";
 const card = "block rounded-xl border p-4 transition hover:border-emerald-500";
+export const CONNECT_REASSURANCE = ["Read-only.", "Never sends commands to your truck.", "Your Rivian password isn't stored."];
+export const DEMO_FIRST = "Try the demo truck first";
 
 export function SignupChoice({ onAdd }: { onAdd: () => void }) {
   const demoEnabled = useDemoEnabled();
@@ -18,7 +20,16 @@ export function SignupChoice({ onAdd }: { onAdd: () => void }) {
       <h2 ref={heading} tabIndex={-1} className="text-base font-semibold text-neutral-100 outline-hidden">
         Your account is ready
       </h2>
-      <p className="text-sm text-neutral-400">Add your truck now{sample ? ", or look around with a sample truck first. You can do both." : "."}</p>
+      <p className="text-sm text-neutral-400">Add your truck now{sample ? ", or look around with the demo truck first. You can do both." : "."}</p>
+      {/* What connecting means, in the App Store Trust screenshot's words (owner, Dec 11, for 1.5.22). */}
+      <ul data-connect-reassurance className="space-y-1 text-sm text-neutral-200">
+        {CONNECT_REASSURANCE.map((line) => (
+          <li key={line} className="flex items-baseline gap-2">
+            <span aria-hidden="true" className="text-emerald-400">✓</span>
+            <span>{line}</span>
+          </li>
+        ))}
+      </ul>
       <button type="button" onClick={onAdd} className={`${card} w-full border-emerald-600 text-left`}>
         <span className="block text-sm font-semibold text-neutral-100">Add my truck</span>
         <span className="mt-1 block text-sm text-neutral-400">
@@ -31,7 +42,7 @@ export function SignupChoice({ onAdd }: { onAdd: () => void }) {
           href={demoEnabled ? "/demo?from=app" : `${DEMO_HOST}/demo?from=app`}
           className={`${card} border-neutral-700`}
         >
-          <span className="block text-sm font-semibold text-neutral-100">Try it with a sample truck</span>
+          <span className="block text-sm font-semibold text-neutral-100">{DEMO_FIRST}</span>
           <span className="mt-1 block text-sm text-neutral-400">
             Opens the demo: a generated truck with sample drives, charges and planned trips. Read-only, and nothing you do there is saved to your account.
           </span>

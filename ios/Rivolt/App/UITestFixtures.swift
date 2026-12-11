@@ -17,6 +17,9 @@ enum UITestLaunch {
     /// With the no-truck fixture: Check again is refused (429, the one forced lookup per 10 minutes), and from then on discovery answers looking, so the
     /// same tap that is refused also moves the card.
     static let refreshLimitedVariable = "RIVOLT_UITEST_REFRESH_LIMITED"
+    /// A new account that has not accepted the Terms ("new"), or one that accepted an older version ("updated"): me says required and every data
+    /// route answers 403 terms_required until the app's accept call, which is then recorded for the rest of the launch.
+    static let termsVariable = "RIVOLT_UITEST_TERMS"
 
     /// The directories to answer from, or nil on a normal launch.
     static var directories: [URL]? {
@@ -49,6 +52,8 @@ final class FixtureURLProtocol: URLProtocol {
     nonisolated(unsafe) static var directories: [URL] = []
     /// Set once the refresh call was answered (see refreshLimitedVariable).
     nonisolated(unsafe) static var refreshed = false
+    /// With the Terms fixture: the app's accept call has been made.
+    nonisolated(unsafe) static var termsAccepted = false
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -378,6 +383,15 @@ final class FixtureURLProtocol: URLProtocol {
                 body = out
             }
             answer = corridorLayers(body: body)
+        } else if ProcessInfo.processInfo.environment[UITestLaunch.termsVariable] != nil, method == "POST", url.lastPathComponent == "accept", url.deletingLastPathComponent().lastPathComponent == "terms" {
+            Self.termsAccepted = true
+            answer = Data(#"{"ok":true,"terms":{"current":"2026-10-23","accepted":"2026-10-23","accepted_at":"2026-12-11T12:00:00Z","required":false}}"#.utf8)
+        } else if let terms = ProcessInfo.processInfo.environment[UITestLaunch.termsVariable], !Self.termsAccepted, method == "GET", url.path == "/api/auth/me" {
+            let before = terms == "updated" ? #""2026-10-17""# : "null"
+            answer = Data(#"{"authenticated":true,"user_id":"00000000-0000-4000-8000-000000000001","username":"sample-owner","role":"user","terms":{"current":"2026-10-23","accepted":\#(before),"accepted_at":null,"required":true}}"#.utf8)
+        } else if ProcessInfo.processInfo.environment[UITestLaunch.termsVariable] != nil, !Self.termsAccepted, url.path.hasPrefix("/api/"), !url.path.hasPrefix("/api/auth/"), url.path != "/api/config" {
+            failed = 403
+            answer = Data(#"{"error":"terms_required","current":"2026-10-23"}"#.utf8)
         } else if ProcessInfo.processInfo.environment[UITestLaunch.billingVariable] != nil, method == "GET", url.path == "/api/auth/me" {
             answer = data(named: "me_plan_free")
         } else if let state = ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable], method == "GET", url.path == "/api/vehicles" || url.lastPathComponent == "discovery" {

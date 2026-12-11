@@ -59,7 +59,7 @@ actor APIClient {
         self.encoder = JSON.requestEncoder()
     }
 
-    /// Called when the server answers 403 `terms_required`: the person has to accept the updated Terms on the web.
+    /// Called when the server answers 403 `terms_required`: the person has to accept the current Terms (in the app).
     private var onTermsRequired: (@Sendable () -> Void)?
     func setTermsRequiredHandler(_ handler: (@Sendable () -> Void)?) { onTermsRequired = handler }
 
@@ -247,6 +247,17 @@ actor APIClient {
 
     func dismissNotice(kind: String) async throws {
         let _: Empty = try await request("POST", "/api/notices/dismiss", body: NoticeDismissBody(kind: kind))
+    }
+
+    // MARK: Terms
+
+    private struct TermsAcceptBody: Encodable { let version: String }
+    struct TermsAcceptResponse: Decodable { let terms: AuthUser.Terms? }
+
+    /// `POST /api/terms/accept {version}`: records that the signed-in person accepted this version of the Terms (the same call
+    /// the web's "I agree" makes). 409 when the version is no longer the current one.
+    func acceptTerms(version: String) async throws -> TermsAcceptResponse {
+        try await request("POST", "/api/terms/accept", body: TermsAcceptBody(version: version))
     }
 
     func dismissMilestone(vehicleID: String, key: String) async throws {

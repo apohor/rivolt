@@ -69,8 +69,12 @@ describe("signup_v2 copy", () => {
   it("onboarding, not connected: key on opens on the choice, key off on the connect form", async () => {
     await mount("OnboardingPage", ["signup_v2"], { demo: true });
     expect(await screen.findByRole("heading", { name: "Your account is ready" })).toBeTruthy();
-    const sample = screen.getByRole("link", { name: /Try it with a sample truck/ });
+    const sample = screen.getByRole("link", { name: /^Try the demo truck first/ });
     expect(sample.getAttribute("href")).toBe("/demo?from=app");
+    // The App Store Trust screenshot's words, before the choice.
+    expect(screen.getByText("Read-only.")).toBeTruthy();
+    expect(screen.getByText("Never sends commands to your truck.")).toBeTruthy();
+    expect(screen.getByText("Your Rivian password isn't stored.")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Connect your Rivian" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /Add my truck/ }));
     expect(await screen.findByRole("heading", { name: "Connect your Rivian" })).toBeTruthy();

@@ -283,6 +283,7 @@ func TestAppWriteAllowlistCoversTheAppsCalls(t *testing.T) {
 		"POST /api/milestones/dismiss",
 		"POST /api/maps/valhalla/route", "POST /api/maps/valhalla/trace_route",
 		"POST /api/settings/rivian/refresh-vehicles",
+		"POST /api/terms/accept",
 	} {
 		if !appWrites[call] {
 			t.Errorf("%s is something the app does and is not on the list", call)

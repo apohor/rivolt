@@ -66,10 +66,12 @@ final class AppState {
     private(set) var signInNotice: String?
     /// Set when the person was sent to the web to delete the account: the next time the app is in front, it checks whether they did.
     private var awaitingDeletion = false
-    /// True while the server says the current Terms must be accepted before it answers data routes (they are accepted on the web).
+    /// True while the server says the current Terms must be accepted before it answers data routes (accepted in the app, TermsUpdatedView).
     private(set) var termsRequired = false
     /// The version of the Terms to accept (a date, like "2026-10-23"), when the server said.
     private(set) var termsVersion: String?
+    /// The version this account accepted before, while a newer one must be accepted (nil for a new account): "updated" wording.
+    private(set) var termsAcceptedBefore: String?
     /// The account the demo was opened from, when it was opened from one (see `enterDemoFromAccount`).
     private var resumeAfterDemo: String?
     /// What the Connection details screen shows: the last two reads' outcomes and the newest frame, in memory only.
@@ -510,7 +512,27 @@ final class AppState {
         if let me = try? await readMe() {
             termsRequired = me.terms?.isRequired ?? false
             termsVersion = termsRequired ? me.terms?.current : nil
+            termsAcceptedBefore = termsRequired ? me.terms?.accepted : nil
         }
+    }
+
+    /// Accepts the Terms version the person was shown, in the app (no trip to the web), then reads `me` again so the gate
+    /// follows the server. A 409 (the version moved on while the screen was open) is not an error here: the re-read shows the
+    /// new version and the screen asks again. Other failures are thrown for the screen to say.
+    func acceptTerms() async throws {
+        guard case .loggedIn = phase, let version = termsVersion else { return }
+        do {
+            let r = try await client.acceptTerms(version: version)
+            if let t = r.terms {
+                termsRequired = t.isRequired
+                termsVersion = t.isRequired ? t.current : nil
+                termsAcceptedBefore = t.isRequired ? t.accepted : nil
+            }
+        } catch APIError.server(status: 409, _, _) {
+            await recheckTerms()
+            return
+        }
+        await recheckTerms()
     }
 
     func logout() async {
