@@ -2,11 +2,13 @@
 
 Every iOS PR job (`build-test` and the four `ui-tests` shards in `.github/workflows/ios.yml`) normally waits for an `xcode-27` runner.
 When the repository variable `IOS_PR_RUNNER` is set to a runner label, PRs from this repo's own branches run those jobs on the
-self-hosted Mac with that label instead. The routing does not depend on the PR's own contents:
+self-hosted Mac with that label instead, as long as at least one of its runners is online. A first job (`runner`) checks that
+through the API with the secret `RUNNER_STATUS_TOKEN`, so a Mac that is asleep or off sends the run to `xcode-27`:
 
 | Run | Where it runs |
 | --- | --- |
-| PR from a branch of this repo, `IOS_PR_RUNNER` set | the Mac labelled `IOS_PR_RUNNER` |
+| PR from a branch of this repo, `IOS_PR_RUNNER` set, a Mac runner online | the Mac labelled `IOS_PR_RUNNER` |
+| the same, but no Mac runner online (asleep, off) or no `RUNNER_STATUS_TOKEN` | `xcode-27` |
 | PR from a fork | `xcode-27` (never the Mac) |
 | push to main, manual run | `xcode-27` |
 | `unit-tests-ios-26-compat`, `screenshots`, `appstore`, TestFlight | unchanged |
@@ -38,7 +40,10 @@ To go back to GitHub's runners, delete the variable. Nothing else changes.
    ```
 
 4. Under **Settings → Secrets and variables → Actions → Variables**, add `IOS_PR_RUNNER` = `rivolt-mac`.
-5. Under **Settings → Actions → General**, set the approval for fork pull request workflows to require approval for all
+5. Create a fine-grained personal access token for `apohor/rivolt` only, with the single repository permission
+   **Administration: Read** (that is what lists runners; the workflow's own token can't). Add it under **Secrets** as
+   `RUNNER_STATUS_TOKEN`. Without it every run goes to `xcode-27`.
+6. Under **Settings → Actions → General**, set the approval for fork pull request workflows to require approval for all
    external contributors. The workflow already keeps fork PRs off the Mac. This setting is a
    second guard, because a self-hosted runner on a public repository runs whatever code it is given.
 
@@ -51,6 +56,8 @@ laptops, and three need about 32 GB of memory.
 
 ## When the Mac is asleep or offline
 
-Jobs routed to it wait in the queue until it comes back. GitHub does not move them to `xcode-27`. Before closing the lid for a
-while, delete `IOS_PR_RUNNER`, or keep the Mac awake while it works (`caffeinate -s`). `scripts/ios-ci-local.sh` still works as before
-and doesn't need the runner service.
+A run that starts while no Mac runner is online goes to `xcode-27` by itself. GitHub takes a minute or two to mark a runner
+offline after the Mac sleeps, so a run started in that window still goes to the Mac and waits for it. Re-running the jobs after
+that picks again. A job already running on the Mac when it sleeps fails once the runner times out; re-run it. Keep the Mac awake
+during a run with `caffeinate -s` if that happens often. `scripts/ios-ci-local.sh` still works as before and doesn't need the
+runner service.

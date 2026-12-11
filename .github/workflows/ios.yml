@@ -64,6 +64,33 @@ jobs:
           python3 -I ios/store/test_rank_check.py -v
           python3 -I ios/store/check_listing.py ios/store/listing.md
 
+  # Where build-test and the UI shards run. PRs from this repo's own branches go to the self-hosted Mac labelled vars.IOS_PR_RUNNER
+  # when at least one runner with that label is online, so they don't wait for an xcode-27 runner; when the Mac is asleep or off, or
+  # the variable is unset, they run on xcode-27 as before. Fork PRs, main pushes and manual runs always use xcode-27. Listing the
+  # repository's runners needs a token with Administration: read (secrets.RUNNER_STATUS_TOKEN): without it, xcode-27.
+  runner:
+    if: github.event.action != 'labeled'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      label: ${{ steps.pick.outputs.label }}
+    steps:
+      - id: pick
+        env:
+          WANT: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && vars.IOS_PR_RUNNER || '' }}
+          GH_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          label=xcode-27
+          if [ -n "$WANT" ] && [ -n "$GH_TOKEN" ]; then
+            online=$(gh api "repos/$REPO/actions/runners?per_page=100" \
+              --jq "[.runners[] | select(.status == \"online\" and ([.labels[].name] | index(\"$WANT\")))] | length" || echo 0)
+            echo "runners labelled $WANT online: $online"
+            if [ "${online:-0}" -gt 0 ]; then label=$WANT; fi
+          fi
+          echo "label=$label" >> "$GITHUB_OUTPUT"
+          echo "iOS jobs run on: $label" >> "$GITHUB_STEP_SUMMARY"
+
   # Compatibility run: the unit tests on the older toolchain and iOS 26.2 simulator,
   # because every other job here runs on 27.2 and the app's deployment target is 17.4.
   # Not the required check (build-test is); unit tests only, no UI tests, no screenshots.
@@ -144,9 +171,9 @@ jobs:
   # simulator screenshots and the Release device build run beside it.
   build-test:
     if: github.event.action != 'labeled'
-    # PRs from this repo's own branches go to vars.IOS_PR_RUNNER when it is set (a self-hosted Mac's label, docs/IOS_SELF_HOSTED_RUNNER.md),
-    # so they don't wait for an xcode-27 runner. Fork PRs, main pushes and manual runs stay on xcode-27. Unset the variable to go back.
-    runs-on: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && vars.IOS_PR_RUNNER || 'xcode-27' }}
+    # The runner job picks the self-hosted Mac or xcode-27 (docs/IOS_SELF_HOSTED_RUNNER.md).
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.label }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -296,9 +323,9 @@ jobs:
   ui-tests:
     name: ui-tests (${{ matrix.shard }})
     if: github.event.action != 'labeled'
-    # PRs from this repo's own branches go to vars.IOS_PR_RUNNER when it is set (a self-hosted Mac's label, docs/IOS_SELF_HOSTED_RUNNER.md),
-    # so they don't wait for an xcode-27 runner. Fork PRs, main pushes and manual runs stay on xcode-27. Unset the variable to go back.
-    runs-on: ${{ github.event_name == 'pull_request' && !github.event.pull_request.head.repo.fork && vars.IOS_PR_RUNNER || 'xcode-27' }}
+    # The runner job picks the self-hosted Mac or xcode-27 (docs/IOS_SELF_HOSTED_RUNNER.md).
+    needs: runner
+    runs-on: ${{ needs.runner.outputs.label }}
     timeout-minutes: 40
     strategy:
       fail-fast: false
