@@ -39,7 +39,9 @@ SHOTS = [
     Shot("now", "NOW", "Your Rivian's {charge and range}, live", callout=(210, 440)),
     Shot("charge", "CHARGES", "Each charge with its {kWh and cost}", callout=(194, 460)),
     Shot("truck", "TRUCK", "Know your truck's {parked drain}", callout=(194, 445)),
-    Shot("trust", "READ ONLY", "Sends {no commands} to your truck. Your Rivian password is never stored.", footer=False, crop=True),
+    # Last, in the owner's words (Dec 11). The app's only Rivian writes are sign-in ones (Login, LoginWithOTP, CreateCSRFToken).
+    Shot("trust", "", "Read-only. {Never sends commands} to your truck. Your Rivian password isn't stored. Not affiliated with Rivian.",
+         footer=False, crop=True),
 ]
 # Where each screen's own title row ends, in points: a callout starts no higher, so the screen's name stays in view.
 TITLE_BOTTOM_PT = 196
@@ -240,6 +242,8 @@ def frame(raw_path, spec, mode):
 
 def label(d, text, fnt, y, W, pal):
     """The small label above the headline, spaced out, in the accent colour. Returns the y below it."""
+    if not text:
+        return y
     spacing = fnt.size * 0.12
     total = sum(d.textlength(c, font=fnt) for c in text) + spacing * (len(text) - 1)
     x = (W - total) / 2
