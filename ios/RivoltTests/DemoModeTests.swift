@@ -249,10 +249,10 @@ final class ProTagTests: XCTestCase {
 
     func testSectionTagOnlyWhenProAndDemo() {
         func height(pro: Bool, demo: Bool) -> CGFloat {
-            let host = UIHostingController(rootView: ThemeSection(title: "Trends", pro: pro) { Text("x") }.environment(\.isDemo, demo).frame(width: 120))
+            let host = UIHostingController(rootView: ThemeSection(title: "Trends", pro: pro) { Text("x") }.environment(\.isDemo, demo).environment(\.dynamicTypeSize, .accessibility3).frame(width: 120))
             return host.sizeThatFits(in: CGSize(width: 120, height: 1000)).height
         }
-        // At 120 pt wide the tag wraps under the title only when drawn, so the section is taller.
+        // At an accessibility size the tag stacks under the title only when drawn, so the section is taller.
         XCTAssertGreaterThan(height(pro: true, demo: true), height(pro: false, demo: true))
         XCTAssertEqual(height(pro: true, demo: false), height(pro: false, demo: false), accuracy: 0.5)
     }
