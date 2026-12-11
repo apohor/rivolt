@@ -26,6 +26,9 @@ enum ThemeReveal {
         return path
     }
 
+    /// The picture of the old look. A window that is not on screen gives none (then the change is instant); tests put their own.
+    static var makeSnapshot: (UIWindow) -> UIView? = { $0.snapshotView(afterScreenUpdates: false) }
+
     private static let overlayTag = 0x7448_656D // "tHem"
 
     /// Removes an overlay still playing on `window`.
@@ -41,7 +44,7 @@ enum ThemeReveal {
             return
         }
         finish(window)
-        guard let old = window.snapshotView(afterScreenUpdates: false) else {
+        guard let old = makeSnapshot(window) else {
             change()
             return
         }

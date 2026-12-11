@@ -39,6 +39,25 @@ final class ThemeRevealTests: XCTestCase {
         XCTAssertEqual(changed, 1)
     }
 
+    override func setUp() {
+        super.setUp()
+        ThemeReveal.makeSnapshot = { _ in UIView() }  // an off-screen test window has nothing to snapshot
+    }
+
+    override func tearDown() {
+        ThemeReveal.makeSnapshot = { $0.snapshotView(afterScreenUpdates: false) }
+        super.tearDown()
+    }
+
+    func testNothingToSnapshotMeansAnInstantChange() {
+        ThemeReveal.makeSnapshot = { _ in nil }
+        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        var changed = 0
+        ThemeReveal.run(on: window, origin: .zero, reduceMotion: false) { changed += 1 }
+        XCTAssertEqual(changed, 1)
+        XCTAssertTrue(overlays(window).isEmpty)
+    }
+
     private func overlays(_ w: UIWindow) -> [UIView] { w.subviews.filter { $0.tag != 0 } }
 
     /// Switching again mid-animation: the first overlay goes at once, exactly one (the newest) is left, and the change happens once per call.
