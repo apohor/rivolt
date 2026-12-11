@@ -3,6 +3,10 @@
 # Triggers / outputs:
 #   - Push to main        → tests + build 'sha-<short>' & 'main',
 #                          auto-bump rivolt-infra preview values
+#                          (a commit that changes only release-notes/** runs no
+#                          tests and builds nothing: 'sha-<short>' is its
+#                          parent's image, when the parent built green; see
+#                          the notes-only step in the changes job)
 #   - Push to release/**  → tests + build 'sha-<short>' only (hotfix line
 #                          cut from a release tag; no preview bump). Tag
 #                          the release-branch commit to ship it to prod.
@@ -93,20 +97,45 @@ jobs:
     if: "!startsWith(github.ref, 'refs/tags/v')"
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read    # the reuse check lists the parent commit's runs
+      packages: read   # ... and looks for its image on GHCR
     outputs:
       web: ${{ steps.f.outputs.web }}
       go: ${{ steps.f.outputs.go }}
       chart: ${{ steps.f.outputs.chart }}
+      reuse: ${{ steps.r.outputs.reuse }}
+      parent: ${{ steps.r.outputs.parent }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
+      # Notes-only fast path. A push to main or release/** whose diff from its parent touches only release-notes/** builds the same code as the
+      # parent, so it runs no tests and builds nothing: the `reuse-image` job points sha-<short> at the parent's image, and the run is green in
+      # about a minute. A release candidate needs a green build at its commit, and the final tags the rc's commit, which must carry the notes
+      # (see `paths:` above), so the notes commit has to get a green run, not no run. Nothing unproven is reused: the parent must have a
+      # successful main or release/** run of this workflow (tag-validate's own rule) and its image sha-<parent> must be on GHCR; otherwise
+      # reuse=false and the full build runs. Any other file in the diff, release-notes plus one code file included, runs the full build.
+      # Pull requests, manual runs and tags never reuse.
+      - id: r
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          ACTOR: ${{ github.actor }}
+        run: bash .github/ci/notes-only-reuse.sh
       - id: f
+        env:
+          REUSE: ${{ steps.r.outputs.reuse }}
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
-            echo "web=true" >> "$GITHUB_OUTPUT"; echo "go=true" >> "$GITHUB_OUTPUT"; echo "chart=true" >> "$GITHUB_OUTPUT"; exit 0
+            # A reused notes-only commit runs no test job (the parent's code, proven green); everything else runs everything.
+            all=true; [ "$REUSE" = true ] && all=false
+            echo "web=$all" >> "$GITHUB_OUTPUT"; echo "go=$all" >> "$GITHUB_OUTPUT"; echo "chart=$all" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # Non-code paths (the ones push events ignore) trigger nothing.
           # Markdown under web/ is shipped page content, so it still counts.
@@ -757,7 +786,8 @@ jobs:
   # does work when the lockfile (the Playwright version) changed.
   playwright-cache:
     name: playwright-cache
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: changes
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.changes.outputs.reuse != 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     continue-on-error: true   # a warm-up must never turn main red
@@ -1015,6 +1045,8 @@ jobs:
         run: bash .github/ci/release-verdict.test.sh
       - name: The preview tags guard
         run: bash .github/ci/preview-tags-agree.test.sh
+      - name: Notes-only reuse check (shell tests)
+        run: bash .github/ci/notes-only-reuse.test.sh
       - name: The TestFlight gate (green iOS suite on main)
         run: bash .github/ci/ios-main-green.test.sh
       - name: The cloud pin wiring in bump-prod
@@ -1318,11 +1350,14 @@ jobs:
   # Dockerfile is unchanged (self-hosters, local builds, and `platforms` other than linux/amd64 still use it).
   bin:
     name: bin
-    # No needs: it starts with the first jobs, beside the tests.
+    # Starts beside the tests; it waits only for `changes`, which says whether this commit reuses its parent's image (then nothing is built:
+    # `image` and `publish` skip with it and `reuse-image` does the retag).
+    needs: changes
     if: |
+      needs.changes.outputs.reuse != 'true' && (
       (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
       (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')) ||
-      github.event_name == 'workflow_dispatch'
+      github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -1624,6 +1659,45 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+  # A notes-only commit (see `changes`): sha-<short> is the parent's image, retagged, the same bytes the parent's green run published. Only
+  # sha-<short> is attached: `main` and the dev tag stay where the last real build put them (a retag of `main` could move it backwards
+  # behind a newer build). The image carries the parent's version stamp, as the rc and final retags carry any main build's.
+  reuse-image:
+    name: reuse-image
+    needs: changes
+    if: |
+      needs.changes.outputs.reuse == 'true' && (
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'push' && startsWith(github.ref, 'refs/heads/release/')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Point sha-<short> at the parent's image
+        env:
+          SHA: ${{ github.sha }}
+          PARENT: ${{ needs.changes.outputs.parent }}
+          IMAGE: ghcr.io/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          src="${IMAGE}:sha-${PARENT:0:7}"; dst="${IMAGE}:sha-${SHA:0:7}"
+          docker buildx imagetools inspect "$src" >/dev/null
+          docker buildx imagetools create --tag "$dst" "$src"
+          a=$(docker buildx imagetools inspect "$src" --format '{{json .Manifest.Digest}}')
+          b=$(docker buildx imagetools inspect "$dst" --format '{{json .Manifest.Digest}}')
+          [ -n "$a" ] && [ "$a" = "$b" ] || { echo "::error::$dst is not the same manifest as $src ($a vs $b)"; exit 1; }
+          echo "OK: $dst is $src ($a)."
+
   bump-preview:
     name: bump-preview
     # Preview gets only a SHA that tag-validate would accept: every job that can
@@ -1634,10 +1708,17 @@ jobs:
     # playwright-cache, e2e-report) are continue-on-error and can't redden it.
     # e2e-ok finished about 35 s after publish on the first 2-shard main run, but as the suite grew the two WebKit
     # shards ended about 4 min after publish (Dec: publish +5.1 min, e2e-ok +8.9 min), so main runs four shards.
-    needs: [publish, changes, e2e-ok, lint, chart]
+    needs: [publish, reuse-image, changes, e2e-ok, lint, chart]
     # Only after a successful main image publish (a push, or a manual run on
-    # main) — tag pushes go to prod manually, not via this auto-bump.
-    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    # main) — tag pushes go to prod manually, not via this auto-bump. A
+    # reused notes-only commit has no publish, lint or chart run: it needs
+    # reuse-image (the same image, proven) instead. Any other commit needs
+    # all of publish, lint and chart to have succeeded, as before.
+    if: |
+      !cancelled() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main' &&
+      needs.e2e-ok.result == 'success' && (
+        (needs.changes.outputs.reuse != 'true' && needs.publish.result == 'success' && needs.lint.result == 'success' && needs.chart.result == 'success') ||
+        (needs.changes.outputs.reuse == 'true' && needs.reuse-image.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 10
     # No job-level concurrency: a pending job superseded in a concurrency
@@ -1683,7 +1764,7 @@ jobs:
           SHA: ${{ github.sha }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          VERSION_STAMP: ${{ needs.publish.outputs.version }}
+          VERSION_STAMP: ${{ needs.publish.outputs.version || 'notes only, parent image reused' }}
         run: |
           short="sha-${SHA:0:7}"
           file=apps/platform/rivolt-preview/values.yaml
