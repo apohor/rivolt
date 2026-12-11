@@ -43,7 +43,8 @@ ui_tests() {
     -retry-tests-on-failure -test-iterations 2)
 
   # Start the boot now so it runs beside the build; the tests then start on a device that is up, not one xcodebuild boots under them.
-  xcrun simctl boot "$udid" 2>/dev/null || true
+  # In the background: simctl boot waits for the device, and a first boot on a GitHub runner took 5 minutes in front of the build (Dec 11).
+  xcrun simctl boot "$udid" >/dev/null 2>&1 &
   resolve RivoltUITests || return 1
   xcodebuild build-for-testing "${common[@]}" || return 1
   boot "$udid" || return 1
