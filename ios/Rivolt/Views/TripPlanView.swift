@@ -79,8 +79,8 @@ struct TripPlanView: View {
                                 Button { editing = false } label: { Label("Back to the map", systemImage: "map") }.buttonStyle(ThemeSecondaryButtonStyle())
                             }
                             ProNote(text: ProTagLogic.planning)
-                            DemoTripsList(model: demoTrips, plan: model)
-                            TripPlanResult(model: model, metric: NowFormat.usesMetric).id("plan-result")
+                            // An open trip is on the map screen, not repeated under the list; opening one (the one already open too) goes back to it.
+                            DemoTripsList(model: demoTrips, plan: model, onOpened: { editing = false })
                         } else {
                             if editing, model.plan != nil {
                                 Button { editing = false } label: { Label("Back to the map", systemImage: "map") }.buttonStyle(ThemeSecondaryButtonStyle())
@@ -106,13 +106,11 @@ struct TripPlanView: View {
                 }
                 // A plan that arrives (planned, or a saved trip opened) goes back to the map.
                 .onChange(of: model.state) { _, new in if case .planned = new { editing = false } }
-                // App Store screenshots only: open a sample trip with a charging stop and bring its map and plan to the top.
+                // App Store screenshots only: open a sample trip (on its map, with the radar on).
                 .task(id: demoTrips.phase) {
                     guard StoreShots.name == "plan", case .loaded(let presets) = demoTrips.phase, demoTrips.openedID == nil,
                           let trip = StoreShots.planTrip(presets) else { return }
                     await demoTrips.open(trip, source: state.client, on: model)
-                    try? await Task.sleep(nanoseconds: 3_000_000_000)
-                    proxy.scrollTo("plan-result", anchor: .top)
                 }
             }
     }
@@ -796,6 +794,7 @@ struct DemoTripsList: View {
     @Environment(AppState.self) private var state
     let model: DemoTripsModel
     let plan: TripPlanModel
+    var onOpened: () -> Void = {}
 
     var body: some View {
         ThemeSection(title: "Sample trips") {
@@ -809,7 +808,7 @@ struct DemoTripsList: View {
             case .loaded(let presets):
                 ForEach(Array(presets.enumerated()), id: \.element.id) { _, preset in
                     Divider().overlay(Theme.border)
-                    Button { Task { await model.open(preset, source: state.client, on: plan) } } label: {
+                    Button { Task { await model.open(preset, source: state.client, on: plan); if model.openedID == preset.id, model.message == nil { onOpened() } } } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(preset.name).themeText(.value, color: model.openedID == preset.id ? Theme.accent : Theme.textPrimary)
                                 .multilineTextAlignment(.leading)

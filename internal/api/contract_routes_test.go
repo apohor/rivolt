@@ -312,7 +312,7 @@ func contractRouterWith(t *testing.T, gates bool, mut func(*Deps)) chi.Routes {
 	// Handlers are mounted, never called, so zero values stand in for every dependency a route is gated on.
 	d := Deps{
 		Passkeys: pk,
-		Auth:     svc, ValhallaProxy: stub, TilesProxy: stub, AuthEnforced: true,
+		Auth:     svc, ValhallaProxy: stub, TilesProxy: stub, DemoRadar: stub, AuthEnforced: true, // DemoRadar: the iPhone demo reads its frame
 		DB: dead, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Flags: new(flags.Store), Metrics: nil,
 		Email: new(email.Client), StatementSigner: new(statement.Signer), WeeklySigner: new(statement.Signer),
 		SignupRequests: new(signuprequests.Store), OIDC: new(oidc.Service), AppAuth: new(AppAuth), Sessions: &SessionsAPI{Store: sessionStore}, SessionRevoker: sessionStore,

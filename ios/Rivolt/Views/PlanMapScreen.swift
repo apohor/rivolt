@@ -138,7 +138,7 @@ struct PlanMapScreen: View {
                         VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                             if ax { axControls }
                             TripPlanResult(model: model, metric: metric, showsMap: false, onlyDay: day)
-                            if model.plan != nil { SaveTripSection(model: model, saved: saved) }
+                            if model.plan != nil, !state.isDemo { SaveTripSection(model: model, saved: saved) }
                         }
                         .onChange(of: model.focusedStop) { _, i in
                             guard let i else { return }
@@ -683,6 +683,7 @@ struct WeatherToggle: View {
 struct RadarControls: View {
     let model: RadarModel
     let toggle: () -> Void
+    @Environment(\.isDemo) private var isDemo
 
     var body: some View {
         if model.availability == .available {
@@ -696,7 +697,7 @@ struct RadarControls: View {
                     .overlay(alignment: .bottomTrailing) { ProTag().offset(x: 6, y: 4) }  // draws only in the demo
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Radar")
+            .accessibilityLabel(isDemo ? "Radar, Pro feature" : "Radar")
             .accessibilityValue(model.isOn ? "on" : "off")
             .accessibilityHint("Shows live rain radar from NOAA under the route")
         }

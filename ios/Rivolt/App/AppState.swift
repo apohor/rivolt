@@ -155,6 +155,8 @@ final class AppState {
         guard phase == .loggedOut else { return }
         resumeAfterDemo = nil
         client = APIClient.demo(session: session)
+        // The demo reads its own radar: what a signed-in session learned of the signed-in one (a probe answers once) is dropped.
+        radar.reset(); forecast.reset()
         phase = .demo
         // The demo server's design keys, not the ones the last server gave: the demo shows what prod's iPhone shows.
         Task { await refreshDesignPreview() }
@@ -166,6 +168,8 @@ final class AppState {
         guard case .loggedIn(let username) = phase else { return }
         resumeAfterDemo = username
         client = APIClient.demo(session: session)
+        // The demo reads its own radar: what a signed-in session learned of the signed-in one (a probe answers once) is dropped.
+        radar.reset(); forecast.reset()
         phase = .demo
         // The demo server's design keys, not the ones the last server gave: the demo shows what prod's iPhone shows.
         Task { await refreshDesignPreview() }
