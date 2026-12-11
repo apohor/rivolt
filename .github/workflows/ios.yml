@@ -249,6 +249,19 @@ jobs:
           if [ -z "$udid" ]; then
             echo "no iPhone simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
           fi
+          if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
+            # Several runners share one Mac and its simulators, and a job that boots or erases the device another job is
+            # testing on kills that job's test host ("Test crashed with signal kill"). So each job gets a device of its own,
+            # named for its runner and made fresh from the same model and runtime; the last step deletes it.
+            name="rivolt-ci-$RUNNER_NAME"
+            list=$(xcrun simctl list devices -j)
+            for old in $(jq -r --arg n "$name" '.devices[][] | select(.name == $n) | .udid' <<<"$list"); do
+              xcrun simctl shutdown "$old" 2>/dev/null || true
+              xcrun simctl delete "$old" || true
+            done
+            read -r rt dt < <(jq -r --arg u "$udid" '.devices | to_entries[] | .key as $k | .value[] | select(.udid == $u) | "\($k) \(.deviceTypeIdentifier)"' <<<"$list")
+            udid=$(xcrun simctl create "$name" "$dt" "$rt")
+          fi
           xcrun simctl list devices | grep "$udid"
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
@@ -314,6 +327,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/dd
           key: ios-dd-unit-xcode-27.2-${{ hashFiles('ios/**') }}
+
+      - name: Delete this job's simulator (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          for u in $(xcrun simctl list devices -j | jq -r --arg n "rivolt-ci-$RUNNER_NAME" '.devices[][] | select(.name == $n) | .udid'); do
+            xcrun simctl shutdown "$u" 2>/dev/null || true
+            xcrun simctl delete "$u" || true
+          done
 
   # The app driven like a person would (RivoltUITests: the signed-in planner, its layer chips and day chips, the (i)), every call answered from fixtures
   # (ios/Rivolt/App/UITestFixtures.swift, Debug only), so no server is involved. A job of its own so the unit tests above stay as quick as they were.
@@ -435,6 +456,19 @@ jobs:
           if [ -z "$udid" ]; then
             echo "no ${{ matrix.device || 'iPhone' }} simulator for $SIM_RUNTIME"; xcrun simctl list runtimes; exit 1
           fi
+          if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then
+            # Several runners share one Mac and its simulators, and a job that boots or erases the device another job is
+            # testing on kills that job's test host ("Test crashed with signal kill"). So each job gets a device of its own,
+            # named for its runner and made fresh from the same model and runtime; the last step deletes it.
+            name="rivolt-ci-$RUNNER_NAME"
+            list=$(xcrun simctl list devices -j)
+            for old in $(jq -r --arg n "$name" '.devices[][] | select(.name == $n) | .udid' <<<"$list"); do
+              xcrun simctl shutdown "$old" 2>/dev/null || true
+              xcrun simctl delete "$old" || true
+            done
+            read -r rt dt < <(jq -r --arg u "$udid" '.devices | to_entries[] | .key as $k | .value[] | select(.udid == $u) | "\($k) \(.deviceTypeIdentifier)"' <<<"$list")
+            udid=$(xcrun simctl create "$name" "$dt" "$rt")
+          fi
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
 
       - name: UI tests
@@ -506,6 +540,14 @@ jobs:
         with:
           path: ${{ runner.temp }}/dd
           key: ios-dd-ui-xcode-27.2-${{ hashFiles('ios/**') }}
+
+      - name: Delete this job's simulator (self-hosted)
+        if: always() && runner.environment == 'self-hosted'
+        run: |
+          for u in $(xcrun simctl list devices -j | jq -r --arg n "rivolt-ci-$RUNNER_NAME" '.devices[][] | select(.name == $n) | .udid'); do
+            xcrun simctl shutdown "$u" 2>/dev/null || true
+            xcrun simctl delete "$u" || true
+          done
 
   screenshots:
     # Slow and rarely changed by a PR: manual runs (the lead dispatches one on
