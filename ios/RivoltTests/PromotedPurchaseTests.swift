@@ -161,8 +161,8 @@ final class PromotedPurchaseTests: XCTestCase {
                                              accountToken: token, report: { box.reported.append($0) })
             // The first purchase on a freshly created simulator can hang inside StoreKit's test daemon (CI: 43 minutes, then the job's
             // limit; the same test passes in under a second on the second run). Bound it and skip, so one stuck purchase cannot hold the suite.
-            let finished = try await Self.purchaseOrTimeOut(purchasing, id, seconds: 90)
-            try XCTSkipUnless(finished, "the StoreKit test session did not answer within 90 s on this simulator")
+            let finished = try await Self.purchaseOrTimeOut(purchasing, id, seconds: 30)
+            try XCTSkipUnless(finished, "the StoreKit test session did not answer within 30 s (cold simulator)")
             XCTAssertEqual(box.reported.count, 1, id)
             XCTAssertEqual(session.allTransactions().filter { $0.productIdentifier == id }.count, 1, id)
             // The purchase carries the account's token, as the server requires.
@@ -176,6 +176,10 @@ final class PromotedPurchaseTests: XCTestCase {
         let session = try SKTestSession(contentsOf: url)
         session.resetToDefaultState(); session.disableDialogs = true; session.clearTransactions()
         let purchasing = StorePurchasing(gateway: StoreKit2Gateway(), productIDs: ["dev.rivolt.app.pro.monthly"], accountToken: UUID(), report: { _ in })
-        do { try await purchasing.purchase(productID: "dev.rivolt.app.pro.yearly"); XCTFail("bought") } catch { XCTAssertEqual(error as? StoreError, .productMissing) }
+        do {
+            let finished = try await Self.purchaseOrTimeOut(purchasing, "dev.rivolt.app.pro.yearly", seconds: 30)
+            try XCTSkipUnless(finished, "the StoreKit test session did not answer within 30 s (cold simulator)")
+            XCTFail("bought")
+        } catch let skip as XCTSkip { throw skip } catch { XCTAssertEqual(error as? StoreError, .productMissing) }
     }
 }
