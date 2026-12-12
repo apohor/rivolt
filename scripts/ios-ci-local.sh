@@ -13,6 +13,8 @@
 # listed as CANNOT RUN, so it never counts as passed. A run that is interrupted (INT/TERM/exit) turns every still-pending check into
 # error "interrupted".
 #
+# Simulator: each check runs on a new device of the type and runtime the workflow's sim step picks, created for the check and deleted after it
+# (never booted, cold like a fresh GitHub runner's; scripts/ios_ci_local_run.py). Warm local devices hid a hang that showed only on GitHub (#2831).
 # What differs from CI: this Mac's Xcode and simulators instead of the runner image (the run prints the versions); xcodegen is
 # this Mac's (the pinned download is skipped); a check whose simulator runtime is not installed here does not run. When a pinned Xcode is not
 # installed (unit-tests-ios-26-compat pins 26.3) the Mac's Xcode is used and the status says "CI uses Xcode 26.3". The job's `tools` (ubuntu) and the label-gated screenshots/appstore jobs are not run.

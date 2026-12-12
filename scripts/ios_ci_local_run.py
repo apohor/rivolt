@@ -9,7 +9,13 @@ WORKFLOW.json is `yq -o=json '.' ios.yml`. A check is a macOS job, or one entry 
 steps, read from the checkout under test, so they cannot drift. Fails closed: an expression, step key or `if:` this runner does not
 reproduce stops the run (exit 2, no verdict) instead of being skipped.
 
-Exit: 0 passed, 1 failed (a verdict), 2 cannot run here (no verdict: missing runtime, Xcode, or an unsupported workflow feature).
+Fresh simulator: the device the workflow's `sim` step picks is replaced by a new one of the same type and runtime, created for this check
+and deleted after it. It has never booted, like the device of a fresh GitHub runner: hangs that show only on a cold device (#2831, StoreKit
+SKTestSession) showed only on GitHub while the local devices were warm. A device of a killed run (rivolt-ci-local-<pid>-..., pid gone) is
+deleted by the next run.
+
+Exit: 0 passed, 1 failed (a verdict), 2 cannot run here (no verdict: missing runtime, Xcode, a simulator that cannot be created, or an
+unsupported workflow feature).
 Stdlib only. Nothing from the environment that looks like a credential is passed to the steps or printed.
 """
 import json
@@ -19,6 +25,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 EXPR = re.compile(r"\$\{\{\s*(.+?)\s*\}\}")
@@ -127,6 +134,60 @@ def runtime_present(rt, dev_dir):
     return any(r.get("identifier", "").endswith(ident) and r.get("isAvailable", True) for r in json.loads(out or "{}").get("runtimes", []))
 
 
+FRESH_PREFIX = "rivolt-ci-local-"
+
+
+def sim_devices(env):
+    """{runtime identifier: [device, ...]} from simctl."""
+    out = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"], capture_output=True, text=True, env=env).stdout
+    try:
+        return json.loads(out or "{}").get("devices", {})
+    except ValueError:
+        return {}
+
+
+def fresh_simulator(udid, label, env):
+    """Creates a device of UDID's device type and runtime, named rivolt-ci-local-<this pid>-<label>; returns (its udid, UDID's name)."""
+    for rt, devs in sim_devices(env).items():
+        for d in devs:
+            if d.get("udid") != udid:
+                continue
+            name = FRESH_PREFIX + f"{os.getpid()}-" + re.sub(r"[^A-Za-z0-9]+", "-", label).strip("-")
+            p = subprocess.run(["xcrun", "simctl", "create", name, d.get("deviceTypeIdentifier", ""), rt], capture_output=True, text=True, env=env)
+            new = p.stdout.strip()
+            if p.returncode != 0 or not re.fullmatch(r"[0-9A-Fa-f-]{36}", new):
+                raise Unsupported(f"could not create a fresh simulator like {d.get('name')} ({rt}): {p.stderr.strip()[:200]}")
+            return new, d.get("name", "")
+    raise Unsupported(f"the simulator {udid} the sim step picked is not in simctl list")
+
+
+def delete_simulator(udid, env):
+    subprocess.run(["xcrun", "simctl", "shutdown", udid], capture_output=True, env=env)
+    p = subprocess.run(["xcrun", "simctl", "delete", udid], capture_output=True, text=True, env=env)
+    if p.returncode != 0:
+        print(f"-- warning: could not delete the fresh simulator {udid}: {p.stderr.strip()[:200]}")
+        return False
+    return True
+
+
+def sweep_fresh_simulators(env):
+    """Deletes the fresh devices of runs that are gone (killed before their own cleanup)."""
+    for devs in sim_devices(env).values():
+        for d in devs:
+            m = re.match(re.escape(FRESH_PREFIX) + r"(\d+)-", d.get("name", ""))
+            if not m or int(m.group(1)) == os.getpid():
+                continue
+            try:
+                os.kill(int(m.group(1)), 0)
+                continue          # its run is alive
+            except ProcessLookupError:
+                pass
+            except PermissionError:
+                continue
+            print(f"-- deleting {d['name']} ({d.get('udid')}): its run is gone")
+            delete_simulator(d.get("udid", ""), env)
+
+
 def run_step(script, cwd, env, log, timeout):
     """bash --noprofile --norc -eo pipefail -c SCRIPT (the flags GitHub uses); output to the log file; the whole process group is killed on timeout. Returns the exit code."""
     with open(log, "ab") as lf:
@@ -138,6 +199,13 @@ def run_step(script, cwd, env, log, timeout):
             p.wait()
             lf.write(f"\n-- step timed out after {timeout:.0f}s and was killed\n".encode())
             return 124
+        except BaseException:
+            # stopped (TERM unwinds as SystemExit): the step runs in its own session, so end it here, before run_check deletes its simulator
+            # and ios-ci-local.sh frees the Mac lock
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            lf.write(b"\n-- run stopped; the step was killed\n")
+            raise
 
 
 def tail(path, n=30):
@@ -148,43 +216,9 @@ def tail(path, n=30):
         return ""
 
 
-def run_check(wf, name, checkout, temp, result_path):
-    found = [c for c in checks(wf) if c[0] == name]
-    if not found:
-        print(f"no check named {name!r}; have: {', '.join(c[0] for c in checks(wf))}", file=sys.stderr)
-        return 2
-    _, key, job, entry = found[0]
-    jif = job.get("if")
-    if jif not in JOB_IFS:
-        raise Unsupported(f"job if: {jif}")
-    # needs: the local run takes no runner from another job (runs-on here is the Mac it runs on), so it is ignored.
-    extra = set(job) - {"name", "if", "runs-on", "needs", "timeout-minutes", "env", "steps", "strategy", "permissions"}
-    if extra:
-        raise Unsupported("job keys " + ", ".join(sorted(extra)))
-    env_wf = {k: str(v) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}
-    dev_dir = xcode_dev_dir(env_wf.get("XCODE_APP"))
-    rt = env_wf.get("SIM_RUNTIME", "")
-    if rt and not runtime_present(rt, dev_dir):
-        raise Unsupported(f"no simulator runtime {rt} on this Mac")
-    xcodebuild_v = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True, env=clean_env({"DEVELOPER_DIR": dev_dir})).stdout.split("\n")[0]
-    xcodegen_v = subprocess.run(["xcodegen", "--version"], capture_output=True, text=True).stdout.strip().replace("Version: ", "")
-    want = re.search(r"Xcode_?([0-9.]+)\.app", env_wf.get("XCODE_APP", ""))
-    if want and not os.path.isdir(env_wf.get("XCODE_APP", "")) and not re.search(r"Xcode " + re.escape(want.group(1)) + r"\b", xcodebuild_v):
-        xcodebuild_v += f" (CI uses Xcode {want.group(1)})"
-
-    os.makedirs(temp, exist_ok=True)
-    out_file, summary_file = os.path.join(temp, "github_output"), os.path.join(temp, "step_summary")
-    for f in (out_file, summary_file):
-        open(f, "w").close()
-    ctx = {"matrix": entry or {}, "runner": {"temp": temp}, "steps": {}}
-    base_env = clean_env({
-        **env_wf, "DEVELOPER_DIR": dev_dir, "RUNNER_TEMP": temp, "GITHUB_OUTPUT": out_file,
-        "GITHUB_STEP_SUMMARY": summary_file, "GITHUB_PATH": os.devnull, "CI": "true",
-    })
-    log = os.path.join(temp, "job.log")
-    job_deadline = time.time() + 60 * float(job.get("timeout-minutes", 60))
-    t0, failed_step = time.time(), None
-
+def run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebuild_v, xcodegen_v, label, sim_env, created):
+    """The job's steps in order; returns the name of the first failed step or None. Fresh simulators it creates are appended to CREATED."""
+    failed_step = None
     for step in job["steps"]:
         sname = step.get("name", "(unnamed)")
         sid = step.get("id")
@@ -227,10 +261,66 @@ def run_check(wf, name, checkout, temp, result_path):
                     if k:
                         outs[k] = v
                 open(out_file, "w").close()
+            if sid == "sim" and rc == 0 and outs.get("udid"):
+                new, was = fresh_simulator(outs["udid"], label, sim_env)
+                created.append(new)
+                print(f"-- fresh simulator {new}: a new {was or 'device'} (never booted) instead of {outs['udid']}", flush=True)
+                outs["udid"] = new
             ctx["steps"][sid] = {"outcome": outcome, "outputs": outs}
         if rc != 0:
             print(f"-- FAILED: {sname} (exit {rc})")
             failed_step = failed_step or sname
+    return failed_step
+
+
+def run_check(wf, name, checkout, temp, result_path):
+    found = [c for c in checks(wf) if c[0] == name]
+    if not found:
+        print(f"no check named {name!r}; have: {', '.join(c[0] for c in checks(wf))}", file=sys.stderr)
+        return 2
+    _, key, job, entry = found[0]
+    jif = job.get("if")
+    if jif not in JOB_IFS:
+        raise Unsupported(f"job if: {jif}")
+    # needs: the local run takes no runner from another job (runs-on here is the Mac it runs on), so it is ignored.
+    extra = set(job) - {"name", "if", "runs-on", "needs", "timeout-minutes", "env", "steps", "strategy", "permissions"}
+    if extra:
+        raise Unsupported("job keys " + ", ".join(sorted(extra)))
+    env_wf = {k: str(v) for k, v in {**(wf.get("env") or {}), **(job.get("env") or {})}.items()}
+    dev_dir = xcode_dev_dir(env_wf.get("XCODE_APP"))
+    rt = env_wf.get("SIM_RUNTIME", "")
+    if rt and not runtime_present(rt, dev_dir):
+        raise Unsupported(f"no simulator runtime {rt} on this Mac")
+    xcodebuild_v = subprocess.run(["xcodebuild", "-version"], capture_output=True, text=True, env=clean_env({"DEVELOPER_DIR": dev_dir})).stdout.split("\n")[0]
+    xcodegen_v = subprocess.run(["xcodegen", "--version"], capture_output=True, text=True).stdout.strip().replace("Version: ", "")
+    want = re.search(r"Xcode_?([0-9.]+)\.app", env_wf.get("XCODE_APP", ""))
+    if want and not os.path.isdir(env_wf.get("XCODE_APP", "")) and not re.search(r"Xcode " + re.escape(want.group(1)) + r"\b", xcodebuild_v):
+        xcodebuild_v += f" (CI uses Xcode {want.group(1)})"
+
+    os.makedirs(temp, exist_ok=True)
+    out_file, summary_file = os.path.join(temp, "github_output"), os.path.join(temp, "step_summary")
+    for f in (out_file, summary_file):
+        open(f, "w").close()
+    ctx = {"matrix": entry or {}, "runner": {"temp": temp}, "steps": {}}
+    base_env = clean_env({
+        **env_wf, "DEVELOPER_DIR": dev_dir, "RUNNER_TEMP": temp, "GITHUB_OUTPUT": out_file,
+        "GITHUB_STEP_SUMMARY": summary_file, "GITHUB_PATH": os.devnull, "CI": "true",
+    })
+    log = os.path.join(temp, "job.log")
+    job_deadline = time.time() + 60 * float(job.get("timeout-minutes", 60))
+    t0 = time.time()
+
+    sim_env = clean_env({"DEVELOPER_DIR": dev_dir})
+    sweep_fresh_simulators(sim_env)
+    created = []
+    try:
+        failed_step = run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebuild_v, xcodegen_v, name, sim_env, created)
+    finally:
+        if created and threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)   # a second TERM must not cut the delete short
+        for u in created:
+            if delete_simulator(u, sim_env):
+                print(f"-- deleted the fresh simulator {u}")
 
     counts = {}
     try:
@@ -254,6 +344,8 @@ def main(argv):
             print(c[0])
         return 0
     if len(argv) >= 4 and argv[1] == "run":
+        # TERM (ios-ci-local.sh stopped) unwinds through run_check's finally, which deletes the fresh simulator
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         wf = json.load(open(argv[2]))
         name = argv[3]
         opts = dict(zip(argv[4::2], argv[5::2]))
