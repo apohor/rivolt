@@ -306,6 +306,23 @@ def read_shots(shots_dir, out):
     return shots
 
 
+def _vkey(v):
+    return tuple(int(x) if x.isdigit() else 0 for x in v.split("."))
+
+
+def read_info(r, app, require_editable=False):
+    """The appInfo to edit and its localization and age rating. A new version brings a new appInfo in PREPARE_FOR_SUBMISSION while the
+    live one stays READY_FOR_SALE (Apple answers 409 INVALID_STATE to a PATCH of that one), so this is read again after a version is created."""
+    infos = r.get(f"/v1/apps/{app}/appInfos")["data"]
+    editable = [i for i in infos if (i["attributes"].get("state") or i["attributes"].get("appStoreState")) in EDITABLE]
+    if require_editable and not editable:
+        raise SystemExit("the version was created but App Store Connect shows no editable appInfo yet: run again")
+    info = (editable or infos)[0]["id"]
+    cur = next((x for x in r.get(f"/v1/appInfos/{info}/appInfoLocalizations")["data"] if x["attributes"]["locale"] == LOCALE), None)
+    return {"info": info, "info_loc": cur["id"] if cur else None, "name_now": cur["attributes"].get("name") if cur else None,
+            "age": r.get(f"/v1/appInfos/{info}/ageRatingDeclaration")["data"]["id"]}
+
+
 def lookups(r, s, version, env, shots_dir, out):
     """Every check and read, before the first write of the pass. Returns what the writes need."""
     docs = r.get(f"/v1/apps?filter[bundleId]={BUNDLE_ID}")["data"]
@@ -376,13 +393,17 @@ def lookups(r, s, version, env, shots_dir, out):
             raise SystemExit(f"another editable version exists ({v['attributes']['versionString']}, {st}): finish or remove it first")
     L["first"] = (L["rename"] is not None and len(versions) == 1) or all(v["attributes"]["versionString"] == version for v in versions)
 
-    infos = r.get(f"/v1/apps/{app}/appInfos")["data"]
-    editable = [i for i in infos if (i["attributes"].get("state") or i["attributes"].get("appStoreState")) in EDITABLE] or infos
-    L["info"] = editable[0]["id"]
-    cur = next((x for x in r.get(f"/v1/appInfos/{L['info']}/appInfoLocalizations")["data"] if x["attributes"]["locale"] == LOCALE), None)
-    L["info_loc"] = cur["id"] if cur else None
-    L["name_now"] = cur["attributes"].get("name") if cur else None
-    L["age"] = r.get(f"/v1/appInfos/{L['info']}/ageRatingDeclaration")["data"]["id"]
+    L.update(read_info(r, app))
+    L["prev_whats_new"] = None
+    if not L["first"]:
+        others = [v for v in versions if v["attributes"]["versionString"] != version and v["id"] != L["rename"]]
+        if others:
+            prev = max(others, key=lambda v: _vkey(v["attributes"]["versionString"]))
+            plocs = r.get(f"/v1/appStoreVersions/{prev['id']}/appStoreVersionLocalizations")["data"]
+            L["prev_whats_new"] = next((x["attributes"].get("whatsNew") for x in plocs if x["attributes"]["locale"] == LOCALE), None)
+            L["prev_version"] = prev["attributes"]["versionString"]
+            if _load("check_listing").same_whats_new(s["What's New"], L["prev_whats_new"]):
+                raise SystemExit(f"listing.md's What's New is word for word the What's New of version {L['prev_version']} on App Store Connect: write this version's notes first")
     return L
 
 
@@ -416,6 +437,8 @@ def run_pass(api, dry, s, privacy_md, version, shots_dir, env, out, spec):
     else:
         ver, _ = r.write("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions", "attributes": dict(version_attrs(), versionString=version, platform="IOS"),
                                                                   "relationships": {"app": rel("apps", app)}}}, "create the version")
+        if ver != NEW:
+            L.update(read_info(r, app, require_editable=True))
     if L["rename"]:
         out(f"  build {build} was attached together with the new number")
     elif L["attached"] and ver == L["mine"]:

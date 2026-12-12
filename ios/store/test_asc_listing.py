@@ -36,13 +36,14 @@ class FakeApi:
     """Answers the GETs a run makes; records every call. versions: {versionString: state} already on the app."""
 
     def __init__(self, versions=(), build_state="VALID", loc=True, usa_only=False, free_price=False, put_status=200,
-                 shot_state="COMPLETE", old_shots=None, encryption=None, attached=False, rights=None, build_number="109", build_marketing="1.4.3", app_name="Rivolt for Rivian owners"):
+                 shot_state="COMPLETE", old_shots=None, encryption=None, attached=False, rights=None, build_number="109", build_marketing="1.4.3", app_name="Rivolt for Rivian owners", whats_new=None, live_info_first=False):
         self.versions = dict(versions) if isinstance(versions, dict) else {v: "PREPARE_FOR_SUBMISSION" for v in versions}
         self.build_state, self.loc, self.usa_only, self.free_price = build_state, loc, usa_only, free_price
         self.app_name = app_name
         self.put_status, self.shot_state, self.calls = put_status, shot_state, []
         self.encryption, self.attached, self.rights = encryption, attached, rights
         self.build_number, self.build_marketing = build_number, build_marketing
+        self.whats_new, self.live_info_first, self.created = whats_new or {}, live_info_first, False
         self.old_shots = old_shots if old_shots is not None else [("old1", "x1"), ("old2", "x2")]
 
     def put_bytes(self, url, headers, chunk):
@@ -52,6 +53,10 @@ class FakeApi:
     def request(self, method, path, body=None):
         self.calls.append((method, path, body))
         if method != "GET":
+            if (method, path) == ("POST", "/v1/appStoreVersions"):
+                self.created = True
+            if path == "/v1/appInfos/I1" and self.live_info_first:
+                return 409, {"errors": [{"code": "STATE_ERROR", "detail": "INVALID_STATE"}]}
             if path == "/v1/appScreenshots" and method == "POST":
                 return 201, {"data": {"id": "shot1", "attributes": {"uploadOperations": [
                     {"offset": 0, "length": 4, "url": "https://up.example.invalid/x", "requestHeaders": [{"name": "Content-Type", "value": "image/png"}]}]}}}
@@ -75,7 +80,11 @@ class FakeApi:
         if path.startswith("/v1/builds"):
             return 200, {"included": [{"type": "preReleaseVersions", "id": "P1", "attributes": {"version": self.build_marketing}}], "data": [{"id": "B1", "attributes": dict({"processingState": self.build_state, "version": self.build_number}, **({} if self.encryption is None else {"usesNonExemptEncryption": self.encryption}))}]}
         if path.endswith("/appStoreVersionLocalizations"):
-            return 200, {"data": [{"id": "L1", "attributes": {"locale": "en-US"}}] if self.loc else []}
+            v = path.split("/")[3][1:]
+            return 200, {"data": [{"id": "L1", "attributes": dict({"locale": "en-US"}, **({"whatsNew": self.whats_new[v]} if v in self.whats_new else {}))}] if self.loc else []}
+        if path.endswith("/appInfos") and self.live_info_first:
+            live = {"id": "I1", "attributes": {"state": "READY_FOR_SALE"}}
+            return 200, {"data": [live] + ([{"id": "I2", "attributes": {"state": "PREPARE_FOR_SUBMISSION"}}] if self.created else [])}
         if path.endswith("/appInfos"):
             return 200, {"data": [{"id": "I1", "attributes": {"state": "PREPARE_FOR_SUBMISSION"}}]}
         if path.endswith("/appInfoLocalizations"):
@@ -319,6 +328,42 @@ class RunTests(unittest.TestCase):
             do("apply", api)
         self.assertIn("1.4.0", str(c.exception))
         self.assertEqual(api.writes(), [])
+
+    def test_app_info_is_read_again_after_a_version_is_created(self):
+        # Dec 12: the live appInfo (READY_FOR_SALE) was PATCHed after the new version was created and Apple answered 409.
+        api = FakeApi(versions={"1.4.0": "READY_FOR_SALE"}, live_info_first=True, whats_new={"1.4.0": "older notes"})
+        do("apply", api)
+        patched = [c[1] for c in api.writes() if c[1].startswith("/v1/appInfos/")]
+        self.assertEqual(patched, ["/v1/appInfos/I2"])
+        self.assertTrue(any(c[1] == "/v1/appInfos/I2/ageRatingDeclaration" for c in api.calls))
+
+    def test_app_info_without_an_editable_one_after_create_stops(self):
+        api = FakeApi(versions={"1.4.0": "READY_FOR_SALE"}, live_info_first=True, whats_new={"1.4.0": "older notes"})
+        api.created = False
+        orig = api.request
+        def req(m, p, b=None):
+            r = orig(m, p, b)
+            if (m, p) == ("POST", "/v1/appStoreVersions"):
+                api.created = False
+            return r
+        api.request = req
+        with self.assertRaises(SystemExit) as c:
+            do("apply", api)
+        self.assertIn("no editable appInfo", str(c.exception))
+
+    def test_whats_new_equal_to_the_previous_versions_stops_before_any_write(self):
+        same = _cl.sections(read("listing.md"))["What's New"]
+        for mode in ("plan", "apply"):
+            api = FakeApi(versions={"1.4.0": "READY_FOR_SALE"}, whats_new={"1.4.0": same + "\n"})
+            with self.assertRaises(SystemExit) as c:
+                do(mode, api)
+            self.assertIn("word for word", str(c.exception))
+            self.assertEqual(api.writes(), [])
+
+    def test_whats_new_is_compared_with_the_newest_other_version(self):
+        same = _cl.sections(read("listing.md"))["What's New"]
+        api = FakeApi(versions={"1.3.0": "READY_FOR_SALE", "1.4.0": "READY_FOR_SALE"}, whats_new={"1.3.0": same, "1.4.0": "different"})
+        do("plan", api)
 
     def test_a_never_released_apps_only_editable_version_is_renumbered(self):
         api = FakeApi(versions={"1.0": "PREPARE_FOR_SUBMISSION"})
