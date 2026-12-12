@@ -25,6 +25,10 @@ on:
         description: "Only check that the API key and APPLE_TEAM_ID agree about the team (no archive)"
         type: boolean
         default: false
+      version:
+        description: "App version X.Y.Z for this manual run (empty: MARKETING_VERSION from project.yml). A tag run takes its version from the tag"
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -93,6 +97,8 @@ jobs:
 
       - name: Version and build number
         id: ver
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REF" == refs/tags/ios-v* ]]; then
@@ -102,7 +108,14 @@ jobs:
             fi
             upload=true
           else
-            version=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)".*/\1/p' ios/project.yml | head -n1)
+            version="$INPUT_VERSION"
+            if [ -n "$version" ]; then
+              if ! [[ "$version" =~ ^[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+                echo "version input must look like X.Y or X.Y.Z, got $version"; exit 1
+              fi
+            else
+              version=$(sed -n 's/^ *MARKETING_VERSION: *"\(.*\)".*/\1/p' ios/project.yml | head -n1)
+            fi
             upload=$([ "${{ inputs.dry_run }}" = "false" ] && echo true || echo false)
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
