@@ -363,13 +363,16 @@ def lookups(r, s, version, env, shots_dir, out):
         # A never-released app has one untouched first version (1.0): use it and set its number, rather than stop.
         # Anything else (a released version, or two editable ones) is not this script's to guess at: stop.
         (v, st), = others[:1]
-        if len(versions) == 1 and not L["mine"] and st == "PREPARE_FOR_SUBMISSION":  # not one already submitted or rejected
+        # RENAME_FROM=<number> names one editable version (an earlier number removed from review, state PREPARE_FOR_SUBMISSION) that becomes this
+        # version: the next release replaces a version that was never approved. Only that exact number; any other state or number still stops.
+        named = env.get("RENAME_FROM", "") == v["attributes"]["versionString"] and st == "PREPARE_FOR_SUBMISSION"
+        if not L["mine"] and st == "PREPARE_FOR_SUBMISSION" and (len(versions) == 1 or named):  # not one already submitted or rejected
             L["rename"] = v["id"]
             L["mine"] = v["id"]
             out(f"  the app has no released version and one editable version ({v['attributes']['versionString']}, {st}): it becomes {version}")
         else:
             raise SystemExit(f"another editable version exists ({v['attributes']['versionString']}, {st}): finish or remove it first")
-    L["first"] = L["rename"] is not None or all(v["attributes"]["versionString"] == version for v in versions)
+    L["first"] = (L["rename"] is not None and len(versions) == 1) or all(v["attributes"]["versionString"] == version for v in versions)
 
     infos = r.get(f"/v1/apps/{app}/appInfos")["data"]
     editable = [i for i in infos if (i["attributes"].get("state") or i["attributes"].get("appStoreState")) in EDITABLE] or infos

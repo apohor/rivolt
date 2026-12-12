@@ -339,6 +339,26 @@ class RunTests(unittest.TestCase):
                 do("apply", api)
             self.assertEqual(api.writes(), [])
 
+    def test_rename_from_turns_one_named_unsubmitted_version_into_this_one_and_keeps_whats_new(self):
+        vs = {"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "PREPARE_FOR_SUBMISSION"}
+        api = FakeApi(versions=vs)
+        lines = []
+        do("apply", api, env=dict(ENV, RENAME_FROM="1.4.0"), lines=lines)
+        patch = next(c for c in api.writes() if c[0] == "PATCH" and c[1] == "/v1/appStoreVersions/V1.4.0" and "attributes" in c[2]["data"])
+        self.assertEqual(patch[2]["data"]["attributes"]["versionString"], "1.4.3")
+        self.assertNotIn("/v1/appStoreVersions", [c[1] for c in api.writes() if c[0] == "POST"])
+        attrs = next(c for c in api.writes() if c[1].startswith("/v1/appStoreVersionLocalizations"))[2]["data"]["attributes"]
+        self.assertIn("whatsNew", attrs)
+
+    def test_rename_from_does_not_rename_another_number_or_a_submitted_version(self):
+        for vs, frm in (({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "PREPARE_FOR_SUBMISSION"}, "1.2.0"),
+                        ({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "WAITING_FOR_REVIEW"}, "1.4.0"),
+                        ({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "REJECTED"}, "1.4.0")):
+            api = FakeApi(versions=vs)
+            with self.assertRaises(SystemExit):
+                do("apply", api, env=dict(ENV, RENAME_FROM=frm))
+            self.assertEqual(api.writes(), [])
+
     def test_the_app_name_is_set_from_listing_md_and_skipped_when_it_matches(self):
         lines = []
         api = FakeApi(versions=["1.4.3"])
