@@ -22,6 +22,13 @@ class ListingTests(unittest.TestCase):
     def test_the_committed_listing_is_clean(self):
         self.assertEqual(cl.check(good()), [])
 
+    def test_whats_new_equal_to_the_previous_versions_fails(self):
+        same = cl.sections(good())["What's New"]
+        self.assertTrue(any("What's New" in p and "previous" in p for p in cl.check(good(), previous_whats_new=same + "\n")))
+        self.assertTrue(any("previous" in p for p in cl.check(good(), previous_whats_new=" ".join(same.split()))))
+        self.assertEqual(cl.check(good(), previous_whats_new="Something else."), [])
+        self.assertEqual(cl.check(good()), [])
+
     def test_over_a_limit_fails(self):
         for name, limit in cl.LIMITS.items():
             bad = replace_section(good(), name, "x" * (limit + 1))

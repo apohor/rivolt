@@ -39,7 +39,13 @@ def sections(text):
     return out
 
 
-def check(text):
+def same_whats_new(current, previous):
+    """True when the notes are the previous version's, word for word (whitespace ignored). 1.5.21 went live with 1.5.16's notes."""
+    norm = lambda x: " ".join((x or "").split())
+    return bool(norm(current)) and norm(current) == norm(previous)
+
+
+def check(text, previous_whats_new=None):
     problems = []
     s = sections(text)
     for name in REQUIRED:
@@ -48,6 +54,8 @@ def check(text):
     for name, limit in LIMITS.items():
         if name in s and len(s[name]) > limit:
             problems.append(f"{name} is {len(s[name])} characters, the limit is {limit}")
+    if previous_whats_new is not None and same_whats_new(s.get("What's New"), previous_whats_new):
+        problems.append("What's New is the same as the previous version's: write the notes for this version")
     kw = s.get("Keywords", "")
     if ", " in kw or kw.endswith(",") or kw.startswith(","):
         problems.append("Keywords: comma-separated with no spaces after the commas")
