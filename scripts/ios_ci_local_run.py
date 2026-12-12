@@ -25,6 +25,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 
 EXPR = re.compile(r"\$\{\{\s*(.+?)\s*\}\}")
@@ -198,6 +199,13 @@ def run_step(script, cwd, env, log, timeout):
             p.wait()
             lf.write(f"\n-- step timed out after {timeout:.0f}s and was killed\n".encode())
             return 124
+        except BaseException:
+            # stopped (TERM unwinds as SystemExit): the step runs in its own session, so end it here, before run_check deletes its simulator
+            # and ios-ci-local.sh frees the Mac lock
+            os.killpg(p.pid, signal.SIGKILL)
+            p.wait()
+            lf.write(b"\n-- run stopped; the step was killed\n")
+            raise
 
 
 def tail(path, n=30):
@@ -308,6 +316,8 @@ def run_check(wf, name, checkout, temp, result_path):
     try:
         failed_step = run_steps(job, ctx, base_env, checkout, log, job_deadline, out_file, xcodebuild_v, xcodegen_v, name, sim_env, created)
     finally:
+        if created and threading.current_thread() is threading.main_thread():
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)   # a second TERM must not cut the delete short
         for u in created:
             if delete_simulator(u, sim_env):
                 print(f"-- deleted the fresh simulator {u}")

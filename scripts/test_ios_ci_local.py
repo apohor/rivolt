@@ -80,7 +80,7 @@ class T(unittest.TestCase):
         self.assertEqual(self.sims["deleted"], ["NEW-ABC", "NEW-ABC"])
 
     def test_a_failed_sim_step_creates_nothing(self):
-        rc, _ = self.go(wf([{"name": "Pick", "id": "sim", "run": "exit 1"}]))
+        rc, _ = self.go(wf([{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"; exit 1'}]))
         self.assertEqual((rc, self.sims["created"]), (1, []))
 
     def test_failure_is_a_verdict_and_summary_step_still_runs(self):
@@ -224,11 +224,76 @@ elif a[:2] == ["simctl", "delete"]:
         with self.assertRaises(r.Unsupported):
             REAL_FRESH("11111111-1111-1111-1111-111111111111", "x", self.env)
 
+    def test_sweep_skips_this_runs_own_devices(self):
+        d = self.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"]
+        d[1]["name"] = f"rivolt-ci-local-{os.getpid()}-ui-tests-plan"
+        json.dump({"devices": self.devices}, open(self.db, "w"))
+        orig = r.os.kill
+        r.os.kill = lambda pid, sig: (_ for _ in ()).throw(ProcessLookupError())   # every other pid looks gone
+        try:
+            REAL_SWEEP(self.env)
+        finally:
+            r.os.kill = orig
+        left = [x["name"] for x in json.load(open(self.db))["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-2"]]
+        self.assertIn(f"rivolt-ci-local-{os.getpid()}-ui-tests-plan", left)
+
     def test_sweep_deletes_only_devices_of_gone_runs(self):
         REAL_SWEEP(self.env)
         left = [x["name"] for x in json.load(open(self.db))["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-2"]]
         self.assertEqual(left, ["iPhone 17", f"rivolt-ci-local-{os.getppid()}-build-test"])  # the warm device and a live run's device stay
         self.assertEqual([c for c in self.calls() if "delete" in c], ["simctl delete 22222222-2222-2222-2222-222222222222"])
+
+
+class Stop(unittest.TestCase):
+    """TERM to a running check (ios-ci-local.sh stopped): the running step dies first, then the fresh simulator is deleted."""
+    def test_term_kills_the_step_then_deletes_the_simulator(self):
+        d = tempfile.mkdtemp()
+        db, pidf = os.path.join(d, "devices.json"), os.path.join(d, "step.pid")
+        json.dump({"devices": {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"udid": "11111111-1111-1111-1111-111111111111", "name": "iPhone 17", "deviceTypeIdentifier": "t", "state": "Booted"}]}}, open(db, "w"))
+        # the fake runs on this interpreter: /usr/bin/python3 is an Xcode shim that fails under the fake DEVELOPER_DIR the runner sets
+        for name, body in (("xcrun", f"""#!{sys.executable}
+import json, sys
+a = sys.argv[1:]; d = json.load(open({db!r}))
+if a[:3] == ["simctl", "list", "runtimes"]:
+    print(json.dumps({{"runtimes": [{{"identifier": "com.apple.CoreSimulator.SimRuntime.iOS-27-2", "isAvailable": True}}]}}))
+elif a[:3] == ["simctl", "list", "devices"]:
+    print(json.dumps(d))
+elif a[:2] == ["simctl", "create"]:
+    d["devices"][a[4]].append({{"udid": "44444444-4444-4444-4444-444444444444", "name": a[2], "deviceTypeIdentifier": a[3]}})
+    json.dump(d, open({db!r}, "w")); print("44444444-4444-4444-4444-444444444444")
+elif a[:2] == ["simctl", "delete"]:
+    for k in d["devices"]:
+        d["devices"][k] = [x for x in d["devices"][k] if x["udid"] != a[2]]
+    json.dump(d, open({db!r}, "w"))
+"""), ("xcodebuild", "#!/bin/sh\necho Xcode 27.2\n"), ("xcodegen", "#!/bin/sh\necho 2.49.0\n")):
+            with open(os.path.join(d, name), "w") as f:
+                f.write(body)
+            os.chmod(os.path.join(d, name), 0o755)
+        os.makedirs(os.path.join(d, "Xcode_27.2.app"))
+        w = wf([{"name": "Pick", "id": "sim", "run": 'echo "udid=11111111-1111-1111-1111-111111111111" >> "$GITHUB_OUTPUT"'},
+                {"name": "Test", "run": f'echo $$ > {pidf}; sleep 60'}])
+        w["env"]["XCODE_APP"] = os.path.join(d, "Xcode_27.2.app")
+        json.dump(w, open(os.path.join(d, "wf.json"), "w"))
+        p = subprocess.Popen([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "ios_ci_local_run.py"), "run", os.path.join(d, "wf.json"), "j (a)",
+                              "--checkout", d, "--temp", os.path.join(d, "t"), "--result", os.path.join(d, "res.json")],
+                             env=dict(os.environ, PATH=d + ":" + os.environ["PATH"]), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        import time
+        for _ in range(200):
+            if os.path.exists(pidf) and open(pidf).read().strip():
+                break
+            time.sleep(0.05)
+        step = int(open(pidf).read())
+        self.addCleanup(lambda: subprocess.run(["kill", "-9", str(step)], capture_output=True))
+        names = lambda: [x["name"] for x in json.load(open(db))["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-2"]]
+        self.assertEqual(len(names()), 2)   # the fresh device exists while the step runs
+        p.terminate()
+        out, _ = p.communicate(timeout=30)
+        self.assertEqual(p.returncode, 143, out)
+        self.assertEqual(names(), ["iPhone 17"], out)   # deleted
+        gone = subprocess.run(["kill", "-0", str(step)], capture_output=True).returncode != 0
+        self.assertTrue(gone, "the step outlived the stopped run")
+        self.assertIn("the step was killed", open(os.path.join(d, "t", "job.log")).read())
 
 
 class DiffBusy(unittest.TestCase):
