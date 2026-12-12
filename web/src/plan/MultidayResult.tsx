@@ -13,6 +13,7 @@ import { Stat } from "./Stat";
 import { usePreferences } from "../lib/preferences";
 import { wholeDistance } from "./units";
 import { FarFutureNote } from "./FarFutureNote";
+import { replanFromWords } from "./plannerHelpers";
 
 // LONG_DAY_THRESHOLD_MI / LONG_DAY_THRESHOLD_HR drive the "long day"
 // chip on each day card. Picked from the road-trip rule of thumb that
@@ -111,8 +112,7 @@ export function MultidayResult({
       </dl>
       {replan && (
         <p data-replan-note className="mb-3 rounded-md border border-emerald-900/50 bg-emerald-950/20 px-3 py-2 text-sm text-neutral-200">
-          Re-planned from day {replan.fromDay}: from your truck at {Math.round(replan.position.soc)}%, as of{" "}
-          {new Date(replan.position.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}. Your saved plan is unchanged until you update it.
+          Re-planned from day {replan.fromDay}: {replanFromWords(replan.position)}. Your saved plan is unchanged until you update it.
         </p>
       )}
       {response.far_future && (

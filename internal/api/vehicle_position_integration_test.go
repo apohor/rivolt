@@ -136,9 +136,26 @@ func TestCurrentPositionFromStoredRows(t *testing.T) {
 	if p, ok := currentPosition(ctx, nil, pool, uid, rv, now); ok {
 		t.Errorf("drove since the fix: %+v", p)
 	}
-	// Another truck's drive does not count: the parked truck above still starts where it was.
+	// The same user's second truck: the first truck's drive since does not move it. It still starts where it was parked.
+	var vid2 string
+	if err := pool.QueryRow(`INSERT INTO vehicles (user_id, rivian_vehicle_id, pack_kwh) VALUES ($1,'rv-pos-drove-2',135) RETURNING id`, uid).Scan(&vid2); err != nil {
+		t.Fatal(err)
+	}
+	row(uid, vid2, now.Add(-time.Minute), at(72*time.Hour), 35.4, -119.4)
+	if p, ok := currentPosition(ctx, nil, pool, uid, "rv-pos-drove-2", now); !ok || !p.LastKnown || p.Lat != 35.4 {
+		t.Errorf("second truck, parked since: %+v %v (the other truck's drive must not count)", p, ok)
+	}
+	// A truck of another user is not found at all.
 	if _, ok := currentPosition(ctx, nil, pool, uid, "rv-pos-parked", now); ok {
 		t.Error("a truck of another user must not be found")
+	}
+
+	// A newer row that says 0,0 (a frame with no position) does not hide the real fix before it.
+	uid, rv, vid = truck("zero")
+	row(uid, vid, now.Add(-2*time.Hour), at(2*time.Hour), 35.5, -119.5)
+	row(uid, vid, now.Add(-time.Minute), nil, 0.0, 0.0)
+	if p, ok := currentPosition(ctx, nil, pool, uid, rv, now); !ok || p.Lat != 35.5 || p.LastKnown {
+		t.Errorf("0,0 newest row: %+v %v, want the real fix before it", p, ok)
 	}
 
 	// No fix: rows with no position at all.

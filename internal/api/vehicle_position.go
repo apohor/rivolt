@@ -115,9 +115,10 @@ func currentPosition(ctx context.Context, mon *rivian.StateMonitor, pool *sql.DB
 			 WHERE user_id = $1
 			   AND vehicle_id = (SELECT id FROM vehicles WHERE user_id = $1 AND rivian_vehicle_id = $2 LIMIT 1)
 			   AND lat IS NOT NULL AND lon IS NOT NULL
+			   AND NOT (lat = 0 AND lon = 0)
 			 ORDER BY at DESC
 			 LIMIT 1`, uid, vehicleID).Scan(&lat, &lon, &soc, &at)
-		if err == nil && lat.Valid && lon.Valid && soc.Valid && (lat.Float64 != 0 || lon.Float64 != 0) {
+		if err == nil && lat.Valid && lon.Valid && soc.Valid {
 			best, have = vehiclePos{VehicleID: vehicleID, Lat: lat.Float64, Lon: lon.Float64, SoC: soc.Float64, At: at.UTC()}, true
 		}
 	}

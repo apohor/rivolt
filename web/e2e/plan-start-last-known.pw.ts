@@ -29,7 +29,7 @@ async function open(page: Page, answer: unknown, width: number, scheme: "light" 
 }
 
 for (const width of [393, 1440]) {
-  test(`From row: where the truck was parked, last seen 3 d ago · ${width}`, async ({ page }) => {
+  test(`From row on a ${width < 500 ? "phone" : "desktop"}: where the truck was parked, last seen 3 d ago · ${width}`, async ({ page }) => {
     await open(page, CASES.parked, width, width < 500 ? "dark" : "light");
     const from = page.getByRole("group", { name: "From" });
     await expect(from).toContainText("Parked truck, last seen 3 d ago");

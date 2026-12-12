@@ -86,14 +86,22 @@ export function usePlanner() {
     staleTime: 5 * 60_000,
   });
   // Where a plan from the truck starts: the server decides (a recent fix, or an old one the truck has not driven away from since,
-  // marked last_known), so the web and the iPhone agree. null: no start, the person picks a place.
+  // marked last_known), so the web and the iPhone agree. null: no start, the person picks a place. The demo plans only its sample
+  // trips and is not served that route: its sample truck's state position is the start, as before.
+  const demo = inDemo();
   const startQuery = useQuery({
     queryKey: ["planStart", firstVehicle?.rivian_vehicle_id],
     queryFn: () => backend.planStart(firstVehicle!.rivian_vehicle_id),
-    enabled: !!firstVehicle?.rivian_vehicle_id,
+    enabled: !!firstVehicle?.rivian_vehicle_id && !demo,
     staleTime: 30 * 1000,
   });
-  const start = startQuery.data?.position ?? null;
+  const demoLat = stateQuery.data?.latitude;
+  const demoLon = stateQuery.data?.longitude;
+  const start = demo
+    ? typeof demoLat === "number" && typeof demoLon === "number" && (demoLat !== 0 || demoLon !== 0)
+      ? { lat: demoLat, lon: demoLon, at: stateQuery.data?.at ?? "" }
+      : null
+    : (startQuery.data?.position ?? null);
   const currentPosition: { lat: number; lon: number; label: string } | null = start
     ? { lat: start.lat, lon: start.lon, label: truckStartLabel(start) }
     : null;

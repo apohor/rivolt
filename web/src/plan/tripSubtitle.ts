@@ -55,6 +55,6 @@ export function multiDayFirst<T extends { inputs: SavedTripInputs }>(trips: T[])
 // California, United States") is far too long for a name field, so only the first part is kept.
 export function shortPlace(label?: string): string {
   const l = (label ?? "").replace(/\s*\(sample\)\s*$/i, "").trim();
-  if (/^current vehicle position$|^parked truck, last seen\b/i.test(l)) return "Truck";
+  if (/^current vehicle position$|^parked truck(, last seen .*)?$/i.test(l)) return "Truck";
   return l.split(",")[0].trim() || l;
 }
