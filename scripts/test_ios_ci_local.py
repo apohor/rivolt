@@ -2,6 +2,8 @@ import json, os, shutil, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.dirname(__file__))
 import ios_ci_local_run as r
 
+REAL_FRESH, REAL_DELETE, REAL_SWEEP = r.fresh_simulator, r.delete_simulator, r.sweep_fresh_simulators
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -15,6 +17,14 @@ class T(unittest.TestCase):
         self.tmp = tempfile.mkdtemp()
         r.xcode_dev_dir = lambda app: "/x"
         r.runtime_present = lambda rt, d: True
+        # simulators: the sim step's pick is replaced by a fresh device (FreshSimulator below runs the real functions against a fake simctl)
+        self.sims = {"created": [], "deleted": []}
+        def fresh(udid, label, env):
+            self.sims["created"].append((udid, label))
+            return "NEW-" + udid, "iPhone 17"
+        r.fresh_simulator = fresh
+        r.delete_simulator = lambda udid, env: self.sims["deleted"].append(udid) or True
+        r.sweep_fresh_simulators = lambda env: None
         self._run = subprocess.run
         real = subprocess.run
         # xcodebuild/xcodegen version probes: answer without those tools
@@ -53,10 +63,25 @@ class T(unittest.TestCase):
 
     def test_pass_counts_and_outputs(self):
         steps = [{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"'},
-                 {"name": "Test", "run": 'echo \'{"passedTests":3,"failedTests":0,"skippedTests":0,"totalTestCount":3}\' > "$RUNNER_TEMP/summary.json"; test "${{ steps.sim.outputs.udid }}" = ABC'}]
+                 {"name": "Test", "run": 'echo \'{"passedTests":3,"failedTests":0,"skippedTests":0,"totalTestCount":3}\' > "$RUNNER_TEMP/summary.json"; test "${{ steps.sim.outputs.udid }}" = NEW-ABC'}]
         rc, res = self.go(wf(steps))
         self.assertEqual(rc, 0)
         self.assertEqual((res["state"], res["totalTestCount"], res["passedTests"]), ("success", 3, 3))
+        # the steps got a fresh device, not the warm one the sim step picked, and it is deleted after the check
+        self.assertEqual(self.sims, {"created": [("ABC", "j (a)")], "deleted": ["NEW-ABC"]})
+
+    def test_fresh_simulator_is_deleted_when_a_step_fails_or_the_run_stops(self):
+        steps = [{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"'}, {"name": "Test", "run": "exit 65"}]
+        rc, _ = self.go(wf(steps))
+        self.assertEqual((rc, self.sims["deleted"]), (1, ["NEW-ABC"]))
+        steps = [{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"'}, {"name": "Bad", "run": "true", "shell": "zsh"}]
+        with self.assertRaises(r.Unsupported):
+            self.go(wf(steps))
+        self.assertEqual(self.sims["deleted"], ["NEW-ABC", "NEW-ABC"])
+
+    def test_a_failed_sim_step_creates_nothing(self):
+        rc, _ = self.go(wf([{"name": "Pick", "id": "sim", "run": "exit 1"}]))
+        self.assertEqual((rc, self.sims["created"]), (1, []))
 
     def test_failure_is_a_verdict_and_summary_step_still_runs(self):
         steps = [{"name": "Pick", "id": "sim", "run": 'echo "udid=ABC" >> "$GITHUB_OUTPUT"'},
@@ -144,6 +169,66 @@ class T(unittest.TestCase):
         r.runtime_present = lambda rt, d: False
         with self.assertRaises(r.Unsupported):
             self.go(wf([{"name": "x", "run": "true"}]))
+
+
+class FreshSimulator(unittest.TestCase):
+    """The real simctl calls, against a fake xcrun that keeps a device list in a JSON file."""
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.db = os.path.join(self.d, "devices.json")
+        self.log = os.path.join(self.d, "calls")
+        dead = subprocess.Popen(["true"]); dead.wait()
+        self.devices = {"com.apple.CoreSimulator.SimRuntime.iOS-27-2": [
+            {"udid": "11111111-1111-1111-1111-111111111111", "name": "iPhone 17", "deviceTypeIdentifier": "com.apple.CoreSimulator.SimDeviceType.iPhone-17", "state": "Booted"},
+            {"udid": "22222222-2222-2222-2222-222222222222", "name": f"rivolt-ci-local-{dead.pid}-ui-tests-plan", "deviceTypeIdentifier": "x", "state": "Shutdown"},
+            {"udid": "33333333-3333-3333-3333-333333333333", "name": f"rivolt-ci-local-{os.getppid()}-build-test", "deviceTypeIdentifier": "x", "state": "Booted"}]}
+        json.dump({"devices": self.devices}, open(self.db, "w"))
+        with open(os.path.join(self.d, "xcrun"), "w") as f:
+            f.write(f"""#!/usr/bin/env python3
+import json, sys
+db = {self.db!r}; a = sys.argv[1:]
+open({self.log!r}, "a").write(" ".join(a) + "\\n")
+d = json.load(open(db))
+if a[:3] == ["simctl", "list", "devices"]:
+    print(json.dumps(d))
+elif a[:2] == ["simctl", "create"]:
+    if a[3] == "bad-type":
+        sys.exit("Invalid device type")
+    d["devices"][a[4]].append({{"udid": "44444444-4444-4444-4444-444444444444", "name": a[2], "deviceTypeIdentifier": a[3], "state": "Shutdown"}})
+    json.dump(d, open(db, "w")); print("44444444-4444-4444-4444-444444444444")
+elif a[:2] == ["simctl", "delete"]:
+    for k in d["devices"]:
+        d["devices"][k] = [x for x in d["devices"][k] if x["udid"] != a[2]]
+    json.dump(d, open(db, "w"))
+""")
+        os.chmod(os.path.join(self.d, "xcrun"), 0o755)
+        self.env = dict(os.environ, PATH=self.d + ":" + os.environ["PATH"])
+
+    def calls(self):
+        return open(self.log).read().splitlines() if os.path.exists(self.log) else []
+
+    def test_creates_a_new_device_of_the_same_type_and_runtime(self):
+        new, was = REAL_FRESH("11111111-1111-1111-1111-111111111111", "ui-tests (plan)", self.env)
+        self.assertEqual((new, was), ("44444444-4444-4444-4444-444444444444", "iPhone 17"))
+        self.assertIn(f"simctl create rivolt-ci-local-{os.getpid()}-ui-tests-plan com.apple.CoreSimulator.SimDeviceType.iPhone-17 "
+                      "com.apple.CoreSimulator.SimRuntime.iOS-27-2", self.calls())
+        self.assertTrue(REAL_DELETE(new, self.env))
+        self.assertIn(f"simctl shutdown {new}", self.calls())
+        self.assertIn(f"simctl delete {new}", self.calls())
+
+    def test_unknown_or_uncreatable_device_cannot_run(self):
+        with self.assertRaises(r.Unsupported):
+            REAL_FRESH("99999999-9999-9999-9999-999999999999", "x", self.env)
+        self.devices["com.apple.CoreSimulator.SimRuntime.iOS-27-2"][0]["deviceTypeIdentifier"] = "bad-type"
+        json.dump({"devices": self.devices}, open(self.db, "w"))
+        with self.assertRaises(r.Unsupported):
+            REAL_FRESH("11111111-1111-1111-1111-111111111111", "x", self.env)
+
+    def test_sweep_deletes_only_devices_of_gone_runs(self):
+        REAL_SWEEP(self.env)
+        left = [x["name"] for x in json.load(open(self.db))["devices"]["com.apple.CoreSimulator.SimRuntime.iOS-27-2"]]
+        self.assertEqual(left, ["iPhone 17", f"rivolt-ci-local-{os.getppid()}-build-test"])  # the warm device and a live run's device stay
+        self.assertEqual([c for c in self.calls() if "delete" in c], ["simctl delete 22222222-2222-2222-2222-222222222222"])
 
 
 class DiffBusy(unittest.TestCase):
