@@ -49,6 +49,15 @@ final class ThemeRevealTests: XCTestCase {
         super.tearDown()
     }
 
+    func testTheRevealPlaysOnTheAppsWindowNotASystemOneAboveIt() {
+        let app = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        let menu = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))
+        menu.windowLevel = .alert
+        XCTAssertTrue(ThemeReveal.revealWindow(in: [menu, app]) === app)
+        XCTAssertTrue(ThemeReveal.revealWindow(in: [menu]) === menu, "nothing else: use what there is")
+        XCTAssertNil(ThemeReveal.revealWindow(in: []))
+    }
+
     func testNothingToSnapshotMeansAnInstantChange() {
         ThemeReveal.makeSnapshot = { _ in nil }
         let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 100, height: 100))

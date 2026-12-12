@@ -31,6 +31,13 @@ enum ThemeReveal {
 
     private static let overlayTag = 0x7448_656D // "tHem"
 
+    /// The window the reveal plays on: the app's own (normal-level) key window, else its first normal-level window. A system menu or
+    /// alert window sits above normal level and can be key while its item's change fires; the snapshot would then miss the app.
+    static func revealWindow(in windows: [UIWindow]) -> UIWindow? {
+        let app = windows.filter { $0.windowLevel == .normal }
+        return app.first(where: \.isKeyWindow) ?? app.first ?? windows.first
+    }
+
     /// Removes an overlay still playing on `window`.
     static func finish(_ window: UIWindow) {
         window.subviews.first(where: { $0.tag == overlayTag })?.removeFromSuperview()

@@ -105,7 +105,7 @@ enum AppearanceWindows {
         guard animated else { return apply(choice, to: windows) }
         // Every open view that follows the appearance (the root and each sheet) reports the same change: only the first one plays the reveal.
         if windows.allSatisfy({ $0.overrideUserInterfaceStyle == choice.interfaceStyle }) { return }
-        let key = windows.first(where: \.isKeyWindow) ?? windows.first
+        let key = ThemeReveal.revealWindow(in: windows)
         for window in windows where window !== key { ThemeReveal.finish(window) }
         ThemeReveal.run(on: key, origin: key.map { TouchOrigin.shared.origin(in: $0) } ?? .zero) { apply(choice, to: windows) }
     }
