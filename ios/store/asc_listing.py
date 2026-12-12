@@ -363,13 +363,15 @@ def lookups(r, s, version, env, shots_dir, out):
         # A never-released app has one untouched first version (1.0): use it and set its number, rather than stop.
         # Anything else (a released version, or two editable ones) is not this script's to guess at: stop.
         (v, st), = others[:1]
-        # RENAME_FROM=<number> names one editable version (an earlier number removed from review, state PREPARE_FOR_SUBMISSION) that becomes this
-        # version: the next release replaces a version that was never approved. Only that exact number; any other state or number still stops.
-        named = env.get("RENAME_FROM", "") == v["attributes"]["versionString"] and st == "PREPARE_FOR_SUBMISSION"
-        if not L["mine"] and st == "PREPARE_FOR_SUBMISSION" and (len(versions) == 1 or named):  # not one already submitted or rejected
+        # RENAME_FROM=<number> names one editable version that was removed from review and never approved (App Store Connect shows it as
+        # Prepare for Submission or Developer Rejected); it becomes this version. Exactly that number, and it must be the only editable
+        # version; a version waiting for or in review, rejected by Apple, or any other number still stops.
+        named = (len(others) == 1 and env.get("RENAME_FROM", "") == v["attributes"]["versionString"]
+                 and st in ("PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED"))
+        if not L["mine"] and ((len(versions) == 1 and st == "PREPARE_FOR_SUBMISSION") or named):  # not one already submitted or rejected
             L["rename"] = v["id"]
             L["mine"] = v["id"]
-            out(f"  the app has no released version and one editable version ({v['attributes']['versionString']}, {st}): it becomes {version}")
+            out(f"  the version {v['attributes']['versionString']} ({st}) becomes {version}")
         else:
             raise SystemExit(f"another editable version exists ({v['attributes']['versionString']}, {st}): finish or remove it first")
     L["first"] = (L["rename"] is not None and len(versions) == 1) or all(v["attributes"]["versionString"] == version for v in versions)
@@ -407,11 +409,16 @@ def run_pass(api, dry, s, privacy_md, version, shots_dir, env, out, spec):
     ver = L["mine"]
     if ver:
         attrs = dict(version_attrs(), versionString=version) if L["rename"] else version_attrs()
-        r.write("PATCH", f"/v1/appStoreVersions/{ver}", {"data": {"type": "appStoreVersions", "id": ver, "attributes": attrs}}, f"set the number to {version}" if L["rename"] else "")
+        body = {"data": {"type": "appStoreVersions", "id": ver, "attributes": attrs}}
+        if L["rename"]:  # the number and the build change together: the old build is for the old number
+            body["data"]["relationships"] = {"build": rel("builds", build)}
+        r.write("PATCH", f"/v1/appStoreVersions/{ver}", body, f"set the number to {version} and attach build {build}" if L["rename"] else "")
     else:
         ver, _ = r.write("POST", "/v1/appStoreVersions", {"data": {"type": "appStoreVersions", "attributes": dict(version_attrs(), versionString=version, platform="IOS"),
                                                                   "relationships": {"app": rel("apps", app)}}}, "create the version")
-    if L["attached"] and ver == L["mine"] and not L["rename"]:
+    if L["rename"]:
+        out(f"  build {build} was attached together with the new number")
+    elif L["attached"] and ver == L["mine"]:
         out(f"  build {build} is already attached to {version}: skipped")
     elif ver != NEW:
         r.write("PATCH", f"/v1/appStoreVersions/{ver}", {"data": {"type": "appStoreVersions", "id": ver, "relationships": {"build": rel("builds", build)}}}, "attach the build")

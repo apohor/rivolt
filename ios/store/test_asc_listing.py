@@ -346,14 +346,28 @@ class RunTests(unittest.TestCase):
         do("apply", api, env=dict(ENV, RENAME_FROM="1.4.0"), lines=lines)
         patch = next(c for c in api.writes() if c[0] == "PATCH" and c[1] == "/v1/appStoreVersions/V1.4.0" and "attributes" in c[2]["data"])
         self.assertEqual(patch[2]["data"]["attributes"]["versionString"], "1.4.3")
+        self.assertIn("build", patch[2]["data"]["relationships"])  # the number and the build change in one call
+        self.assertEqual([c for c in api.writes() if c[1] == "/v1/appStoreVersions/V1.4.0" and "relationships" in c[2]["data"] and "attributes" not in c[2]["data"]], [])
         self.assertNotIn("/v1/appStoreVersions", [c[1] for c in api.writes() if c[0] == "POST"])
         attrs = next(c for c in api.writes() if c[1].startswith("/v1/appStoreVersionLocalizations"))[2]["data"]["attributes"]
         self.assertIn("whatsNew", attrs)
 
+    def test_rename_from_also_takes_a_version_removed_from_review_as_developer_rejected(self):
+        api = FakeApi(versions={"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "DEVELOPER_REJECTED"})
+        do("apply", api, env=dict(ENV, RENAME_FROM="1.4.0"))
+        self.assertTrue([c for c in api.writes() if c[0] == "PATCH" and c[1] == "/v1/appStoreVersions/V1.4.0" and "attributes" in c[2]["data"]])
+
+    def test_rename_from_stops_when_a_second_version_is_editable(self):
+        api = FakeApi(versions={"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "PREPARE_FOR_SUBMISSION", "1.4.1": "PREPARE_FOR_SUBMISSION"})
+        with self.assertRaises(SystemExit):
+            do("apply", api, env=dict(ENV, RENAME_FROM="1.4.0"))
+        self.assertEqual(api.writes(), [])
+
     def test_rename_from_does_not_rename_another_number_or_a_submitted_version(self):
         for vs, frm in (({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "PREPARE_FOR_SUBMISSION"}, "1.2.0"),
                         ({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "WAITING_FOR_REVIEW"}, "1.4.0"),
-                        ({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "REJECTED"}, "1.4.0")):
+                        ({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "REJECTED"}, "1.4.0"),
+                        ({"1.3.0": "READY_FOR_DISTRIBUTION", "1.4.0": "IN_REVIEW"}, "1.4.0")):
             api = FakeApi(versions=vs)
             with self.assertRaises(SystemExit):
                 do("apply", api, env=dict(ENV, RENAME_FROM=frm))

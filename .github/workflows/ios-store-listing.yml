@@ -24,6 +24,11 @@ on:
         description: "Run id of an ios-store-screenshots run on main (its two artifacts are the screenshots)"
         required: true
         type: string
+      rename_from:
+        description: "Empty normally. An earlier version number, removed from review and never approved, that becomes this version (for example 1.5.21 for 1.5.22)"
+        required: false
+        default: ""
+        type: string
       dry_run:
         description: "true prints the plan and writes nothing; false applies it"
         type: boolean
@@ -85,9 +90,11 @@ jobs:
           ASC_REVIEW_CONTACT_EMAIL: ${{ secrets.ASC_REVIEW_CONTACT_EMAIL }}
           VERSION: ${{ inputs.version }}
           EXPECT_BUILD_NUMBER: ${{ inputs.build_number }}
+          RENAME_FROM: ${{ inputs.rename_from }}
           MODE: ${{ inputs.dry_run && 'plan' || 'apply' }}
         run: |
           set -euo pipefail
+          [[ "$RENAME_FROM" =~ ^([0-9]+\.[0-9]+\.[0-9]+)?$ ]] || { echo "rename_from must be empty or look like 1.5.21"; exit 1; }
           for n in ASC_REVIEW_PASSWORD ASC_REVIEW_USER ASC_REVIEW_CONTACT_PHONE ASC_REVIEW_CONTACT_EMAIL; do
             [ -n "${!n}" ] && echo "::add-mask::${!n}"
           done
