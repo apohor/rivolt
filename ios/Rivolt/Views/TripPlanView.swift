@@ -138,7 +138,7 @@ struct TripPlanForm: View {
 
     var body: some View {
         ThemeSection(title: "Plan a trip") {
-            placeRow(label: "From", value: model.origin?.line ?? "Where the truck is", action: { onPick(.origin) }, clear: model.origin.map { _ in { model.origin = nil } })
+            placeRow(label: "From", value: model.origin?.line ?? TripPlanLogic.truckStartLine(model.truckStart), action: { onPick(.origin) }, clear: model.origin.map { _ in { model.origin = nil } })
             Divider().overlay(Theme.border)
             placeRow(label: "To", value: model.destination?.line ?? "Choose a place", action: { onPick(.destination) }, clear: nil, placeholder: model.destination == nil)
             Divider().overlay(Theme.border)

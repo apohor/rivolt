@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/api";
-import { collectInputs, planErrorCopy, retryOnceAfterReconnect } from "./plannerHelpers";
+import { collectInputs, planErrorCopy, readLastTrip, replanFromWords, retryOnceAfterReconnect, storedPlace, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 describe("planErrorCopy", () => {
   it("names the wait on a quota error", () => {
@@ -97,5 +97,39 @@ describe("collectInputs: the night's hookup", () => {
       departureAt: "",
     });
     expect(saved.overnight_settings).toEqual([{ lat: 37.99, lon: -119.11, until: "08:00", l2_kw: 7.2, max_soc_pct: 80, hookup: "nema_14_50" }]);
+  });
+});
+
+describe("truckStartLabel", () => {
+  const now = Date.parse("2026-12-12T18:00:00Z");
+  it("a recent fix is where the truck is", () => {
+    expect(truckStartLabel({ at: "2026-12-12T17:00:00Z" }, now)).toBe("Current vehicle position");
+  });
+  it("an old fix the truck has not driven away from says where it was parked and when it was last seen", () => {
+    expect(truckStartLabel({ at: "2026-12-09T17:00:00Z", last_known: true }, now)).toBe("Parked truck, last seen 3 d ago");
+    expect(truckStartLabel({ at: "2026-12-11T22:00:00Z", last_known: true }, now)).toBe("Parked truck, last seen 20 h ago");
+  });
+});
+
+describe("replanFromWords", () => {
+  const now = Date.parse("2026-12-12T18:00:00Z");
+  it("a recent reading says the time of day", () => {
+    expect(replanFromWords({ soc: 61.4, at: "2026-12-12T17:40:00Z" }, now)).toMatch(/^from your truck at 61%, as of \d{1,2}:40/);
+  });
+  it("a last-known spot says it was parked and how long ago, not a time of day", () => {
+    expect(replanFromWords({ soc: 66, at: "2026-12-09T17:00:00Z", last_known: true }, now)).toBe("from where your truck was parked at 66%, last seen 3 d ago");
+  });
+});
+
+describe("storedPlace", () => {
+  it("keeps a last-known truck start without its age, and every other place as it is", () => {
+    expect(storedPlace({ lat: 1, lon: 2, label: "Parked truck, last seen 3 d ago" })).toEqual({ lat: 1, lon: 2, label: "Parked truck" });
+    expect(storedPlace({ lat: 1, lon: 2, label: "Current vehicle position" }).label).toBe("Current vehicle position");
+    expect(storedPlace({ lat: 1, lon: 2, label: "Parked truck stop, Barstow" }).label).toBe("Parked truck stop, Barstow");
+  });
+  it("is what the last trip remembers", () => {
+    const pt = (label: string) => ({ lat: 1, lon: 2, label });
+    writeLastTrip({ origin: pt("Parked truck, last seen 20 h ago"), destination: pt("Reno"), extraStops: [] } as unknown as Parameters<typeof writeLastTrip>[0]);
+    expect(readLastTrip()?.origin.label).toBe("Parked truck");
   });
 });

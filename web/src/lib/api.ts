@@ -1464,6 +1464,9 @@ export const backend = {
   },
   vehicleState: (vehicleID: string) =>
     api.get<VehicleState>(`/api/state/${encodeURIComponent(vehicleID)}`),
+  // Where a plan from the truck starts, by the server's rule (the From row); position null: pick a starting place.
+  planStart: (vehicleID: string) =>
+    api.get<PlanStart>(`/api/trips/start/${encodeURIComponent(vehicleID)}`),
   // vehicleNow returns null when the endpoint is absent (404: an older
   // server), so callers fall back to /api/state alone.
   vehicleNow: async (vehicleID: string): Promise<NowSnapshot | null> => {
@@ -3118,7 +3121,10 @@ export type TripPlanMultidayRequest = {
 };
 
 // Where the truck was when a re-plan started: the plan's first day begins here.
-export type FromPosition = { lat: number; lon: number; soc: number; at: string };
+// last_known: the GPS fix is old and the truck has not driven since, so this is where it was parked.
+export type FromPosition = { lat: number; lon: number; soc: number; at: string; last_known?: boolean };
+// GET /api/trips/start/{id}: where a plan from the truck starts (the From row); position null: pick a starting place.
+export type PlanStart = { position: FromPosition | null };
 
 // GET /api/trips/saved/{id}/active: where a saved trip stands now, for "re-plan from here".
 export type SavedTripActive = {

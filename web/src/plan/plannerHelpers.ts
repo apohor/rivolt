@@ -1,4 +1,5 @@
-import { ApiError, isReconnecting, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { formatAgo } from "../lib/nowState";
 import { routePrefsWire, type RoutePrefs } from "./routePrefs";
 
 // Selection is what the form actually plans against. lat/lon are
@@ -54,6 +55,31 @@ export function relabelIfHome<T extends { lat: number; lon: number; label: strin
   return { ...sel, label: home.label || "Home" };
 }
 
+// truckStartLabel is the From row for a plan from the truck: where it is, or, when the server marked the fix last_known (old, and the
+// truck has not driven since), where it was parked and when it was last seen there.
+export function truckStartLabel(p: Pick<FromPosition, "at" | "last_known">, nowMs: number = Date.now()): string {
+  if (!p.last_known) return "Current vehicle position";
+  const at = Date.parse(p.at);
+  return `Parked truck, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
+}
+
+// storedPlace is a place as it is kept (a saved trip, the remembered last trip): a last-known truck start keeps "Parked truck" without
+// its age, which would read wrong when the trip is opened later.
+export function storedPlace<T extends { label: string }>(sel: T): T {
+  return /^Parked truck, last seen /.test(sel.label) ? { ...sel, label: "Parked truck" } : sel;
+}
+
+// replanFromWords says where a re-plan from the truck started: "from your truck at 61%, as of 5:40 PM", or, for a last-known spot (an old
+// fix the truck has not driven away from), "from where your truck was parked at 61%, last seen 3 d ago" (a time of day alone would hide days).
+export function replanFromWords(p: Pick<FromPosition, "soc" | "at" | "last_known">, nowMs: number = Date.now()): string {
+  const soc = Math.round(p.soc);
+  if (p.last_known) {
+    const at = Date.parse(p.at);
+    return `from where your truck was parked at ${soc}%, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
+  }
+  return `from your truck at ${soc}%, as of ${new Date(p.at).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`;
+}
+
 export type LastTrip = {
   origin: NonNullable<Selection>;
   destination: NonNullable<Selection>;
@@ -82,7 +108,7 @@ export function readLastTrip(): LastTrip | null {
 
 export function writeLastTrip(t: LastTrip): void {
   try {
-    localStorage.setItem(LAST_TRIP_KEY, JSON.stringify(t));
+    localStorage.setItem(LAST_TRIP_KEY, JSON.stringify({ ...t, origin: storedPlace(t.origin) }));
     console.debug("[trip-planner] saved last trip:", t);
   } catch (e) {
     console.warn("[trip-planner] writeLastTrip failed:", e);
@@ -110,7 +136,7 @@ export function collectInputs(s: {
 }): SavedTripInputs {
   const hasOvernight = s.overnightFlags.some(Boolean);
   return {
-    origin: s.origin,
+    origin: storedPlace(s.origin),
     destination: s.destination,
     extra_stops: s.extraStops,
     target_soc: s.targetSoc,

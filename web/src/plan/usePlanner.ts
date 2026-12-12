@@ -3,7 +3,6 @@ import { noRoutePrefs, routePrefsFromInputs, routePrefsWire, type RoutePrefs } f
 import { buildDays, stopKey, type OvernightOptions } from "./days";
 import { useEffect, useRef, useState } from "react";
 import { formatRouteSummary, useRouteBarState } from "./routeBar";
-import { forVehicle } from "../lib/vehicleSamples";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend, isSavedMultiday, type FromPosition, type PlannerFavorite, type SavedMultidayPlan, type SavedTrip, type TripAdvice, type TripPlan, type TripPlanMultidayRequest, type TripPlanMultidayResponse } from "../lib/api";
 import { useAIEnabled } from "../lib/config";
@@ -11,7 +10,7 @@ import { track } from "../lib/track";
 import { inDemo } from "../lib/demo";
 import { chargingStopCount, stopsBucket } from "./waypoints";
 import { DRAFT_EVENT, savePlannerDraft, takePlannerDraft, type PlannerDraft } from "./plannerDraft";
-import { DriveMode, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, writeLastTrip } from "./plannerHelpers";
+import { DriveMode, Selection, collectInputs, retryOnceAfterReconnect, totalsOf, haversineMeters, normalizeDriveMode, readLastTrip, relabelIfHome, truckStartLabel, writeLastTrip } from "./plannerHelpers";
 
 // usePlanner: the planner's state, queries, mutations and handlers, so TripPlanPage is layout.
 export function usePlanner() {
@@ -86,49 +85,26 @@ export function usePlanner() {
     enabled: !!firstVehicle?.rivian_vehicle_id,
     staleTime: 5 * 60_000,
   });
-  const stateLat = stateQuery.data?.latitude;
-  const stateLon = stateQuery.data?.longitude;
-  const stateHasFix =
-    typeof stateLat === "number" &&
-    typeof stateLon === "number" &&
-    !(stateLat === 0 && stateLon === 0);
-
-  // Fallback to the latest persisted sample when /api/state returns
-  // (0, 0) — the WS frame may not have carried GNSSLocation. Walk
-  // newest → oldest to pick the most recent fix.
-  const samplesQuery = useQuery({
-    queryKey: ["samplesLatestForPlanner", firstVehicle?.rivian_vehicle_id],
-    // /api/samples is user-scoped: keep the planner vehicle's rows so a
-    // second truck's last fix is never used as the start position.
-    queryFn: () =>
-      backend
-        .samples(
-          new Date(Date.now() - 6 * 60 * 60 * 1000),
-          5000,
-          new Date(Date.now() + 60_000),
-          firstVehicle?.rivian_vehicle_id,
-        )
-        .then((r) => forVehicle(r, firstVehicle?.rivian_vehicle_id)),
-    enabled: stateQuery.isFetched && !stateHasFix,
+  // Where a plan from the truck starts: the server decides (a recent fix, or an old one the truck has not driven away from since,
+  // marked last_known), so the web and the iPhone agree. null: no start, the person picks a place. The demo plans only its sample
+  // trips and is not served that route: its sample truck's state position is the start, as before.
+  const demo = inDemo();
+  const startQuery = useQuery({
+    queryKey: ["planStart", firstVehicle?.rivian_vehicle_id],
+    queryFn: () => backend.planStart(firstVehicle!.rivian_vehicle_id),
+    enabled: !!firstVehicle?.rivian_vehicle_id && !demo,
     staleTime: 30 * 1000,
   });
-
-  // currentPosition is whichever source has the freshest GPS fix:
-  // /api/state if it's non-(0,0), else the newest sample with real
-  // coords. null when neither is available.
-  let currentPosition: { lat: number; lon: number } | null = null;
-  if (stateHasFix) {
-    currentPosition = { lat: stateLat as number, lon: stateLon as number };
-  } else {
-    const samples = samplesQuery.data ?? [];
-    for (let i = samples.length - 1; i >= 0; i--) {
-      const s = samples[i];
-      if (s.Lat !== 0 || s.Lon !== 0) {
-        currentPosition = { lat: s.Lat, lon: s.Lon };
-        break;
-      }
-    }
-  }
+  const demoLat = stateQuery.data?.latitude;
+  const demoLon = stateQuery.data?.longitude;
+  const start = demo
+    ? typeof demoLat === "number" && typeof demoLon === "number" && (demoLat !== 0 || demoLon !== 0)
+      ? { lat: demoLat, lon: demoLon, at: stateQuery.data?.at ?? "" }
+      : null
+    : (startQuery.data?.position ?? null);
+  const currentPosition: { lat: number; lon: number; label: string } | null = start
+    ? { lat: start.lat, lon: start.lon, label: truckStartLabel(start) }
+    : null;
 
   // Pulled up earlier than the savedTrips block below so the
   // favorites mutation can reference it for cache updates.
@@ -253,13 +229,13 @@ export function usePlanner() {
         {
           lat: currentPosition.lat,
           lon: currentPosition.lon,
-          label: "Current vehicle position",
+          label: currentPosition.label,
         },
         home,
       ),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPosition?.lat, currentPosition?.lon, home]);
+  }, [currentPosition?.lat, currentPosition?.lon, currentPosition?.label, home]);
 
   // Pre-fill drive mode + adapter from saved planner prefs. The
   // user can still override per-trip; we don't write back unless
@@ -653,10 +629,7 @@ export function usePlanner() {
     firstVehicle,
     stateQuery,
     profileQuery,
-    stateLat,
-    stateLon,
-    stateHasFix,
-    samplesQuery,
+    startQuery,
     currentPosition,
     qcEarly,
     homeQuery,

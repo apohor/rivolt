@@ -40,6 +40,8 @@ describe("tripTag and ordering", () => {
 describe("shortPlace", () => {
   it("keeps the first part of a geocoder address and names the truck's position", () => {
     expect(shortPlace("1 Ferry Building, San Francisco, California, United States")).toBe("1 Ferry Building");
+    expect(shortPlace("Parked truck, last seen 3 d ago")).toBe("Truck");
+    expect(shortPlace("Parked truck")).toBe("Truck");
     expect(shortPlace("Current vehicle position")).toBe("Truck");
     expect(shortPlace("Rose Bowl parking (sample)")).toBe("Rose Bowl parking");
     expect(shortPlace(undefined)).toBe("");

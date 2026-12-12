@@ -317,6 +317,20 @@ enum JSONValue: Codable, Equatable {
     }
 }
 
+/// `GET /api/trips/start/{vehicleID}`: where a plan from the truck starts, by the server's rule (the web's From row reads the same).
+/// `position` nil: no start (no fix, or an old one the truck has driven away from since); the person picks a place.
+struct PlanStart: Decodable, Equatable {
+    struct Position: Decodable, Equatable {
+        var lat: Double
+        var lon: Double
+        /// When the GPS fix was taken.
+        var at: Date?
+        /// The fix is old and the truck has not driven since: where it was parked.
+        var lastKnown: Bool?
+    }
+    var position: Position?
+}
+
 // MARK: What the app sends
 
 /// `POST /api/trips/plan`. Only what the phone's form sets: the web sends more (route preferences, connectors, networks), all optional.
