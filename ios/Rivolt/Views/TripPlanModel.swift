@@ -55,6 +55,7 @@ protocol TripSource: Sendable {
     func geocode(_ q: String, count: Int, near: (latitude: Double, longitude: Double)?) async throws -> [PlaceMatch]
     func vehicleState(id: String) async throws -> VehicleState
     func truckPosition(id: String) async throws -> TruckPosition
+    func planStart(id: String) async throws -> PlanStart
     func planMultiday(_ body: TripMultidayRequest) async throws -> TripMultiday
     func overnightCandidates(_ body: OvernightCandidatesRequest) async throws -> OvernightCandidates
 }
@@ -101,6 +102,8 @@ final class TripPlanModel {
     private var searchGeneration = 0
     /// Where the truck was when a search first needed it: places near it rank first until a start is chosen.
     private var truckNear: (latitude: Double, longitude: Double)?
+    /// Where a plan from the truck starts, as the server decided when the screen opened; nil: not known (none, or not asked yet).
+    private(set) var truckStart: PlanStart.Position?
 
     /// The two-day version of a long drive: choosing where to sleep, then the days.
     enum NightState: Equatable {
@@ -473,6 +476,20 @@ final class TripPlanModel {
             liveSoc = s.batteryLevelPct
             packKwh = s.batteryCapacityKwh.flatMap { $0 > 0 ? $0 : nil }
         }
+        truckStart = await Self.start(source: source, id: v.id)
+    }
+
+    /// Where a plan from the truck starts: the server's answer (a recent fix, or an old one the truck has not driven away from since). A
+    /// server from before that route (404) is asked the truck's state instead, as before.
+    private static func start(source: some TripSource, id: String) async -> PlanStart.Position? {
+        do {
+            return try await source.planStart(id: id).position
+        } catch APIError.server(status: 404, _, _) {
+            guard let c = (try? await source.truckPosition(id: id))?.coordinate else { return nil }
+            return PlanStart.Position(lat: c.latitude, lon: c.longitude)
+        } catch {
+            return nil
+        }
     }
 
     /// Type-ahead, as the web's LocationSearch: at least 2 characters, a short pause after the last keystroke, up to 8 matches, and the
@@ -507,7 +524,7 @@ final class TripPlanModel {
         do {
             var near: (latitude: Double, longitude: Double)?
             if let origin { near = (origin.latitude, origin.longitude) } else {
-                if truckNear == nil, let id = vehicleID, let p = try? await source.truckPosition(id: id) { truckNear = p.coordinate }
+                if truckNear == nil, let s = truckStart { truckNear = (s.lat, s.lon) }
                 near = truckNear
             }
             let found = try await source.geocode(q, count: TripPlanLogic.typeAheadCount, near: near)
@@ -545,11 +562,12 @@ final class TripPlanModel {
         if let origin {
             start = (origin.latitude, origin.longitude)
         } else {
-            guard let id = vehicleID, let p = try? await source.truckPosition(id: id), let c = p.coordinate else {
+            if let id = vehicleID { truckStart = await Self.start(source: source, id: id) }
+            guard let s = truckStart else {
                 state = .failed("The truck hasn't reported where it is. Pick a starting place.")
                 return
             }
-            start = (c.latitude, c.longitude)
+            start = (s.lat, s.lon)
         }
         lastStart = start
         lastLeave = leaveNow ? Date() : departAt

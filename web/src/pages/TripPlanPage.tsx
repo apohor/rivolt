@@ -204,7 +204,7 @@ export default function TripPlanPage() {
             presets={[
               ...(currentPosition
                 ? [{
-                    label: "Current vehicle position",
+                    label: currentPosition.label,
                     lat: currentPosition.lat,
                     lon: currentPosition.lon,
                   }]

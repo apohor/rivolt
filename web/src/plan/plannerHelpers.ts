@@ -1,4 +1,5 @@
-import { ApiError, isReconnecting, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { ApiError, isReconnecting, type FromPosition, type SavedTripInputs, type TripPlanMultidayDay, type TripPlanMultidayResponse } from "../lib/api";
+import { formatAgo } from "../lib/nowState";
 import { routePrefsWire, type RoutePrefs } from "./routePrefs";
 
 // Selection is what the form actually plans against. lat/lon are
@@ -52,6 +53,14 @@ export function relabelIfHome<T extends { lat: number; lon: number; label: strin
   );
   if (d > HOME_LABEL_RADIUS_M) return sel;
   return { ...sel, label: home.label || "Home" };
+}
+
+// truckStartLabel is the From row for a plan from the truck: where it is, or, when the server marked the fix last_known (old, and the
+// truck has not driven since), where it was parked and when it was last seen there.
+export function truckStartLabel(p: Pick<FromPosition, "at" | "last_known">, nowMs: number = Date.now()): string {
+  if (!p.last_known) return "Current vehicle position";
+  const at = Date.parse(p.at);
+  return `Parked truck, last seen ${formatAgo(Number.isFinite(at) ? (nowMs - at) / 1000 : NaN)}`;
 }
 
 export type LastTrip = {

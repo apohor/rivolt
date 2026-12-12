@@ -58,10 +58,13 @@ import mePlanFreeBearerBillingOff from "../../../ios/RivoltTests/Fixtures/me_pla
 import errOutside from "../../../ios/RivoltTests/Fixtures/err_outside_free_window.json";
 import errProRequired from "../../../ios/RivoltTests/Fixtures/err_pro_required.json";
 import yearNotYet from "../../../ios/RivoltTests/Fixtures/year_in_rivolt_not_yet.json";
+import tripStartParked from "../../../ios/RivoltTests/Fixtures/trip_start_parked.json";
+import tripStartFresh from "../../../ios/RivoltTests/Fixtures/trip_start_fresh.json";
+import tripStartNone from "../../../ios/RivoltTests/Fixtures/trip_start_none.json";
 import type {
   DayActivity, EfficiencyInsights, LiveDrive, PackHealthResponse,
   AccountUnits, AuthUser, Charge, ChargeCluster, ChargingSettings, ColdRange, DrainSnapshot, Drive, HomeLocation,
-  LeaseStatus, LeaseTerms, LiveSession, MilestoneItem, NowSnapshot, ParkedSeries, SleepHealth, StatementEmailSettings, TruckTrends, Vehicle,
+  LeaseStatus, LeaseTerms, LiveSession, MilestoneItem, NowSnapshot, ParkedSeries, PlanStart, SleepHealth, StatementEmailSettings, TruckTrends, Vehicle,
   VehicleState, YearInRivolt,
 } from "../lib/api";
 import type { LedgerMonth, LedgerSummary } from "../lib/ledger";
@@ -87,6 +90,9 @@ export const _chargeClusters: Wide<ChargeCluster[]> = chargeClusters;
 export const _charges: Wide<Charge[]> = chargesLast;
 export const _coldRange: Wide<ColdRange> = coldRange;
 export const _drain: Wide<DrainSnapshot> = drain;
+export const _tripStartParked: Wide<PlanStart> = tripStartParked;
+export const _tripStartFresh: Wide<PlanStart> = tripStartFresh;
+export const _tripStartNone: Wide<PlanStart> = tripStartNone;
 export const _parkedOvernight: Wide<ParkedSeries> = parkedOvernight;
 export const _parkedAsleep: Wide<ParkedSeries> = parkedAsleep;
 export const _parkedCharged: Wide<ParkedSeries> = parkedCharged;

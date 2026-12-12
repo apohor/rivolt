@@ -725,6 +725,10 @@ actor APIClient {
         try await request("GET", "/api/state/\(pathID(id))")
     }
 
+    func planStart(id: String) async throws -> PlanStart {
+        try await request("GET", "/api/trips/start/\(pathID(id))")
+    }
+
     /// Valhalla's map matching through our proxy (in-cluster on prod).
     func valhallaTrace(_ body: ValhallaTraceRequest) async throws -> ValhallaTraceResponse {
         try await request("POST", "/api/maps/valhalla/trace_route", body: body)

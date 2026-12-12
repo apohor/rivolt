@@ -1890,6 +1890,11 @@ func New(d Deps) http.Handler {
 			r.With(requireTripPlannerEnabledMW(d.Flags), plannerProMiddleware(d.Entitlements)).Post("/trips/plan", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 				handleTripPlan(withLegCache(d, uid, clientFor(d, uid)), monitorFor(d, uid), d.DB, uid, d.SettingsMgr, d.Settings.For(uid), d.WeatherClient, d.WeatherCache)(w, r.WithContext(withPlanRadar(withPlanRadarPlan(withPlanElevation(withPlanGeometry(withPlanOwnRates(r.Context(), ownRatesFor(d, uid)), d.geometryRouter(), d.Metrics), d.PlanElevation), d.Entitlements.Pro(r.Context(), uid)), d.PlanRadar)))
 			}))
+			// Where a plan from the truck starts (the From row): the same rule the planner uses, no Rivian call. Not Pro-gated (the
+			// truck's own position, like /state); planning itself keeps its gates.
+			r.With(requireTripPlannerEnabledMW(d.Flags), vehicleScoped, vehicleGate).Get("/trips/start/{vehicleID}", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+				handlePlanStart(monitorFor(d, uid), d.DB, uid)(w, r)
+			}))
 			// Multi-day plan is mounted in the AI-bound group below
 			// (5-minute timeout). N sequential planTrip2 calls easily
 			// blow this group's 30s budget; chi cancels mid-second-leg

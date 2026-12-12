@@ -398,6 +398,13 @@ enum TripPlanLogic {
         }
     }
 
+    /// The From row with no place picked: where the truck is, or, when the server marked its fix last-known (old, and the truck has not
+    /// driven since), where it was parked and when it was last seen there, in the web's words.
+    static func truckStartLine(_ start: PlanStart.Position?, now: Date = .now) -> String {
+        guard let start, start.lastKnown == true, let at = start.at else { return "Where the truck is" }
+        return "Parked truck, last seen \(NowFormat.ago(now.timeIntervalSince(at)))"
+    }
+
     /// What to tell the person when planning failed. Never the server's own text.
     /// `singleDay` is a plan with no overnight and no re-plan from the truck: the server refuses one only to an account for which all planning is Pro.
     static func failure(_ error: Error, singleDay: Bool = false) -> String {

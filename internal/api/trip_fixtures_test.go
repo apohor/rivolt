@@ -184,7 +184,10 @@ func tripFixtures() map[string]any {
 		"err_upstream_rate_limited.json": errorFixture(func(w http.ResponseWriter) {
 			writeUpstreamError(w, &rivian.UpstreamError{Class: rivian.ClassRateLimited, Op: "planTripWithMultiStopV2", HTTPStatus: 429})
 		}),
-		"err_no_position.json": errorFixture(noPosition),
+		"err_no_position.json":   errorFixture(noPosition),
+		"trip_start_parked.json": planStartResponse{Position: &fromPosition{Lat: 47.1, Lon: -122.9, SoC: 66, At: time.Date(2026, 12, 9, 17, 0, 0, 0, time.UTC), LastKnown: true}},
+		"trip_start_fresh.json":  planStartResponse{Position: &fromPosition{Lat: 47.62, Lon: -122.35, SoC: 66, At: time.Date(2026, 12, 12, 17, 0, 0, 0, time.UTC)}},
+		"trip_start_none.json":   planStartResponse{},
 	}
 }
 

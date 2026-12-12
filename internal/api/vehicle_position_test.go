@@ -137,3 +137,68 @@ func TestCurrentPositionWithNoSources(t *testing.T) {
 		t.Error("no vehicle is no position")
 	}
 }
+
+// The From row's rule: a recent fix is where the truck is; an old fix is where it was parked only while it has not driven since; no
+// fix, or an old one with a drive after it, is no start (the person picks a place).
+func TestStartFromTheFixAndTheDrivesSinceIt(t *testing.T) {
+	now := time.Date(2026, 12, 12, 18, 0, 0, 0, time.UTC)
+	parked := func(time.Time) (bool, error) { return false, nil }
+	drove := func(time.Time) (bool, error) { return true, nil }
+	broken := func(time.Time) (bool, error) { return false, context.DeadlineExceeded }
+	asked := false
+	notAsked := func(time.Time) (bool, error) { asked = true; return true, nil }
+	for _, c := range []struct {
+		name  string
+		fix   time.Time
+		drove func(time.Time) (bool, error)
+		want  startKind
+	}{
+		{"fresh fix", now.Add(-2 * time.Hour), notAsked, startFresh},
+		{"fresh at the limit", now.Add(-maxPositionAge), notAsked, startFresh},
+		{"old fix, parked since", now.Add(-3 * 24 * time.Hour), parked, startLastKnown},
+		{"old fix, drove since", now.Add(-3 * 24 * time.Hour), drove, startNone},
+		{"old fix, drives unreadable", now.Add(-3 * 24 * time.Hour), broken, startNone},
+		{"old fix, no database", now.Add(-3 * 24 * time.Hour), nil, startNone},
+		{"no fix", time.Time{}, parked, startNone},
+		{"fix in the future", now.Add(2 * time.Hour), parked, startNone},
+	} {
+		if got := startFrom(c.fix, now, c.drove); got != c.want {
+			t.Errorf("%s: %v, want %v", c.name, got, c.want)
+		}
+	}
+	if asked {
+		t.Error("a fresh fix must not look at drives")
+	}
+}
+
+// GET /api/trips/start/{id}: the position with last_known when it is where the truck was parked, null when there is none.
+func TestPlanStartAnswer(t *testing.T) {
+	get := func() map[string]any {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		handlePlanStart(nil, nil, uuid.New())(rec, httptest.NewRequest(http.MethodGet, "/api/trips/start/v1", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+		}
+		var out map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	fixedPosition(t, truckAt, true)
+	p, _ := get()["position"].(map[string]any)
+	if p["lat"] != 35.37 || p["lon"] != -119.02 || p["at"] != "2026-10-21T17:40:00Z" || p["last_known"] != nil {
+		t.Errorf("fresh: %v", p)
+	}
+	parked := truckAt
+	parked.LastKnown = true
+	fixedPosition(t, parked, true)
+	if p, _ := get()["position"].(map[string]any); p["last_known"] != true || p["lat"] != 35.37 {
+		t.Errorf("last known: %v", p)
+	}
+	fixedPosition(t, vehiclePos{}, false)
+	if out := get(); out["position"] != nil {
+		t.Errorf("none: %v", out)
+	}
+}

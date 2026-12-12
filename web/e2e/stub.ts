@@ -369,6 +369,13 @@ export async function stubApi(page: Page, opts: StubOptions = {}) {
       });
       return json(route, { version: 1, generated_at: iso(0), tz: "UTC", pack_kwh: 135, windows: { "7d": w(7, 0.9), "30d": w(30, 1.1) }, daily });
     }
+    // Where a plan from the truck starts (the planner's From row): the state frame's position, as a recent fix; none without a fix.
+    if (p === `/api/trips/start/${VEHICLE_ID}`) {
+      const st = vehicleState(scenario);
+      if (noFix) return json(route, { position: null });
+      const away = parkedPlace === "away" ? { lat: 40.05, lon: -100.0 } : { lat: st.latitude, lon: st.longitude };
+      return json(route, { position: { ...away, soc: st.battery_level_pct, at: st.at } });
+    }
     if (p === `/api/state/${VEHICLE_ID}`) {
       const st = vehicleState(scenario);
       // The Now card's ring says the battery the graph ends at.

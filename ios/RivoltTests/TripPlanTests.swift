@@ -8,6 +8,10 @@ private final class FakeTrips: TripSource, @unchecked Sendable {
     var planErrors: [Error] = []
     var matches: [PlaceMatch] = []
     var position = TruckPosition(latitude: 47.62, longitude: -122.35)
+    /// The server's start (GET /api/trips/start): a recent fix at the same place by default.
+    var start = PlanStart(position: PlanStart.Position(lat: 47.62, lon: -122.35))
+    var startError: Error?
+    private(set) var startAsks = 0
     private(set) var requests: [TripPlanRequest] = []
     private(set) var searches: [String] = []
     var stays = OvernightCandidates()
@@ -37,6 +41,11 @@ private final class FakeTrips: TripSource, @unchecked Sendable {
         try JSON.decoder().decode(VehicleState.self, from: Data(#"{"vehicle_id":"v1","battery_level_pct":64.4,"distance_to_empty":300,"battery_capacity_kwh":135}"#.utf8))
     }
     func truckPosition(id: String) async throws -> TruckPosition { position }
+    func planStart(id: String) async throws -> PlanStart {
+        startAsks += 1
+        if let startError { throw startError }
+        return start
+    }
     func overnightCandidates(_ body: OvernightCandidatesRequest) async throws -> OvernightCandidates {
         stayRequests.append(body)
         if let stayError { throw stayError }
@@ -180,11 +189,60 @@ final class TripPlanModelTests: XCTestCase {
 
     func testNoTruckPositionAsksForAStartingPlaceAndSendsNothing() async {
         let src = FakeTrips()
-        src.position = TruckPosition(latitude: 0, longitude: 0)
+        src.start = PlanStart(position: nil)
         let m = TripPlanModel()
         await planned(src, m)
         XCTAssertTrue(src.requests.isEmpty)
         XCTAssertEqual(m.state, .failed("The truck hasn't reported where it is. Pick a starting place."))
+        XCTAssertEqual(TripPlanLogic.truckStartLine(m.truckStart), "Where the truck is", "the From row is unchanged")
+    }
+
+    /// An old fix the truck has not driven away from (the server marks it last_known): the plan starts there and the From row says so.
+    func testAParkedTrucksLastKnownSpotIsTheStartAndTheFromRowSaysSo() async throws {
+        let src = FakeTrips()
+        src.plan = try Fixture.decode(TripPlan.self, "trip_plan")
+        let seen = Date().addingTimeInterval(-74 * 3600)
+        src.start = PlanStart(position: PlanStart.Position(lat: 47.1, lon: -122.9, at: seen, lastKnown: true))
+        let m = TripPlanModel()
+        await planned(src, m)
+        let req = try XCTUnwrap(src.requests.first)
+        XCTAssertEqual(req.waypoints.first?.latitude, 47.1)
+        XCTAssertEqual(req.waypoints.first?.longitude, -122.9)
+        XCTAssertEqual(TripPlanLogic.truckStartLine(m.truckStart), "Parked truck, last seen 3 d ago")
+    }
+
+    func testTheFromRowWordsForEachStart() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(TripPlanLogic.truckStartLine(nil, now: now), "Where the truck is", "none: the plan asks for a place")
+        XCTAssertEqual(TripPlanLogic.truckStartLine(PlanStart.Position(lat: 1, lon: 1, at: now.addingTimeInterval(-3600)), now: now), "Where the truck is", "a recent fix")
+        XCTAssertEqual(TripPlanLogic.truckStartLine(PlanStart.Position(lat: 1, lon: 1, at: now.addingTimeInterval(-20 * 3600), lastKnown: true), now: now), "Parked truck, last seen 20 h ago")
+        XCTAssertEqual(TripPlanLogic.truckStartLine(PlanStart.Position(lat: 1, lon: 1, at: now.addingTimeInterval(-3 * 86400), lastKnown: true), now: now), "Parked truck, last seen 3 d ago")
+    }
+
+    func testTheWireOfTheStart() throws {
+        let parked = try Fixture.decode(PlanStart.self, "trip_start_parked")
+        XCTAssertEqual(parked.position?.lastKnown, true)
+        XCTAssertEqual(parked.position?.at, ISO8601DateFormatter().date(from: "2026-12-09T17:00:00Z"))
+        let fresh = try Fixture.decode(PlanStart.self, "trip_start_fresh")
+        XCTAssertNil(fresh.position?.lastKnown)
+        XCTAssertEqual(fresh.position?.lat, 47.62)
+        XCTAssertNil(try Fixture.decode(PlanStart.self, "trip_start_none").position)
+    }
+
+    /// A server from before GET /api/trips/start answers 404: the truck's state is asked instead, as before.
+    func testAnOlderServerFallsBackToTheTrucksState() async throws {
+        let src = FakeTrips()
+        src.plan = try Fixture.decode(TripPlan.self, "trip_plan")
+        src.startError = APIError.server(status: 404, message: "404 page not found")
+        src.position = TruckPosition(latitude: 46.5, longitude: -120.5)
+        let m = TripPlanModel()
+        await planned(src, m)
+        XCTAssertEqual(try XCTUnwrap(src.requests.first).waypoints.first?.latitude, 46.5)
+        let none = FakeTrips()
+        none.startError = APIError.server(status: 500, message: "boom")
+        let m2 = TripPlanModel()
+        await planned(none, m2)
+        XCTAssertTrue(none.requests.isEmpty, "another failure is no start, not the state's position")
     }
 
     func testAReconnectingPlanIsAskedOnceMoreThenSaid() async {

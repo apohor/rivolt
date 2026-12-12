@@ -50,13 +50,101 @@ func TestCurrentPosition_PG(t *testing.T) {
 	if _, ok := currentPosition(ctx, nil, pool, bob, "rv-pos", now); ok {
 		t.Error("bob must not read alice's truck")
 	}
-	// Too old: 13 h later the same reading is stale.
+	// 13 h later the same reading is old: with no drive since it, it is where the truck was parked (last known).
+	if got, ok := currentPosition(ctx, nil, pool, alice, "rv-pos", now.Add(13*time.Hour)); !ok || !got.LastKnown || got.Lat != 35.37 {
+		t.Errorf("13 h later, parked since: %+v ok=%v, want the same spot marked last known", got, ok)
+	}
+	// A drive after the fix: the truck has left that spot.
+	exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source) VALUES ($1, $2, 'pos-d1', $3, $4, 't')`,
+		alice, veh, now.Add(-time.Hour), now.Add(-30*time.Minute))
 	if _, ok := currentPosition(ctx, nil, pool, alice, "rv-pos", now.Add(13*time.Hour)); ok {
-		t.Error("a reading older than 12 h must not be used")
+		t.Error("an old reading with a drive after it must not be used")
+	}
+	// The same drive does not matter while the reading is recent.
+	if _, ok := currentPosition(ctx, nil, pool, alice, "rv-pos", now); !ok {
+		t.Error("a recent reading is used whatever the drives")
 	}
 	// A zero charge (a broken reading) is not a position to plan from.
 	exec(`UPDATE vehicle_state SET battery_level_pct = 0 WHERE vehicle_id = $1 AND lat = 35.37`, veh)
 	if _, ok := currentPosition(ctx, nil, pool, alice, "rv-pos", now); ok {
 		t.Error("a 0 % reading must not be used")
+	}
+}
+
+// The fix time is location_fix_at, not the row time: a parked truck keeps writing rows that carry an old fix. Drives after it decide.
+func TestCurrentPositionFromStoredRows(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	pool, err := db.Open(ctx, crossTenantDSN(ctx, t))
+	if err != nil {
+		t.Fatalf("db.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	if _, err := pool.ExecContext(ctx, `SELECT rivolt_ensure_vehicle_state_partition(now())`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC().Truncate(time.Second)
+	truck := func(name string) (uuid.UUID, string, string) {
+		t.Helper()
+		uid, err := db.EnsureUser(ctx, pool, "pos-"+name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rv := "rv-pos-" + name
+		var vid string
+		if err := pool.QueryRow(`INSERT INTO vehicles (user_id, rivian_vehicle_id, pack_kwh) VALUES ($1,$2,135) RETURNING id`, uid, rv).Scan(&vid); err != nil {
+			t.Fatal(err)
+		}
+		return uid, rv, vid
+	}
+	// row: a stored reading at `at`, with the fix it carried (nil: no fix time) and a position or none.
+	row := func(uid uuid.UUID, vid string, at time.Time, fix *time.Time, lat, lon any) {
+		t.Helper()
+		if _, err := pool.Exec(`INSERT INTO vehicle_state (user_id, vehicle_id, at, source, battery_level_pct, lat, lon, location_fix_at)
+			VALUES ($1,$2,$3,'live',66,$4,$5,$6)`, uid, vid, at, lat, lon, fix); err != nil {
+			t.Fatalf("seed state: %v", err)
+		}
+	}
+	drive := func(uid uuid.UUID, vid string, start, end time.Time) {
+		t.Helper()
+		if _, err := pool.Exec(`INSERT INTO drives (user_id, vehicle_id, external_id, started_at, ended_at, source)
+			VALUES ($1,$2,$3,$4,$5,'live')`, uid, vid, uuid.NewString(), start, end); err != nil {
+			t.Fatalf("seed drive: %v", err)
+		}
+	}
+	at := func(d time.Duration) *time.Time { x := now.Add(-d); return &x }
+
+	// Fresh: a fix an hour old is where the truck is.
+	uid, rv, vid := truck("fresh")
+	row(uid, vid, now.Add(-time.Minute), at(time.Hour), 35.1, -119.1)
+	if p, ok := currentPosition(ctx, nil, pool, uid, rv, now); !ok || p.LastKnown || p.Lat != 35.1 || !p.At.Equal(*at(time.Hour)) {
+		t.Errorf("fresh: %+v %v", p, ok)
+	}
+
+	// Parked: the newest row is a minute old but its fix is three days old, and the last drive ended at the fix. It starts there, last known.
+	uid, rv, vid = truck("parked")
+	drive(uid, vid, now.Add(-74*time.Hour), now.Add(-72*time.Hour).Add(2*time.Minute))
+	row(uid, vid, now.Add(-time.Minute), at(72*time.Hour), 35.2, -119.2)
+	if p, ok := currentPosition(ctx, nil, pool, uid, rv, now); !ok || !p.LastKnown || p.Lat != 35.2 || !p.At.Equal(*at(72 * time.Hour)) {
+		t.Errorf("parked: %+v %v", p, ok)
+	}
+
+	// Drove since: the same old fix, then a drive yesterday. No start.
+	uid, rv, vid = truck("drove")
+	row(uid, vid, now.Add(-time.Minute), at(72*time.Hour), 35.3, -119.3)
+	drive(uid, vid, now.Add(-24*time.Hour), now.Add(-23*time.Hour))
+	if p, ok := currentPosition(ctx, nil, pool, uid, rv, now); ok {
+		t.Errorf("drove since the fix: %+v", p)
+	}
+	// Another truck's drive does not count: the parked truck above still starts where it was.
+	if _, ok := currentPosition(ctx, nil, pool, uid, "rv-pos-parked", now); ok {
+		t.Error("a truck of another user must not be found")
+	}
+
+	// No fix: rows with no position at all.
+	uid, rv, vid = truck("nofix")
+	row(uid, vid, now.Add(-time.Minute), nil, nil, nil)
+	if p, ok := currentPosition(ctx, nil, pool, uid, rv, now); ok {
+		t.Errorf("no fix: %+v", p)
 	}
 }

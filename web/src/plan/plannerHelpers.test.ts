@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "../lib/api";
-import { collectInputs, planErrorCopy, retryOnceAfterReconnect } from "./plannerHelpers";
+import { collectInputs, planErrorCopy, retryOnceAfterReconnect, truckStartLabel } from "./plannerHelpers";
 
 describe("planErrorCopy", () => {
   it("names the wait on a quota error", () => {
@@ -97,5 +97,16 @@ describe("collectInputs: the night's hookup", () => {
       departureAt: "",
     });
     expect(saved.overnight_settings).toEqual([{ lat: 37.99, lon: -119.11, until: "08:00", l2_kw: 7.2, max_soc_pct: 80, hookup: "nema_14_50" }]);
+  });
+});
+
+describe("truckStartLabel", () => {
+  const now = Date.parse("2026-12-12T18:00:00Z");
+  it("a recent fix is where the truck is", () => {
+    expect(truckStartLabel({ at: "2026-12-12T17:00:00Z" }, now)).toBe("Current vehicle position");
+  });
+  it("an old fix the truck has not driven away from says where it was parked and when it was last seen", () => {
+    expect(truckStartLabel({ at: "2026-12-09T17:00:00Z", last_known: true }, now)).toBe("Parked truck, last seen 3 d ago");
+    expect(truckStartLabel({ at: "2026-12-11T22:00:00Z", last_known: true }, now)).toBe("Parked truck, last seen 20 h ago");
   });
 });
