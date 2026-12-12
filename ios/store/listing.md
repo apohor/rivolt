@@ -51,7 +51,7 @@ https://rivolt.dev
 https://rivolt.dev/privacy
 
 ## What's New
-Subscribe to Rivolt Pro in the app. Trip planner: a city you type shows near the top of place search, and map labels stay clear of the chips, status line, buttons and the map edge. Share appears only on trips a receipt can be made for. A rating in the App Store helps other Rivian owners find Rivolt.
+Buy Rivolt Pro straight from its App Store page: the app opens its purchase sheet. Accept the Terms in the app, and a new step when you connect your Rivian shows the demo truck first. Settings and Units are readable at the largest text sizes. In the demo, a sample trip opens on the map with a sample weather radar, and Pro features carry a small Pro tag. A rating in the App Store helps other Rivian owners find Rivolt.
 
 ## Review notes
 Rivolt is an independent companion for Rivian vehicle owners. Tap "Try the demo truck" on the sign-in screen; no account needed (a sample truck with generated data), and it shows Now, Activity, Money, sample trip plans (multi-day plans with overnights are a Pro-tier feature) and Truck. Widgets, push notifications and the charging Live Activity need a real account and a truck, so they are not in the demo. The app sends no commands to vehicles. Sign-in for real owners opens a browser sheet to rivolt.dev.
