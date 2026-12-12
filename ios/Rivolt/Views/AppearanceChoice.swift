@@ -77,7 +77,7 @@ private struct FollowsAppearance: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onAppear { AppearanceWindows.apply(appearance) }
-            .onChange(of: appearance) { _, choice in AppearanceWindows.apply(choice) }
+            .onChange(of: appearance) { _, choice in AppearanceWindows.apply(choice, animated: true) }
     }
 }
 
@@ -95,8 +95,19 @@ extension AppearanceChoice {
 /// Sets the chosen appearance on the app's windows (every scene), which is what the root and all presented sheets inherit.
 @MainActor
 enum AppearanceWindows {
-    static func apply(_ choice: AppearanceChoice) {
-        apply(choice, to: UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows))
+    /// `animated`: a change the user made plays the circular reveal from the control they used (ThemeReveal); the first apply at launch is instant.
+    static func apply(_ choice: AppearanceChoice, animated: Bool = false) {
+        apply(choice, animated: animated, in: UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows))
+    }
+
+    static func apply(_ choice: AppearanceChoice, animated: Bool, in windows: [UIWindow]) {
+        for window in windows { TouchOrigin.shared.install(on: window) }
+        guard animated else { return apply(choice, to: windows) }
+        // Every open view that follows the appearance (the root and each sheet) reports the same change: only the first one plays the reveal.
+        if windows.allSatisfy({ $0.overrideUserInterfaceStyle == choice.interfaceStyle }) { return }
+        let key = ThemeReveal.revealWindow(in: windows)
+        for window in windows where window !== key { ThemeReveal.finish(window) }
+        ThemeReveal.run(on: key, origin: key.map { TouchOrigin.shared.origin(in: $0) } ?? .zero) { apply(choice, to: windows) }
     }
 
     static func apply(_ choice: AppearanceChoice, to windows: [UIWindow]) {
