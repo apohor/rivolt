@@ -54,7 +54,7 @@ async function open(page: Page, opts: { homeSet?: boolean; rate?: number; us?: b
   });
   await page.route("**/api/settings/charging/state-price*", (r) =>
     us
-      ? r.fulfill({ json: { state: "TX", name: "Texas", price_per_kwh: 0.12, currency: "USD", source: { name: "EIA", url: "https://www.eia.gov/", period: "2026 Jan-Aug", released: "2026-11-24", checked: "2026-12-01" } } })
+      ? r.fulfill({ json: { state: "TX", name: "Texas", price_per_kwh: 0.132, currency: "USD", source: { name: "EIA", url: "https://www.eia.gov/", period: "2026 Jan-Aug", released: "2026-11-24", checked: "2026-12-01" } } })
       : r.fulfill({ status: 404, json: { error: "none" } }),
   );
   await page.route("**/api/settings/rivian-receipts", (r) => r.fulfill({ json: { opt_in: false, available: false } }));
@@ -84,11 +84,11 @@ for (const theme of ["dark", "light"] as const) {
 
       await expect(sheet(page)).toContainText("Step 2 of 3");
       const offer = sheet(page).locator("[data-setup-state-price]");
-      await expect(offer).toContainText("$0.12/kWh");
+      await expect(offer).toContainText("$0.132/kWh");
       await expect(offer).toContainText("estimated");
       await page.screenshot({ path: path.join(SHOTS, `setup-2-price-${label}-${theme}.png`) });
-      await sheet(page).getByRole("button", { name: "Use $0.12/kWh" }).click();
-      expect(sent.rate).toEqual([{ home_price_per_kwh: 0.12, home_price_source: "state_average" }]);
+      await sheet(page).getByRole("button", { name: "Use $0.132/kWh" }).click();
+      expect(sent.rate).toEqual([{ home_price_per_kwh: 0.132, home_price_source: "state_average" }]);
 
       await expect(sheet(page)).toContainText("Step 3 of 3");
       await page.screenshot({ path: path.join(SHOTS, `setup-3-notify-${label}-${theme}.png`) });

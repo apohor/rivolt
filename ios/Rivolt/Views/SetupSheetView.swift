@@ -173,7 +173,7 @@ struct SetupSheetView: View {
 
     @ViewBuilder private var notifyStep: some View {
         let n = state.notifications
-        Text("Know when charging is done").themeText(.value, color: Theme.textPrimary)
+        Text("Notifications").themeText(.value, color: Theme.textPrimary)
         if !n.offered {
             Text("This server doesn't send notifications to the app.").themeText(.value, color: Theme.textBody)
             Button { model.finish() } label: { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(ThemeButtonStyle())
@@ -190,7 +190,7 @@ struct SetupSheetView: View {
                 Text("Notifications are off for Rivolt in this iPhone's Settings. Turn them on there, then come back to Rivolt's Settings.")
                     .themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
             } else {
-                Button { Task { await n.turnOn() } } label: { Text("Tell me when charging finishes").frame(maxWidth: .infinity) }
+                Button { Task { await n.turnOn() } } label: { Text("Turn on notifications").frame(maxWidth: .infinity) }
                     .buttonStyle(ThemeButtonStyle()).accessibilityIdentifier("setup.notify.turnon")
             }
             Button { n.dismissPrompt(); model.finish() } label: { Text("Not now").frame(maxWidth: .infinity) }
