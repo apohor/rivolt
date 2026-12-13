@@ -168,18 +168,27 @@ describe("SetupGate", () => {
     cleanup();
     vi.unstubAllGlobals();
   });
-  const gate = () => {
+  const gate = (onClose: () => void = () => {}) => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(<QueryClientProvider client={qc}><SetupGate vehicleID="v1" onClose={() => {}} /></QueryClientProvider>);
+    return render(<QueryClientProvider client={qc}><SetupGate vehicleID="v1" onClose={onClose} /></QueryClientProvider>);
   };
   const base = { "/api/settings/rivian-receipts": { body: { opt_in: false, available: true } }, "/api/settings/home-location/place": { body: PLACE } };
 
   it("never shows for an account with home and a rate already set", async () => {
     const f = stubFetchRoutes({ ...base, "/api/settings/home-location": { body: HOME_SET }, "/api/settings/charging": { body: { home_price_per_kwh: 0.3, home_currency: "USD", home_price_source: "user" } } });
-    gate();
+    const onClose = vi.fn();
+    gate(onClose);
     await waitFor(() => expect(f).toHaveBeenCalledTimes(2));
-    await new Promise((r) => setTimeout(r, 50));
+    // The page is told there is nothing to set, so the first-day card it holds back comes back.
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
     expect(document.querySelector("[data-setup-sheet]")).toBeNull();
+  });
+
+  it("tells the page when the answers cannot be read", async () => {
+    stubFetchRoutes({ ...base, "/api/settings/home-location": { status: 500, body: "x" }, "/api/settings/charging": { status: 500, body: "x" } });
+    const onClose = vi.fn();
+    gate(onClose);
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it("shows for a new account with no home, and stays when home gets saved", async () => {

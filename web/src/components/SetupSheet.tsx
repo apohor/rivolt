@@ -20,6 +20,12 @@ export function SetupGate({ vehicleID, onClose }: { vehicleID: string; onClose: 
   const charging = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   const [need, setNeed] = useState<boolean | null>(null);
   if (need === null && home.data && charging.data) setNeed(setupNeeded(home.data, charging.data));
+  // Nothing to set, or the answers cannot be read: the page is told, so what waits for the sheet (the first-day card) comes back.
+  const nothing = need === false || (need === null && (home.isError || charging.isError));
+  useEffect(() => {
+    if (nothing) onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nothing]);
   return need ? <SetupSheet vehicleID={vehicleID} onClose={onClose} /> : null;
 }
 
@@ -244,7 +250,7 @@ function PriceStep({ onNext }: { onNext: () => void }) {
   );
 }
 
-// Step 3. Charging-complete and software-update only; the other kinds stay in Settings. Where the browser cannot push, it says so.
+// Step 3. Charge finished, anomaly detected and software update (what the server turns on by default); the other kinds stay in Settings. Where the browser cannot push, it says so.
 function NotifyStep({ onNext }: { onNext: () => void }) {
   const status = useQuery({ queryKey: ["push-status"], queryFn: () => backend.pushStatus(), retry: 0, staleTime: 60_000 });
   const appUrl = useIosAppUrl();
@@ -266,7 +272,7 @@ function NotifyStep({ onNext }: { onNext: () => void }) {
     setState("busy");
     try {
       const r = await subscribeThisDevice(
-        { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: false, on_software_update: true, on_milestones: false },
+        { on_charging_done: true, on_plug_in_reminder: false, on_anomaly: true, on_software_update: true, on_milestones: false },
         { leaveExisting: true },
       );
       setState(r === "on" ? "on" : "blocked");
@@ -275,14 +281,14 @@ function NotifyStep({ onNext }: { onNext: () => void }) {
     }
   }
   return (
-    <StepFrame title="Know when charging is done">
-      <p className="text-sm text-neutral-400">One notification when a charge finishes, and one when a software update is ready. Other kinds stay in Settings.</p>
-      {state === "on" && <p data-setup-push-on className="text-sm text-emerald-300">Notifications are on for this device.</p>}
+    <StepFrame title="Notifications">
+      <p className="text-sm text-neutral-400">Rivolt will tell you when a charge finishes, when an anomaly is detected and when a software update is ready. You can switch each one off, and add others, in Settings.</p>
+      {state === "on" && <p data-setup-push-on className="text-sm text-emerald-300">Notifications are on for this device: charging finished, anomaly detected and software updates. Change them in Settings.</p>}
       {state === "blocked" && <p role="status" className="text-sm text-amber-300">This browser blocked notifications. Allow them in the site settings, then turn them on in Settings.</p>}
       {state === "error" && <p role="alert" className="text-sm text-red-300">Couldn't turn notifications on. Try again from Settings.</p>}
       <div className="flex flex-wrap gap-2">
         {state !== "on" && (
-          <button type="button" className={solid} disabled={state === "busy"} onClick={() => void enable()}>Tell me when charging finishes</button>
+          <button type="button" className={solid} disabled={state === "busy"} onClick={() => void enable()}>Turn on notifications</button>
         )}
         {state === "on" ? (
           <button type="button" className={solid} onClick={onNext}>Next</button>

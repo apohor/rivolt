@@ -215,6 +215,8 @@ func TestAppWriteAllowlistMatching(t *testing.T) {
 		{"PUT", "/api/settings/home-location", 204}, // Essential Settings on iPhone
 		{"POST", "/api/settings/home-location/restore", 204},
 		{"POST", "/api/settings/home-location/search", 204},
+		{"POST", "/api/settings/home-location/place", 204}, // the setup sheet's place line
+		{"POST", "/api/settings/home-location/place/", 403},
 		{"PUT", "/api/settings/home-location/", 403},
 		{"PATCH", "/api/settings/home-location", 403},
 		{"DELETE", "/api/settings/home-location", 403},

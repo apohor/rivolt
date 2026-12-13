@@ -279,6 +279,8 @@ struct HomeView: View {
                 NotificationSettingsView(manager: state.notifications, liveActivitiesAllowed: state.liveActivity.allowedInSettings, live: state.liveActivity, vehicleID: selected?.id)
                     .followsAppearance()
             }
+            // First run: home, the electricity price and notifications, once, while the account has a home or a rate left to set.
+            .setupSheet(vehicleID: selected?.id)
         }
     }
 

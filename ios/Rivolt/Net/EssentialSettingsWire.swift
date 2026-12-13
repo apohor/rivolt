@@ -46,6 +46,33 @@ struct PlaceMatch: Decodable, Equatable, Identifiable {
 
 struct HomeSearchBody: Encodable { let q: String }
 
+/// `POST /api/settings/home-location/place`: what the server's own geocoder calls a point (the point is not echoed back).
+struct HomePlace: Decodable, Equatable {
+    let name: String
+    let countryCode: String
+    let admin1: String
+
+    /// "Main St, Oregon": the place line under the setup sheet's pin.
+    var line: String { [name, admin1].filter { !$0.isEmpty }.joined(separator: ", ") }
+}
+
+struct HomePlaceBody: Encodable { let latitude: Double; let longitude: Double }
+
+/// `GET /api/settings/charging/state-price`: a US state's average residential price per kWh, with where it comes from.
+struct StatePrice: Decodable, Equatable {
+    struct Source: Decodable, Equatable {
+        let name: String
+        let url: String
+        let period: String
+        let released: String
+    }
+    let state: String
+    let name: String
+    let pricePerKwh: Double
+    let currency: String
+    let source: Source
+}
+
 /// The per-truck inputs the efficiency and planner figures use (`GET` and `PUT /api/vehicles/{id}/profile`). Every field is
 /// optional: an empty profile means nothing is set. `nativeNacs` nil is "decide from the model year".
 struct VehicleProfile: Codable, Equatable, Hashable {

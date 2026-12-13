@@ -71,7 +71,10 @@ var appWrites = map[string]bool{
 	"PUT /api/settings/home-location":          true,
 	"POST /api/settings/home-location/restore": true,
 	"POST /api/settings/home-location/search":  true,
-	"POST /api/maps/valhalla/route":            true, // routing for the map: computed, nothing stored
+	// The setup sheet's "is this your home?" line: the place name and state at a point the app sends, Photon only. Computes and stores
+	// nothing; the point is in the body, never echoed or logged. The worst a leaked token can do is ask the geocoder (home-search limit).
+	"POST /api/settings/home-location/place": true,
+	"POST /api/maps/valhalla/route":          true, // routing for the map: computed, nothing stored
 	// The trip planner on the iPhone (DA-approved Oct 25): four POSTs that compute and store nothing. Plans count against the same
 	// per-user hourly planner quota as the web (planleg), the two archive queries have their own per-minute limiters, and
 	// plan/advice (the LLM) stays off the list. The worst a leaked token can do is spend that hour's quota.

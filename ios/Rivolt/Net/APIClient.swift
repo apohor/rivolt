@@ -713,6 +713,17 @@ actor APIClient {
         try await request("POST", "/api/settings/home-location/search", body: HomeSearchBody(q: q))
     }
 
+    /// The place name and state at a point, for the setup sheet's "is this your home?" line (the point goes in the body; nothing is stored).
+    /// 404 when this server has no place lookup or nothing is near the point.
+    func homePlace(latitude: Double, longitude: Double) async throws -> HomePlace {
+        try await request("POST", "/api/settings/home-location/place", body: HomePlaceBody(latitude: latitude, longitude: longitude))
+    }
+
+    /// A US state's average residential price, dated and cited: the setup sheet's default for the home rate. 404 for anywhere else.
+    func statePrice(country: String, state: String) async throws -> StatePrice {
+        try await request("GET", "/api/settings/charging/state-price?country=\(queryValue(country))&state=\(queryValue(state))")
+    }
+
     func vehicleProfile(id: String) async throws -> VehicleProfile {
         try await request("GET", "/api/vehicles/\(pathID(id))/profile")
     }

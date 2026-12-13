@@ -5,8 +5,10 @@ import { stubApi, VEHICLE_ID } from "./stub";
 
 const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
-async function open(page: import("@playwright/test").Page, opts: { rate?: number; lease?: boolean; history?: boolean } = {}) {
+async function open(page: import("@playwright/test").Page, opts: { rate?: number; lease?: boolean; history?: boolean; sheetDismissed?: boolean } = {}) {
   await stubApi(page);
+  // The first-run setup sheet has its own spec (setup-sheet.pw.ts); here the checklist card is the subject.
+  if (opts.sheetDismissed !== false) await page.addInitScript(() => localStorage.setItem("rivolt.setup.dismissed", "1"));
   const { rate = 0, lease = false, history = false } = opts;
   if (!history) {
     await page.route("**/api/drives*", (r) => (r.request().url().includes("/api/drives/") ? r.fallback() : r.fulfill({ json: [] })));
@@ -61,4 +63,10 @@ test("not shown once there is history", async ({ page }) => {
   await expect(page.getByTestId("now-month")).toBeVisible();
   await page.waitForTimeout(500);
   await expect(page.locator("[data-first-day]")).toHaveCount(0);
+});
+
+test("home and rate already set, no history, setup never shown: the checklist is still there", async ({ page }) => {
+  await open(page, { rate: 0.12, sheetDismissed: false });
+  await expect(page.locator("[data-first-day]")).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "Set up Rivolt" })).toHaveCount(0);
 });
