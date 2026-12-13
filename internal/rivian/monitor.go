@@ -196,8 +196,10 @@ type StateMonitor struct {
 	// keptAt throttles the log of keepGearAndPowerLocked per vehicle. Guarded by mu.
 	keptAt map[string]time.Time
 	// badTsAt throttles the bad-timestamp warning per vehicle and topic. Guarded by mu.
-	badTsAt      map[string]time.Time
-	lastPxGearAt map[string]time.Time
+	badTsAt map[string]time.Time
+	// gnssSrcLogged: the vehicles whose gnss fix-time source was logged this process. Guarded by mu.
+	gnssSrcLogged map[string]bool
+	lastPxGearAt  map[string]time.Time
 	// lastPxPower[vehicleID] is the last fresh Parallax power state
 	// (mapped, e.g. "sleep"). Some vehicles (R2) never report sleep in
 	// vehicleState, so the WS merge keeps a Parallax sleep against a
@@ -2717,6 +2719,20 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	// The envelope time is the fix time (Rivian's app reads it for every topic); field 10 is the fallback. Either present and none
 	// readable is a bad time, counted.
 	fixAt := g.fixTime(next.At)
+	if !m.gnssSrcLogged[vehicleID] {
+		// Once per vehicle per process: which time the fix used, so prod shows whether the envelope time arrives (vehicle prefix only).
+		if m.gnssSrcLogged == nil {
+			m.gnssSrcLogged = make(map[string]bool)
+		}
+		m.gnssSrcLogged[vehicleID] = true
+		src := "field10"
+		if g.EnvelopeMs > 0 && !badFrameTime(g.EnvelopeMs, next.At) {
+			src = "envelope"
+		} else if g.EnvelopeMs > 0 {
+			src = "envelope_bad"
+		}
+		m.logger.Info("gnss fix time source", "vehicle", shortVehicle(vehicleID), "source", src, "envelope_ms", g.EnvelopeMs, "field10", g.TimestampMs)
+	}
 	badFixTime := (g.EnvelopeMs > 0 || g.TimestampMs > 0) && fixAt.IsZero()
 	if !fixAt.IsZero() {
 		next.LocationFixAt = fixAt
