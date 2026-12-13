@@ -99,7 +99,7 @@ func (n *homeChangeNotice) afterHomeChange(r *http.Request) {
 		Subject:        "Your home location was set or changed from the iPhone app",
 		IdempotencyKey: "home-changed-" + uid.String() + "-" + now().UTC().Format("2006010215"),
 		Text: "Your home location on Rivolt was set or changed from the iPhone app, for example in the first-run setup or in Settings.\n\n" +
-			"If this was you, there is nothing to do. If it wasn't, sign in on the web, restore your previous home in Settings,\n" +
+			"If this was you, there is nothing to do. If it wasn't, sign in on the web, restore your previous home in Settings (or clear the home if there is no previous one),\n" +
 			"sign out your other devices, and write to support@rivolt.dev.\n",
 	}); err != nil {
 		status = "failed"

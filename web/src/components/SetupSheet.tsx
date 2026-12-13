@@ -20,6 +20,12 @@ export function SetupGate({ vehicleID, onClose }: { vehicleID: string; onClose: 
   const charging = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0 });
   const [need, setNeed] = useState<boolean | null>(null);
   if (need === null && home.data && charging.data) setNeed(setupNeeded(home.data, charging.data));
+  // Nothing to set, or the answers cannot be read: the page is told, so what waits for the sheet (the first-day card) comes back.
+  const nothing = need === false || (need === null && (home.isError || charging.isError));
+  useEffect(() => {
+    if (nothing) onClose();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nothing]);
   return need ? <SetupSheet vehicleID={vehicleID} onClose={onClose} /> : null;
 }
 

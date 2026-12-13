@@ -179,12 +179,12 @@ struct SetupSheetView: View {
             Button { model.finish() } label: { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(ThemeButtonStyle())
                 .accessibilityIdentifier("setup.done")
         } else if n.isOn {
-            Text("Notifications are on for this iPhone. Choose which kinds in Settings.").themeText(.value, color: Theme.textBody)
+            Text("Notifications are on for this iPhone: charging finished, anomaly detected and software updates. Change them in Settings.").themeText(.value, color: Theme.textBody)
                 .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("setup.notify.on")
             Button { model.finish() } label: { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(ThemeButtonStyle())
                 .accessibilityIdentifier("setup.done")
         } else {
-            Text("Rivolt can tell you when a charge finishes. You pick which other notifications you want in Settings.")
+            Text("Rivolt will tell you when a charge finishes, when an anomaly is detected and when a software update is ready. You can switch each one off, and add others, in Settings.")
                 .themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
             if n.authorization == .denied {
                 Text("Notifications are off for Rivolt in this iPhone's Settings. Turn them on there, then come back to Rivolt's Settings.")
