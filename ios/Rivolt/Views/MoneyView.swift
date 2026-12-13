@@ -4,6 +4,8 @@ import SwiftUI
 /// are changed on the web, so those actions open it in the browser. Nothing is stored but the one-time notice.
 struct MoneyView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
 
     @AppStorage("rivolt.selected_vehicle") private var selectedID = ""
     @AppStorage(MoneyModel.observedNoticeKey) private var noticeHidden = false
@@ -68,6 +70,11 @@ struct MoneyView: View {
                 let me = try? await state.readMe()
                 plan = PlanLogic.state(me)
                 freeWindow = FreeWindow(me)
+            }
+            // Rating moment: a month's cost total on screen (`ReviewPrompt`: once per version, never mid-drive).
+            .task(id: "\(model.month?.spend.total ?? 0)|\(tabActive)|\(scenePhase == .active)") {
+                guard tabActive, scenePhase == .active, ReviewPrompt.monthlyCostIsReady(total: model.month?.spend.total) else { return }
+                await ReviewPrompt.ask(.monthlyCost, ready: ReviewPrompt.monthlyCostIsReady(total: model.month?.spend.total) && tabActive, isDemo: state.isDemo)
             }
             .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
             .task(id: savingsWhich) { await model.loadSavings(source: state.client, which: savingsWhich) }

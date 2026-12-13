@@ -11,6 +11,8 @@ struct ChargeDetailSections: View {
     var calendar: Calendar = .current
 
     @Environment(AppState.self) private var state
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
     @State private var model = ChargeCurveModel()
 
     var body: some View {
@@ -20,16 +22,13 @@ struct ChargeDetailSections: View {
             ChargePricingCard(charge: charge, serverURL: state.serverURL)
         }
         .task(id: charge.id) { await model.load(source: state.client, charge: charge) }
-        // The one place Rivolt asks for an App Store rating: a finished charge's detail, after the person has had a few seconds to look.
+        // One of the places Rivolt asks for an App Store rating (see `ReviewPrompt.Moment`): a finished charge's detail, after the person has had a few seconds to look.
         // Apple's own sheet, no screen of ours first; nothing is sent or logged. The rule is `ReviewPrompt`. It is asked with the foreground window
         // scene: SwiftUI's `requestReview` environment action logged "Could not get scene to request a review" from this view and drew nothing on the
         // simulator, while this form draws the sheet (development build; a TestFlight build never shows it). No scene in front: no ask, and the version's ask is not spent.
-        .task(id: charge.id) {
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            guard !Task.isCancelled else { return }
-            guard ReviewPrompt.isFinished(endedAt: charge.endedAt) else { return }
-            let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-            if let scene, ReviewPrompt(defaults: .standard).claim(isDemo: state.isDemo, version: ReviewPrompt.appVersion, isActive: UIApplication.shared.applicationState == .active) { AppStore.requestReview(in: scene) }
+        .task(id: "\(charge.id)|\(tabActive)|\(scenePhase == .active)") {
+            guard tabActive, scenePhase == .active else { return }
+            await ReviewPrompt.ask(.chargeDetail, ready: ReviewPrompt.isFinished(endedAt: charge.endedAt) && tabActive, isDemo: state.isDemo)
         }
     }
 }

@@ -43,6 +43,12 @@ struct TripPlanView: View {
                 }
             }
             .background(ThemePageBackground().ignoresSafeArea())
+            // Rating moment: a plan that finished building and is shown on the map, with this tab in front (`ReviewPrompt`: once per
+            // version, never mid-drive). Attached here, not to the form, which is gone once the map shows.
+            .task(id: "\(showsMapScreen)|\(tabActive)|\(scenePhase == .active)") {
+                guard showsMapScreen, tabActive, scenePhase == .active else { return }
+                await ReviewPrompt.ask(.tripPlan, ready: ReviewPrompt.tripPlanIsReady(hasBestPlan: showsMapScreen) && tabActive, isDemo: state.isDemo)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .top, spacing: 0) {
                 VStack(spacing: 0) {

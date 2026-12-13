@@ -10,6 +10,8 @@ struct ActivityDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(AppState.self) private var state
+    @Environment(\.tabActive) private var tabActive
+    @Environment(\.scenePhase) private var scenePhase
     /// A drive's row and samples, read once for its route map and timeline.
     @State private var driveDetail = DriveDetailModel()
     /// A charge's row, read once for its map and its session card.
@@ -94,6 +96,11 @@ struct ActivityDetailView: View {
         }
         }
         .background(ThemePageBackground().ignoresSafeArea())
+        // Rating moment: a completed drive's summary, after a few seconds of looking (`ReviewPrompt`: once per version, never mid-drive).
+        .task(id: "\(item.id)|\(tabActive)|\(scenePhase == .active)") {
+            guard case .drive(let d) = item, tabActive, scenePhase == .active else { return }
+            await ReviewPrompt.ask(.driveSummary, ready: ReviewPrompt.driveIsComplete(endedAt: d.endedAt) && tabActive, isDemo: state.isDemo)
+        }
         .task(id: item.id) {
             if case .drive(let d) = item { await driveDetail.load(source: state.client, drive: d) }
             if case .charge(let c) = item { await chargeRow.load(source: state.client, id: c.id) }
