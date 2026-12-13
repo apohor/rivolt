@@ -223,6 +223,11 @@ struct ActivityView: View {
         if vehicles.isEmpty { vehicles = (try? await state.client.vehicles()) ?? [] }
         guard let id = vehicleID else { return }
         await model.load(source: state.client, vehicleID: id, month: month, force: force, calendar: calendar)
+        // A genuine positive moment: the person is looking at their own real recorded drives and charges, not the demo,
+        // not an empty or errored feed. The gate self-limits beyond this; Apple owns and throttles the dialog.
+        if !state.isDemo, !model.failed, let r = model.response, !r.drives.isEmpty || !r.charges.isEmpty {
+            state.maybeRequestReview(hasVehicle: true, hasRecordedActivity: true)
+        }
     }
 }
 
