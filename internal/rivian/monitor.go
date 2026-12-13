@@ -2672,6 +2672,9 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	var gnssTs int64
 	if g != nil {
 		gnssTs = g.TimestampMs
+		if g.EnvelopeMs > 0 && !badFrameTime(g.EnvelopeMs, m.clock()) {
+			gnssTs = g.EnvelopeMs
+		}
 	}
 	m.noteParallaxFrame(vehicleID, "dynamics.vehicle.gnss", gnssTs)
 	if g == nil {
@@ -2711,9 +2714,12 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
-	badFixTime := g.TimestampMs > 0 && gnssFixTime(g.TimestampMs, next.At).IsZero()
-	if at := gnssFixTime(g.TimestampMs, next.At); !at.IsZero() {
-		next.LocationFixAt = at
+	// The envelope time is the fix time (Rivian's app reads it for every topic); field 10 is the fallback. Either present and none
+	// readable is a bad time, counted.
+	fixAt := g.fixTime(next.At)
+	badFixTime := (g.EnvelopeMs > 0 || g.TimestampMs > 0) && fixAt.IsZero()
+	if !fixAt.IsZero() {
+		next.LocationFixAt = fixAt
 	}
 	m.putCacheLocked(vehicleID, &next)
 	m.mu.Unlock()

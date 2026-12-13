@@ -116,6 +116,18 @@ type DynamicsGNSS struct {
 	SpeedMS     float64 `json:"speed_ms"`
 	HeadingDeg  float64 `json:"heading_deg"`
 	TimestampMs int64   `json:"timestamp_ms"`
+	// EnvelopeMs is the ParallaxMessages envelope time in epoch milliseconds, the time Rivian's own app reads for every topic (APK 3.18.0:
+	// all models, no unit switch; it never reads field 10). Zero when the envelope had none. Not part of the payload.
+	EnvelopeMs int64 `json:"envelope_ms,omitempty"`
+}
+
+// fixTime is the time of a gnss fix at arrival time now: the envelope time when it is plausible (what Rivian's app uses), else the
+// payload's field 10 read in whichever unit fits (an R1 sends ms, an R2 seconds), else zero.
+func (g *DynamicsGNSS) fixTime(now time.Time) time.Time {
+	if g.EnvelopeMs > 0 && !badFrameTime(g.EnvelopeMs, now) {
+		return time.UnixMilli(g.EnvelopeMs)
+	}
+	return gnssFixTime(g.TimestampMs, now)
 }
 
 // gpsToUnixSeconds is what to add to a GPS-seconds reading (1980-01-06 epoch, 18 leap seconds not counted by UTC) to get unix seconds.
@@ -367,6 +379,9 @@ func (c *LiveClient) SubscribeDynamicsGNSS(ctx context.Context, vehicleID string
 				return nil
 			}
 			if g, derr := decodeDynamicsGNSS(msg.Payload); derr == nil {
+				if ts, perr := strconv.ParseInt(strings.Trim(string(msg.Timestamp), `"`), 10, 64); perr == nil {
+					g.EnvelopeMs = ts
+				}
 				cb(g)
 			}
 			return nil

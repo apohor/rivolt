@@ -93,3 +93,23 @@ func TestFrameTimeUnitsPerTopic(t *testing.T) {
 		t.Errorf("garbage gnss time not counted")
 	}
 }
+
+// GEAR_UNSPECIFIED (0) is "no information" (Rivian's app keeps its last gear): it never blanks or changes the cached gear.
+func TestGearUnspecifiedIsNoInformation(t *testing.T) {
+	ctx := context.Background()
+	r := gearlessRun("R2")
+	now := time.Now()
+	r.clock = now
+	r.m.now = func() time.Time { return now }
+	r.m.applyVehicleStatePush(ctx, replayVehicle, &State{VehicleID: replayVehicle, At: now, BatteryLevelPct: 60, OdometerKm: 100})
+	send := func(v uint64) {
+		r.m.onDriveDynamicsFrame(ctx, replayVehicle, DriveDynamicsFrame{RVM: rvmDriveGear, Value: v, ValueOK: true, Payload: pbVarints(1, v), TimestampMs: now.UnixMilli()})
+		now = now.Add(time.Second)
+		r.m.now = func() time.Time { return now }
+	}
+	send(pxD)
+	send(0)
+	if g := r.cached().Gear; g != "D" {
+		t.Fatalf("an unspecified gear changed the cache to %q, want D kept", g)
+	}
+}
