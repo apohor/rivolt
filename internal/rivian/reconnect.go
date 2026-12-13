@@ -82,7 +82,13 @@ func isTTLClose(err error) bool { return err != nil && websocket.CloseStatus(err
 // no wait, as the app does, and starts the staircase from scratch. A 4420 on a socket that did not live that long is not the routine TTL
 // and takes the normal step up, so a server that closes right after the ack cannot make a hot loop. Every other error: next.
 func (b *reconnectBackoff) nextAfter(err error) time.Duration {
-	if fastTTLReopen && isTTLClose(err) && !b.started.IsZero() && b.clock().Sub(b.started) >= healthySession {
+	return b.nextAfterWith(err, fastTTLReopen)
+}
+
+// nextAfterWith is nextAfter with the flag passed in, so a test can try both settings without writing the package variable that running
+// monitors read.
+func (b *reconnectBackoff) nextAfterWith(err error, fast bool) time.Duration {
+	if fast && isTTLClose(err) && !b.started.IsZero() && b.clock().Sub(b.started) >= healthySession {
 		b.attempt = 0
 		return 0
 	}
