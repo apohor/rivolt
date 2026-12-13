@@ -580,6 +580,16 @@ no VIN or location needed.
 
 ---
 
+## Contributing / developer setup
+
+Start with [`CONTRIBUTING.md`](CONTRIBUTING.md): open an issue first for anything non-trivial, one concern per PR, no stacked PRs. Public references for developers:
+
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md): the load-bearing design decisions.
+- [`docs/REPLAY_HARNESS.md`](docs/REPLAY_HARNESS.md): replaying recorded frames offline, and `RIVIAN_CLIENT=replay` with the generated sample truck, so you never need a real Rivian account.
+- `make precheck` (fast pre-push checks), `go run ./cmd/rivolt --help` (every environment variable), `cd web && npm ci && npm run dev` (web dev server), [`ios/README.md`](ios/README.md) (iPhone app).
+
+Never connect a real Rivian account to a local or test server. Developer onboarding for the maintainers' organization, deployment and operations documents are internal and live in a private repository, not here.
+
 ## Status
 
 In production at [rivolt.dev](https://rivolt.dev). The demo at
