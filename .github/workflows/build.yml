@@ -1748,7 +1748,7 @@ jobs:
         with:
           repository: 0dthq/rivolt-infra
           # The default GITHUB_TOKEN only has access to this repo.
-          token: ${{ steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+          token: ${{ steps.infra-token.outputs.token }}
           # Full history: the bump step reads the commit that set preview's current tag (its Source-SHA line and its age). In
           # a depth-1 clone every file's last commit is the grafted HEAD, whatever it changed.
           fetch-depth: 0
@@ -2054,7 +2054,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: 0dthq/rivolt-infra
-          token: ${{ steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+          token: ${{ steps.infra-token.outputs.token }}
 
       # The cloud's chart pin follows the release when the chart templates did not change since the pin (ops/release/cloud_pin.py in rivolt-infra decides
       # and edits; its edits are staged here and ride the promote commit below). A step failure never blocks the promote: it warns, and the PR step is the fallback.
@@ -2154,7 +2154,7 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
           FILES: ${{ steps.cloudpin.outputs.pr_files }}
-          GH_TOKEN: ${{ steps.pr-token.outputs.token || steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+          GH_TOKEN: ${{ steps.pr-token.outputs.token || steps.infra-token.outputs.token }}
         run: |
           set -e
           old=$(python3 -I ops/release/cloud_pin.py pin)
