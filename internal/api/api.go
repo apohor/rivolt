@@ -1275,6 +1275,9 @@ func New(d Deps) http.Handler {
 					frameAt: func(ctx context.Context, uid uuid.UUID, rivianID string) *time.Time {
 						return monitorFor(d, uid).VehicleStateFrameAt(ctx, rivianID)
 					},
+					refused: func(ctx context.Context, uid uuid.UUID, rivianID string) bool {
+						return monitorFor(d, uid).AccessRefused(ctx, rivianID)
+					},
 					ambient: ambientLookup(ambientOptIn(d.Settings), d.WeatherClient, newAmbientCache(), d.Logger, isDemoUser),
 					isDemo:  isDemoUser,
 					now:     time.Now,

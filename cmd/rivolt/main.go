@@ -4162,6 +4162,14 @@ func (s *sleepMetrics) OnParallaxProbePending(delta int) {
 	s.m.ParallaxProbePending.Add(float64(delta))
 }
 
+// OnAccessRefused implements rivian.AccessRefusedObserver.
+func (s *sleepMetrics) OnAccessRefused(delta int) {
+	if s == nil || s.m == nil {
+		return
+	}
+	s.m.AccessRefused.Add(float64(delta))
+}
+
 // OnNavFrame implements rivian.NavObserver. topic is the RVM name; the label
 // is its last segment, one of two fixed values. Size and count only.
 func (s *sleepMetrics) OnNavFrame(topic string, payloadBytes int) {

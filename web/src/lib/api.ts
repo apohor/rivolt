@@ -688,6 +688,8 @@ export type NowSnapshot = {
   location_fix_at: string | null;
   // Not a freshness verdict: the client applies per-state cadence to `at`.
   connection: "live" | "replay" | "reauth" | "paused";
+  // "refused" while Rivian is not giving this account access to the truck (both live feeds refused, no frame since); absent otherwise.
+  access?: "refused";
   state: "driving" | "charging" | "plugged" | "parked" | "asleep" | "unknown";
   // True when the newest frame's power_state is sleep, independent of
   // `state` (a plugged truck can be asleep). Absent on older servers.

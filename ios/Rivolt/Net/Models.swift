@@ -236,6 +236,9 @@ struct NowSnapshot: Decodable, Equatable {
     let at: Date?
     let locationFixAt: Date?
     let connection: Connection
+    /// "refused" while Rivian is not giving this account access to the truck; absent otherwise and on servers older than the field.
+    /// A string, not an enum: a word this app does not know must not fail the whole read.
+    let access: String?
     let state: State
     /// Absent on servers older than the field.
     let asleep: Bool?
@@ -259,7 +262,7 @@ struct NowSnapshot: Decodable, Equatable {
     /// segment with `String.capitalized`, which turns "6h" into "6H", so
     /// `failed_sleeps_6h` arrives as `failedSleeps6H`, not `failedSleeps6h`.
     private enum CodingKeys: String, CodingKey {
-        case version, at, locationFixAt, connection, state, asleep, stateSince
+        case version, at, locationFixAt, connection, access, state, asleep, stateSince
         case socAtStateStart, tirePressureMinBar
         case failedSleeps6h = "failedSleeps6H"
         case vehicleStateFrameAt, charge, ambient, drive, location, lastFix, asleepSince, asleepTodayS

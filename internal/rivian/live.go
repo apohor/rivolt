@@ -63,6 +63,9 @@ type LiveClient struct {
 	// wake attribution (actions.go).
 	actions actionLog
 
+	// access turns FORBIDDEN subscription endings into the per-vehicle refused state (access_refused.go).
+	access accessTracker
+
 	httpClient *http.Client
 	endpoint   string
 	// chargingEndpoint overrides the receipts and charging-probe endpoints for

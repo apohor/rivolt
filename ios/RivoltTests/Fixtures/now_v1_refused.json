@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "at": "2026-12-12T18:00:00Z",
+  "location_fix_at": null,
+  "connection": "live",
+  "access": "refused",
+  "state": "parked",
+  "state_since": "2026-12-12T16:00:00Z",
+  "soc_at_state_start": null,
+  "tire_pressure_min_bar": null,
+  "failed_sleeps_6h": 0,
+  "vehicle_state_frame_at": null,
+  "charge": null
+}

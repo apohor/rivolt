@@ -222,3 +222,34 @@ func TestNowRunCache(t *testing.T) {
 		t.Fatal("cache must be per vehicle")
 	}
 }
+
+// access is "refused" only while the live feed says so, and only on a live connection; other states leave the key out.
+func TestNowAccessRefused(t *testing.T) {
+	at := time.Date(2026, 10, 13, 12, 0, 0, 0, time.UTC)
+	mk := func(conn string, refused bool) nowAPI {
+		return nowAPI{
+			snapshot: func(context.Context, uuid.UUID, string, time.Time) (nowSnapshot, error) {
+				return nowSnapshot{At: &at}, nil
+			},
+			connection: func(uuid.UUID) string { return conn },
+			refused:    func(context.Context, uuid.UUID, string) bool { return refused },
+			now:        func() time.Time { return at },
+		}
+	}
+	if _, m := nowGet(t, mk("live", true)); m["access"] != "refused" {
+		t.Fatalf("refused live truck: access = %v", m["access"])
+	}
+	if _, m := nowGet(t, mk("live", false)); m["access"] != nil {
+		t.Fatalf("healthy truck: access = %v, want absent", m["access"])
+	}
+	for _, conn := range []string{"reauth", "paused", "replay"} {
+		if _, m := nowGet(t, mk(conn, true)); m["access"] != nil {
+			t.Fatalf("connection %s: access = %v, want absent", conn, m["access"])
+		}
+	}
+	a := mk("live", true)
+	a.refused = nil
+	if _, m := nowGet(t, a); m["access"] != nil {
+		t.Fatalf("no seam: access = %v", m["access"])
+	}
+}

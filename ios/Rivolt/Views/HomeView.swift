@@ -124,6 +124,7 @@ struct HomeView: View {
                                         tidy: tidy, chip: tidy ? chipText : nil, chipTone: chipTone, destination: fresh ? liveDestination : nil,
                                         chargeSeries: chargeGraphOn && chargeSeries.matches(vehicleID: selected?.id, startedAt: chargeSampleStart) ? chargeSeries : nil, parkedSeries: parkedGraphOn && parkedSeries.vehicleID == selected?.id ? parkedSeries : nil,
                                         driveSeries: driveGraphOn && driveSeries.vehicleID == selected?.id ? driveSeries : nil)
+                                if AccessRefusedLogic.isRefused(now) { AccessRefusedBanner(serverURL: state.serverURL) }
                                 ForEach(NowCard.alerts(for: summary, vehicleName: vehicle.name)) { NowAlertBanner(alert: $0) }
                             } else {
                                 // Nothing from the truck yet: say so, and still show the month's figures below, as the web does.

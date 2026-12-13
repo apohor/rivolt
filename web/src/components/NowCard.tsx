@@ -20,6 +20,7 @@ import {
   type OdoTrack,
 } from "../lib/nowState";
 import { formatMoney } from "../lib/ledger";
+import AccessRefusedNotice, { accessRefused } from "./AccessRefusedNotice";
 import NowHeroV2, { nowChip } from "./NowHeroV2";
 import { ChargeSeriesProvider, NowChargeGraph } from "./NowChargeGraph";
 import { DriveGraph, useDriveDestination, useDriveSeriesState } from "./DriveGraph";
@@ -296,9 +297,12 @@ export default function NowCard({
   if (stateQ.isLoading) return <NowCardSkeleton vehicleID={vehicleID} />;
   if (!state || !view) {
     return (
-      <section aria-label="Now" className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
-        <p className="text-sm text-neutral-300">Rivolt can't reach {vehicleName} right now.</p>
-        <p className="mt-1 text-xs text-neutral-500">Reconnecting. The last known values appear here when available.</p>
+      <section aria-label="Now" className="space-y-2">
+        {accessRefused(server) && <AccessRefusedNotice />}
+        <div className="rounded-xl border border-neutral-800 bg-neutral-900/60 p-5">
+          <p className="text-sm text-neutral-300">Rivolt can't reach {vehicleName} right now.</p>
+          <p className="mt-1 text-xs text-neutral-500">Reconnecting. The last known values appear here when available.</p>
+        </div>
       </section>
     );
   }
@@ -447,6 +451,7 @@ export default function NowCard({
         telemetryLink={!impersonating && showTelemetryLink}
       />
       </ChargeSeriesProvider>
+      {accessRefused(server) && <AccessRefusedNotice />}
       {alertList}
     </section>
   );
