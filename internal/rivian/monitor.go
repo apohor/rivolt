@@ -2694,8 +2694,8 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
-	if g.TimestampMs > 0 {
-		next.LocationFixAt = time.UnixMilli(g.TimestampMs)
+	if at := gnssFixTime(g.TimestampMs, next.At); !at.IsZero() {
+		next.LocationFixAt = at
 	}
 	m.putCacheLocked(vehicleID, &next)
 	m.mu.Unlock()

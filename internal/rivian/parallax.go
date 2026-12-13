@@ -118,6 +118,32 @@ type DynamicsGNSS struct {
 	TimestampMs int64   `json:"timestamp_ms"`
 }
 
+// gpsToUnixSeconds is what to add to a GPS-seconds reading (1980-01-06 epoch, 18 leap seconds not counted by UTC) to get unix seconds.
+const gpsToUnixSeconds = 315964782
+
+// gnssFixTime reads a dynamics.vehicle.gnss timestamp (field 10) as a time. An R1 sends epoch milliseconds; an R2 sends seconds, either
+// GPS seconds or unix seconds (seen on prod Dec 2026). Read as milliseconds those land in January 1970, so no fix of an R2 ever looked
+// newer than a vehicleState fix with a real time. Each reading is tried and the one nearest now (the frame's arrival) wins; a value
+// further than a year from now in every reading is no time (zero).
+func gnssFixTime(raw int64, now time.Time) time.Time {
+	if raw <= 0 || raw > 1<<50 {
+		return time.Time{}
+	}
+	const maxOff = 366 * 24 * time.Hour
+	var best time.Time
+	bestOff := maxOff + 1
+	for _, c := range []time.Time{time.UnixMilli(raw), time.Unix(raw, 0), time.Unix(raw+gpsToUnixSeconds, 0)} {
+		off := c.Sub(now)
+		if off < 0 {
+			off = -off
+		}
+		if off < bestOff {
+			best, bestOff = c, off
+		}
+	}
+	return best
+}
+
 // decodeDynamicsGNSS parses a dynamics.vehicle.gnss protobuf payload.
 func decodeDynamicsGNSS(b64 string) (*DynamicsGNSS, error) {
 	raw, err := base64.StdEncoding.DecodeString(b64)
