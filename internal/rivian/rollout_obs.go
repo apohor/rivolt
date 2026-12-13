@@ -3,6 +3,7 @@ package rivian
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -134,7 +135,7 @@ func (m *StateMonitor) noteTakeover(vehicleID string, sess *liveSessions, curr *
 		case sess.drive != driveBefore && sess.drive.resumedFromDB:
 			m.noteRollout(RolloutRehydrate, KindDrive, SourceDB) // G2a: the open drive row, no snapshot needed
 		case sess.drive != driveBefore && !t.driveIdleFirst:
-			go m.classifyFresh(vehicleID, KindDrive, sess.drive.id, sess.drive.startedAt, t.at)
+			go m.classifyFresh(vehicleID, KindDrive, sess.drive.id, sess.drive.startedAt, t.at, sess.drive.ghostFlag)
 		}
 	}
 	if !t.chargeDone && sess.charge != nil {
@@ -145,14 +146,14 @@ func (m *StateMonitor) noteTakeover(vehicleID string, sess *liveSessions, curr *
 		case sess.charge != chargeBefore && sess.charge.resumes > 0:
 			m.noteRollout(RolloutRehydrate, KindCharge, SourceDB)
 		case sess.charge != chargeBefore && !t.chargeIdleFirst:
-			go m.classifyFresh(vehicleID, KindCharge, sess.charge.id, sess.charge.startedAt, t.at)
+			go m.classifyFresh(vehicleID, KindCharge, sess.charge.id, sess.charge.startedAt, t.at, nil)
 		}
 	}
 }
 
 // classifyFresh counts a session opened at takeover with nothing to resume: a split when the previous row of that kind ended within splitGap
 // of its start, else nothing (a genuinely new drive or charge). It reads the store, so it runs off the frame path.
-func (m *StateMonitor) classifyFresh(vehicleID, kind, id string, startedAt, acquired time.Time) {
+func (m *StateMonitor) classifyFresh(vehicleID, kind, id string, startedAt, acquired time.Time, ghost *atomic.Bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	end, ok := m.previousSessionEnd(ctx, vehicleID, kind, id)
@@ -164,10 +165,13 @@ func (m *StateMonitor) classifyFresh(vehicleID, kind, id string, startedAt, acqu
 		if m.ghostSettle > 0 {
 			time.Sleep(m.ghostSettle)
 		}
+		if ghost != nil && ghost.Load() {
+			return // never stored, already counted as a ghost when it closed (noteGhostDrive)
+		}
 		gctx, gcancel := context.WithTimeout(context.Background(), 2*time.Second)
 		defer gcancel()
 		if dur, miles, ok := m.ownDriveSpan(gctx, vehicleID, id); ok && dur <= ghostMaxDuration && miles < ghostMaxMiles {
-			m.noteRollout(RolloutGhost, kind, "")
+			m.noteRollout(RolloutGhost, kind, GhostTakeover)
 			return
 		}
 	}

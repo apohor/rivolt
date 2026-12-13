@@ -240,7 +240,8 @@ type Metrics struct {
 	SessionRehydrateTotal *prometheus.CounterVec
 	// SessionSplitTotal counts drives and charges split in two by a takeover that lost the open session (SessionRehydrateTotal source fresh).
 	SessionSplitTotal *prometheus.CounterVec
-	// SessionGhostTotal counts drives a takeover opened on a stale gear that closed within seconds without moving (not splits), by kind (drive).
+	// SessionGhostTotal counts drives that opened on a gear alone and closed within seconds without moving (not trips, not splits; never stored),
+	// by kind (drive) and reason (shift_no_motion, stall_gap, takeover).
 	SessionGhostTotal *prometheus.CounterVec
 	// CloseHooksFiredTotal counts drive and charge close hooks that fired (past the once-per-session and replay gates), by type (drive, charge):
 	// the denominator for outbox shadow parity (rivolt_outbox_inserted_total{kind="close_hook"}).
@@ -726,8 +727,8 @@ func New() *Metrics {
 		}, []string{"kind"}),
 		SessionGhostTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_session_ghost_total",
-			Help: "Drives a takeover opened on a stale gear that closed within seconds without moving, by kind (drive).",
-		}, []string{"kind"}),
+			Help: "Drives that opened on a gear alone and closed within seconds without moving, by kind (drive) and reason (shift_no_motion, stall_gap, takeover).",
+		}, []string{"kind", "reason"}),
 		CloseHooksFiredTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_close_hooks_fired_total",
 			Help: "Drive and charge close hooks that fired, by type (drive, charge). Counted at fire time, after the once-per-session and replay gates.",
@@ -1624,11 +1625,13 @@ func New() *Metrics {
 	}
 	for _, kind := range []string{"drive", "charge"} {
 		m.SessionSplitTotal.WithLabelValues(kind).Add(0)
-		m.SessionGhostTotal.WithLabelValues(kind).Add(0)
 		m.CloseHooksFiredTotal.WithLabelValues(kind).Add(0)
 		for _, source := range []string{"snapshot", "db", "fresh"} {
 			m.SessionRehydrateTotal.WithLabelValues(kind, source).Add(0)
 		}
+	}
+	for _, reason := range []string{"shift_no_motion", "stall_gap", "takeover"} {
+		m.SessionGhostTotal.WithLabelValues("drive", reason).Add(0)
 	}
 	m.EntitlementsLookupErrors.Add(0) // exported at 0 so the first failure is an increase
 	for _, scope := range []string{"vehicle", "group"} {

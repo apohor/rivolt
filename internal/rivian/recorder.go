@@ -171,6 +171,11 @@ type liveDrive struct {
 	final      bool
 	// resumedFromDB: the drive was continued from its stored row at a takeover (resumeOpenDrive), not from the Redis snapshot.
 	resumedFromDB bool
+	// moved: some frame of the drive carried a speed above zero (maxSpeed misses the opening frame); ghostReason and ghostFlag: see ghost_drive.go.
+	moved       bool
+	ghostReason string
+	ghostCount  bool
+	ghostFlag   *atomic.Bool
 	// touch throttles the periodic in-session re-upsert (touchLiveDrive).
 	touch      touchGate
 	trim       *sessionTrim
@@ -825,7 +830,7 @@ func (s *liveSessions) applyMutualExclusion(curr *State, m *StateMonitor, ctx co
 		m.upsertLiveDrive(ctx, curr.VehicleID, s.drive)
 		closedRow := m.liveDriveRow(curr.VehicleID, s.drive)
 		m.noteLocationUnavailable(curr.VehicleID, s.drive)
-		phantom := s.drive.motionPhantom() || (!s.drive.endAt.After(s.drive.startedAt) && s.drive.endSoC == s.drive.startSoC && s.drive.endOdoMi == s.drive.startOdoMi)
+		phantom := s.drive.phantom()
 		rejected := s.drive.rejected
 		s.drive = nil
 		// A drive that ran straight into charging only gets the hook
@@ -963,7 +968,6 @@ func (s *liveSessions) lifecycleView(curr *State, m *StateMonitor) *State {
 //
 // Must be called with m.sessMu held.
 func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, ctx context.Context) int64 {
-	_ = prev // reserved for future transition-aware logic (e.g. only upserting on real changes).
 	driving := isDrivingGear(curr.Gear)
 
 	// Stale-session guard (drive). If the accumulator hasn't seen a
@@ -1046,7 +1050,10 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			endOdoMi:   odoMi,
 			endLat:     curr.Latitude,
 			endLon:     curr.Longitude,
+			moved:      curr.SpeedKph > 0,
+			ghostFlag:  new(atomic.Bool),
 		}
+		s.drive.ghostReason = m.ghostReasonAtOpen(s, curr, prev)
 		if curr.motion && curr.motionStartOdoKm > 0 {
 			// Opened on motion: the truck was already moving, so it started where the frame before stood.
 			s.drive.startOdoMi = curr.motionStartOdoKm * kmToMi
@@ -1077,6 +1084,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			s.drive.maxSpeed = mph
 		}
 		if mph > 0 {
+			s.drive.moved = true
 			s.drive.sumSpeed += mph
 			s.drive.speedN++
 		}
@@ -1196,7 +1204,7 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 		// Phantom drives (zero duration + zero deltas) were skipped by
 		// upsertLiveDrive and never reached the store — don't run the
 		// post-close hook for them either.
-		phantom := s.drive.motionPhantom() || (!s.drive.endAt.After(s.drive.startedAt) && s.drive.endSoC == s.drive.startSoC && s.drive.endOdoMi == s.drive.startOdoMi)
+		phantom := s.drive.phantom()
 		// Still rejected after the close retry: another recorder owns
 		// this drive, so its hooks are that recorder's to fire.
 		rejected := s.drive.rejected
@@ -1882,6 +1890,10 @@ func (m *StateMonitor) upsertLiveDrive(ctx context.Context, vehicleID string, d 
 	if m.catchup != nil {
 		// This write supersedes any buffered in-session row.
 		m.catchup.forgetDrive(vehicleID, d.id)
+	}
+	if d.noMotionGhost() {
+		m.noteGhostDrive(d) // a gear shift that moved nothing: counted at its close, never written (ghost_drive.go)
+		return
 	}
 	if m.drivesStore == nil {
 		return
