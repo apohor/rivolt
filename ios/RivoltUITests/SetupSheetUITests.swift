@@ -8,7 +8,9 @@ final class SetupSheetUITests: XCTestCase {
         let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
         app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
                                                           here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
-        app.launchArguments += ["-uitest-setup"] + extra
+        app.launchEnvironment["RIVOLT_UITEST_TRACE"] = NSTemporaryDirectory() + "setup-trace.txt"
+        // The sheet remembers it was closed in the standard defaults, which a simulator keeps between launches: each launch starts with it not closed.
+        app.launchArguments += ["-uitest-setup", "-rivolt.setup.dismissed", "NO", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryL"] + extra
         if let look = ProcessInfo.processInfo.environment["AX_APPEARANCE"] { app.launchArguments += ["-rivolt.appearance", look] }
         app.launch()
         return app

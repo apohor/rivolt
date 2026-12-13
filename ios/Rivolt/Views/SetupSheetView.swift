@@ -55,6 +55,7 @@ struct SetupSheetView: View {
                 }
                 .padding(4 * Theme.unit)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .id(model.step)  // each step starts at its top, not where the last one was scrolled
             }
             .themePage()
             .navigationTitle("Set up Rivolt")
@@ -85,7 +86,7 @@ struct SetupSheetView: View {
                 .accessibilityIdentifier("setup.home.done")
             Button(action: next) { Text("Next").frame(maxWidth: .infinity) }.buttonStyle(ThemeButtonStyle())
         } else if let t = model.truck {
-            Text("Is your truck at home now?").themeText(.label)
+            Text("Is your truck at home now?").themeText(.value, color: Theme.textPrimary)
             ParkedMap(lat: t.lat, lon: t.lon, label: nil)
             Text(model.place?.line ?? (model.placeLoading ? "Looking up the place…" : "The truck's current position"))
                 .themeText(.value, color: Theme.textPrimary).fixedSize(horizontal: false, vertical: true)
@@ -117,7 +118,7 @@ struct SetupSheetView: View {
                     .accessibilityIdentifier("setup.price.done")
                 Button(action: next) { Text("Next").frame(maxWidth: .infinity) }.buttonStyle(ThemeButtonStyle())
             } else {
-                Text("What do you pay for electricity at home?").themeText(.label)
+                Text("What do you pay for electricity at home?").themeText(.value, color: Theme.textPrimary)
                 Text("Used to price your home charges. Charges recorded before you set a rate stay unpriced.")
                     .themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
                 if let o = model.offer, !own { offerCard(o) } else { ownForm }
@@ -172,7 +173,7 @@ struct SetupSheetView: View {
 
     @ViewBuilder private var notifyStep: some View {
         let n = state.notifications
-        Text("Know when charging is done").themeText(.label)
+        Text("Know when charging is done").themeText(.value, color: Theme.textPrimary)
         if !n.offered {
             Text("This server doesn't send notifications to the app.").themeText(.value, color: Theme.textBody)
             Button { model.finish() } label: { Text("Done").frame(maxWidth: .infinity) }.buttonStyle(ThemeButtonStyle())
