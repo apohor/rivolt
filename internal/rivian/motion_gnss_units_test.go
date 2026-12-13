@@ -12,7 +12,7 @@ import (
 // them never read as one movement, so a gearless drive on an R2 opened late or not at all.
 func gnssRawTime(unit string, at time.Time) int64 {
 	switch unit {
-	case "unix_ms":
+	case "", "unix_ms":
 		return at.UnixMilli()
 	case "unix_s":
 		return at.Unix()

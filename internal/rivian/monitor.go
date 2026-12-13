@@ -194,7 +194,9 @@ type StateMonitor struct {
 	// Guarded by mu.
 	lastPxGear map[string]string
 	// keptAt throttles the log of keepGearAndPowerLocked per vehicle. Guarded by mu.
-	keptAt       map[string]time.Time
+	keptAt map[string]time.Time
+	// badTsAt throttles the bad-timestamp warning per vehicle and topic. Guarded by mu.
+	badTsAt      map[string]time.Time
 	lastPxGearAt map[string]time.Time
 	// lastPxPower[vehicleID] is the last fresh Parallax power state
 	// (mapped, e.g. "sleep"). Some vehicles (R2) never report sleep in
@@ -2709,11 +2711,15 @@ func (m *StateMonitor) applyDynamicsGNSS(ctx context.Context, vehicleID string, 
 	next.ownFix, next.ownFixKph = true, next.SpeedKph
 	next.HeadingDeg = g.HeadingDeg
 	next.AltitudeM = g.AltitudeM
+	badFixTime := g.TimestampMs > 0 && gnssFixTime(g.TimestampMs, next.At).IsZero()
 	if at := gnssFixTime(g.TimestampMs, next.At); !at.IsZero() {
 		next.LocationFixAt = at
 	}
 	m.putCacheLocked(vehicleID, &next)
 	m.mu.Unlock()
+	if badFixTime {
+		m.noteBadTimestamp(vehicleID, "dynamics.vehicle.gnss", g.TimestampMs)
+	}
 	// Informational: how stale the vehicleState feed was when this
 	// gnss frame landed — the old "gap-fill" signal, now just a
 	// health metric for the demoted filler feed.
@@ -2779,6 +2785,10 @@ func (m *StateMonitor) onDriveDynamicsFrame(ctx context.Context, vehicleID strin
 			m.nav.clearAll(NavClearFlagOff)
 		}
 		return
+	}
+	if badFrameTime(f.TimestampMs, m.clock()) {
+		m.noteBadTimestamp(vehicleID, f.RVM, f.TimestampMs)
+		f.TimestampMs = 0
 	}
 	fresh := m.noteParallaxFrame(vehicleID, f.RVM, f.TimestampMs)
 	m.mu.Lock()

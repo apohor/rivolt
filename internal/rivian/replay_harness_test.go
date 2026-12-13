@@ -38,10 +38,10 @@ const corpusOdoKm = 10000.0
 const corpusMaxT = 2 * 24 * 3600
 
 type corpus struct {
-	Source  string         `json:"_source"`
-	Method  string         `json:"_method"`
-	Vehicle corpusVehicle  `json:"vehicle"`
-	Events  []corpusEvent  `json:"events"`
+	Source  string        `json:"_source"`
+	Method  string        `json:"_method"`
+	Vehicle corpusVehicle `json:"vehicle"`
+	Events  []corpusEvent `json:"events"`
 }
 
 type corpusVehicle struct {
@@ -162,17 +162,23 @@ func (c *corpus) check() error {
 // replayRun is a StateMonitor for one vehicle with the harness's helpers. newReplayRun leaves the monitor on
 // the wall clock (unit tests push their own times); replayCorpus pins it to the corpus.
 type replayRun struct {
-	m      *StateMonitor
-	clock  time.Time
-	ts     map[string]int64
-	onStep func(i int, e corpusEvent)
+	// gnssUnit is how fix events stamp their gnss frames: "" or unix_ms (an R1), unix_s or gps_s (an R2; see gnssRawTime).
+	gnssUnit string
+	m        *StateMonitor
+	clock    time.Time
+	ts       map[string]int64
+	onStep   func(i int, e corpusEvent)
 }
 
 func newReplayRun(model string) *replayRun {
 	m := NewStateMonitor(nil, nil)
 	m.parallaxDriveDynamics = true
 	m.vehicleInfo[replayVehicle] = &Vehicle{ID: replayVehicle, Model: model}
-	return &replayRun{m: m, ts: map[string]int64{}}
+	r := &replayRun{m: m, ts: map[string]int64{}}
+	if model == "R2" {
+		r.gnssUnit = "unix_s" // what an R2 sends; no corpus used to carry gnss frames, which is how the unit slipped through
+	}
+	return r
 }
 
 // replayCorpus loads testdata/corpus/<name>.json and returns a run on its clock; call run to play it.
@@ -235,7 +241,7 @@ func (r *replayRun) run(t *testing.T, events []corpusEvent) {
 				along = *e.Along
 			}
 			r.m.applyDynamicsGNSS(ctx, replayVehicle, &DynamicsGNSS{Latitude: along / 111320, Longitude: 1,
-				SpeedMS: mph / kphToMi / 3.6, TimestampMs: r.clock.UnixMilli()})
+				SpeedMS: mph / kphToMi / 3.6, TimestampMs: gnssRawTime(r.gnssUnit, r.clock)})
 		case "px":
 			f := DriveDynamicsFrame{RVM: e.RVM, TimestampMs: r.at(*e.TS).UnixMilli()}
 			if e.Enum != nil {
