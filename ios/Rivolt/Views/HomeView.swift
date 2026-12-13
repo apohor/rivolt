@@ -193,6 +193,8 @@ struct HomeView: View {
             // While the screen is up and the app is in front, the truck is read again: every 10 s while charging or
             // driving, every minute otherwise (NowRefresh). The loop starts with a read, so coming back to this tab reads at once.
             .task(id: "\(selectedID)|\(tabActive)|\(scenePhase == .active)") { if tabActive, scenePhase == .active { await pollLive() } }
+            // The app came to the front on another tab: read the truck once so the rating prompt knows whether it is driving or charging.
+            .task(id: scenePhase == .active) { if scenePhase == .active, !tabActive { _ = await refreshNow() } }
             // The saved home (the slot's Home label and its charger chips) is read again each time this tab comes to the front or
             // the app returns or the Settings sheet closes, so a change in Settings shows; a failed read keeps the last one. The demo has a saved home too (its sample place).
             .task(id: "\(slotOn)|\(tabActive)|\(scenePhase == .active)|\(settingsClosed)") {
