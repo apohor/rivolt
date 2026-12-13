@@ -51,7 +51,7 @@ https://rivolt.dev
 https://rivolt.dev/privacy
 
 ## What's New
-A guided setup after you connect your Rivian helps you set your home, your electricity price and notifications, so costs are right from day one. A rating in the App Store helps other Rivian owners find Rivolt.
+A guided setup after you connect your Rivian helps you set your home, your electricity price and notifications. A rating in the App Store helps other Rivian owners find Rivolt.
 
 ## Review notes
 Rivolt is an independent companion for Rivian vehicle owners. Tap "Try the demo truck" on the sign-in screen; no account needed (a sample truck with generated data), and it shows Now, Activity, Money, sample trip plans (multi-day plans with overnights are a Pro-tier feature) and Truck. Widgets, push notifications and the charging Live Activity need a real account and a truck, so they are not in the demo. The app sends no commands to vehicles. Sign-in for real owners opens a browser sheet to rivolt.dev.

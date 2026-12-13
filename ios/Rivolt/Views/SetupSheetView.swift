@@ -138,7 +138,7 @@ struct SetupSheetView: View {
             .accessibilityIdentifier("setup.price.offer")
             Text("The \(o.name) average. \(SetupLogic.citation(o)).").themeText(.caption, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
             if let url = URL(string: o.source.url) { Link("Source", destination: url).font(Theme.sans(ThemeTokens.typeCaption, .regular)) }
-            Text("Charges priced with it are marked estimated in Money until you enter your own rate.")
+            Text("Charges priced with it are estimates until you enter your own rate.")
                 .themeText(.caption, color: Theme.textTertiary).fixedSize(horizontal: false, vertical: true)
             Button { Task { await model.useStateAverage(source: state.client) } } label: {
                 Text("Use \(SetupLogic.rateText(o.pricePerKwh, currency: o.currency))").frame(maxWidth: .infinity)
