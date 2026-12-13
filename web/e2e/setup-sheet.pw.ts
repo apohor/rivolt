@@ -12,7 +12,28 @@ type Sent = { home: unknown[]; rate: unknown[] };
 async function open(page: Page, opts: { homeSet?: boolean; rate?: number; us?: boolean } = {}): Promise<Sent> {
   const { homeSet = false, rate = 0, us = true } = opts;
   const sent: Sent = { home: [], rate: [] };
+  // E2E_TILES=<pmtiles url> draws real map tiles (for the owner screenshots); CI leaves it unset and the map is the pin on a blank box.
   await stubApi(page);
+  if (process.env.E2E_TILES) {
+    // Fonts and elevation come from the same server as the tiles.
+    const origin = new URL(process.env.E2E_TILES).origin;
+    // The stub's truck sits in open country; for the shots it is at the public sample point (a city, so the tiles show roads).
+    await page.addInitScript(() => {
+      const f = window.fetch.bind(window);
+      window.fetch = async (...a: Parameters<typeof fetch>) => {
+        const res = await f(...a);
+        const url = typeof a[0] === "string" ? a[0] : a[0] instanceof Request ? a[0].url : String(a[0]);
+        if (!/\/api\/state\/[^/?]+$/.test(url)) return res;
+        const j = await res.clone().json();
+        return new Response(JSON.stringify({ ...j, latitude: 30.2672, longitude: -97.7431 }), { status: res.status, headers: res.headers });
+      };
+    });
+    await page.route("**/api/maps/{glyphs,dem,tiles}/**", async (r) => {
+      const range = r.request().headers()["range"];
+      const res = await fetch(origin + new URL(r.request().url()).pathname, range ? { headers: { range } } : {});
+      await r.fulfill({ status: res.status, body: Buffer.from(await res.arrayBuffer()), contentType: res.headers.get("content-type") ?? "application/octet-stream", headers: { "content-range": res.headers.get("content-range") ?? "", "accept-ranges": "bytes", etag: res.headers.get("etag") ?? "" } });
+    });
+  }
   let home: Record<string, unknown> = homeSet ? { set: true, latitude: 40, longitude: -100, label: "Home", address: "Main St, Texas" } : { set: false, latitude: 0, longitude: 0, label: "" };
   let charging: Record<string, unknown> = { home_price_per_kwh: rate, home_currency: "USD", home_price_source: rate > 0 ? "user" : "", gas_price_per_gallon: 4, comparison_mpg: 20 };
   await page.route("**/api/settings/home-location", async (r) => {
@@ -33,7 +54,7 @@ async function open(page: Page, opts: { homeSet?: boolean; rate?: number; us?: b
   });
   await page.route("**/api/settings/charging/state-price*", (r) =>
     us
-      ? r.fulfill({ json: { state: "TX", name: "Texas", price_per_kwh: 0.13, currency: "USD", source: { name: "EIA", url: "https://www.eia.gov/", period: "2026 Jan-Aug", released: "2026-11-24", checked: "2026-12-01" } } })
+      ? r.fulfill({ json: { state: "TX", name: "Texas", price_per_kwh: 0.12, currency: "USD", source: { name: "EIA", url: "https://www.eia.gov/", period: "2026 Jan-Aug", released: "2026-11-24", checked: "2026-12-01" } } })
       : r.fulfill({ status: 404, json: { error: "none" } }),
   );
   await page.route("**/api/settings/rivian-receipts", (r) => r.fulfill({ json: { opt_in: false, available: false } }));
@@ -55,6 +76,7 @@ for (const theme of ["dark", "light"] as const) {
       await expect(sheet(page)).toContainText("Step 1 of 3");
       await expect(sheet(page).locator("[data-setup-place]")).toHaveText("Main St, Texas");
       expect(sent.home, "nothing is saved before the button").toEqual([]);
+      if (process.env.E2E_TILES) await page.waitForTimeout(4000); // the tiles load before the capture
       await page.screenshot({ path: path.join(SHOTS, `setup-1-home-${label}-${theme}.png`) });
       await sheet(page).getByRole("button", { name: "Set home here" }).click();
       expect(sent.home).toHaveLength(1);
@@ -62,11 +84,11 @@ for (const theme of ["dark", "light"] as const) {
 
       await expect(sheet(page)).toContainText("Step 2 of 3");
       const offer = sheet(page).locator("[data-setup-state-price]");
-      await expect(offer).toContainText("$0.13/kWh");
+      await expect(offer).toContainText("$0.12/kWh");
       await expect(offer).toContainText("estimated");
       await page.screenshot({ path: path.join(SHOTS, `setup-2-price-${label}-${theme}.png`) });
-      await sheet(page).getByRole("button", { name: "Use $0.13/kWh" }).click();
-      expect(sent.rate).toEqual([{ home_price_per_kwh: 0.13, home_price_source: "state_average" }]);
+      await sheet(page).getByRole("button", { name: "Use $0.12/kWh" }).click();
+      expect(sent.rate).toEqual([{ home_price_per_kwh: 0.12, home_price_source: "state_average" }]);
 
       await expect(sheet(page)).toContainText("Step 3 of 3");
       await page.screenshot({ path: path.join(SHOTS, `setup-3-notify-${label}-${theme}.png`) });
