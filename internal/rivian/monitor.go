@@ -354,6 +354,9 @@ type StateMonitor struct {
 	// onRollout counts what a takeover did to open sessions (SetRolloutObserver); prevEnd replaces the store read of the previous row (tests).
 	onRollout func(event, kind, source string)
 	prevEnd   func(ctx context.Context, vehicleID, kind, exclude string) (time.Time, bool)
+	// ghostSettle is the wait before classifyFresh reads the new drive back (tests set 0); ownSpan replaces that read (tests).
+	ghostSettle time.Duration
+	ownSpan     func(ctx context.Context, vehicleID, id string) (time.Duration, float64, bool)
 	// acquiredAt is when this pod last started streaming each vehicle (an acquire). Guarded by mu.
 	acquiredAt map[string]time.Time
 	// vehicleInfoHook receives the vehicles RefreshVehicleInfo fetched (trim,
@@ -576,6 +579,7 @@ func NewStateMonitor(client *LiveClient, logger *slog.Logger) *StateMonitor {
 		lastTopicTs:           make(map[string]int64),
 		lastPxGear:            make(map[string]string),
 		lastPxGearAt:          make(map[string]time.Time),
+		ghostSettle:           ghostSettleDefault,
 		lastPxPower:           make(map[string]string),
 		vehChargerStatus:      make(map[string]bool),
 		vehOtaVersion:         make(map[string]bool),
@@ -1854,6 +1858,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	m.takeoverWait(ctx, "seed", "", active, vehicleID)
 	if st, err := m.restState(ctx, vehicleID, "seed", CallSiteSeed); err == nil && st != nil {
 		m.noteVehStateGPS(vehicleID, st)
+		m.logger.Info("rivian rest seed read", "vehicle", vehicleID, "gear", st.Gear, "power_state", st.PowerState)
 		m.mu.Lock()
 		var merged *State
 		prev := m.cache[vehicleID]

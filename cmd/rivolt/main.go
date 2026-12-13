@@ -2457,6 +2457,8 @@ func runServer() {
 				appMetrics.SessionRehydrateTotal.WithLabelValues(kind, source).Inc()
 			case rivian.RolloutSplit:
 				appMetrics.SessionSplitTotal.WithLabelValues(kind).Inc()
+			case rivian.RolloutGhost:
+				appMetrics.SessionGhostTotal.WithLabelValues(kind).Inc()
 			}
 		})
 		monitorRegistry.SetScheduleObserver(func(outcome string) { appMetrics.RivianScheduleReadTotal.WithLabelValues(outcome).Inc() })

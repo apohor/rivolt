@@ -80,3 +80,36 @@ func TestLocationUnavailableFlag(t *testing.T) {
 		t.Errorf("EachAll lost the flag: %v %v", seen, err)
 	}
 }
+
+// ClosedSpan reads a sub-minute row the lists hide, and refuses a drive still open.
+func TestClosedSpan(t *testing.T) {
+	factory, uidA, _ := setupEnv(t)
+	a := factory.For(uidA)
+	ctx := context.Background()
+	start := time.Now().UTC().Add(-2 * time.Hour).Truncate(time.Second)
+
+	ghost := sampleDrive("span-ghost", "rv-span-A", start)
+	ghost.Source, ghost.EndedAt, ghost.DistanceMi = "live", start.Add(360*time.Millisecond), 0
+	if err := a.Upsert(ctx, ghost); err != nil {
+		t.Fatal(err)
+	}
+	dur, miles, ok, err := a.ClosedSpan(ctx, "span-ghost")
+	if err != nil || !ok || dur > time.Second || miles != 0 {
+		t.Fatalf("ClosedSpan ghost = %v %v %v %v, want a sub-second 0 mi closed row", dur, miles, ok, err)
+	}
+	if rows, _ := a.ListRecentForVehicle(ctx, "rv-span-A", 10, false); len(rows) != 0 {
+		t.Fatalf("the list shows the ghost row (%d): this test no longer shows why the list cannot be used", len(rows))
+	}
+
+	open := sampleDrive("span-open", "rv-span-A", start.Add(time.Hour))
+	open.Source, open.Open = "live", true
+	if err := a.Upsert(ctx, open); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, ok, err := a.ClosedSpan(ctx, "span-open"); err != nil || ok {
+		t.Fatalf("ClosedSpan on an open drive = ok %v err %v, want not ok", ok, err)
+	}
+	if _, _, ok, err := a.ClosedSpan(ctx, "no-such"); err != nil || ok {
+		t.Fatalf("ClosedSpan on a missing drive = ok %v err %v, want not ok", ok, err)
+	}
+}

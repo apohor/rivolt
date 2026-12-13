@@ -1024,6 +1024,12 @@ func (s *liveSessions) handleDriveLifecycle(curr, prev *State, m *StateMonitor, 
 			s.drive = resumed
 		}
 	}
+	// A takeover whose only sign of driving is the gear the REST seed carried (the cloud's last known value, which can lag a stop by seconds)
+	// opens nothing: a live Parallax gear frame, motion or real speed must say so. Else the new pod opens a 0 mi ghost drive beside the
+	// trip the old pod just closed.
+	if driving && s.drive == nil && m.seedGearOnly(curr, s) {
+		return 0
+	}
 	if driving && s.drive == nil {
 		s.driveCounter++
 		odoMi := curr.OdometerKm * kmToMi
@@ -2823,4 +2829,23 @@ func liveDriveFromRow(row *drives.Drive) *liveDrive {
 		endLon:        row.EndLon,
 		path:          path,
 	}
+}
+
+// seedGearOnly reports whether a driving gear on this frame is unconfirmed: this monitor reads drive dynamics from Parallax, the ownership is
+// inside its takeover window, no Parallax gear frame has arrived since this pod acquired the vehicle, and the frame shows no motion or speed.
+// Caller holds sessMu.
+func (m *StateMonitor) seedGearOnly(curr *State, s *liveSessions) bool {
+	if !m.parallaxDriveDynamics || s.takeover == nil || curr.motion || curr.SpeedKph > 0 {
+		return false
+	}
+	if _, at := m.lastParallaxGear(curr.VehicleID); !at.IsZero() && !at.Before(s.takeover.at) {
+		return false
+	}
+	s.takeover.held = true
+	if !s.takeover.seedGearLogged {
+		s.takeover.seedGearLogged = true
+		m.logger.Info("takeover: driving gear from the REST seed alone, not opening a drive until a live gear frame or motion",
+			"vehicle", shortVehicle(curr.VehicleID), "gear", curr.Gear)
+	}
+	return true
 }
