@@ -328,7 +328,13 @@ func (m *wsMux) receive() {
 		switch frame.Type {
 		case "connection_ack":
 			markReady()
-		case "ka", "pong", "ping":
+		case "ping":
+			// graphql-ws: a ping is answered with a pong, as Rivian's app does. Counted, to learn whether the gateway sends any.
+			noteWSPing()
+			pctx, pcancel := context.WithTimeout(context.Background(), 5*time.Second)
+			_ = m.writeJSON(pctx, map[string]string{"type": "pong"})
+			pcancel()
+		case "ka", "pong":
 			// keepalive; ignore.
 		case "next":
 			if sub := m.lookup(frame.ID); sub != nil {

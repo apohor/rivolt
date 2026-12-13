@@ -1,6 +1,7 @@
 package rivian
 
 import (
+	"github.com/coder/websocket"
 	"math/rand"
 	"time"
 )
@@ -63,4 +64,21 @@ func (b *reconnectBackoff) next() time.Duration {
 		b.attempt++
 	}
 	return wait
+}
+
+// wsTTLCloseCode is the close code Rivian sends when a connection reaches its per-connection TTL (about every 3 minutes). Rivian's own app
+// reopens at once on it (delay 0); nothing on our side causes it.
+const wsTTLCloseCode websocket.StatusCode = 4420
+
+func isTTLClose(err error) bool { return err != nil && websocket.CloseStatus(err) == wsTTLCloseCode }
+
+// nextAfter is next for a session that ended with err: a 4420 TTL close after a healthy session (healthySession or longer) reopens with
+// no wait, as the app does, and starts the staircase from scratch. A 4420 on a socket that did not live that long is not the routine TTL
+// and takes the normal step up, so a server that closes right after the ack cannot make a hot loop. Every other error: next.
+func (b *reconnectBackoff) nextAfter(err error) time.Duration {
+	if isTTLClose(err) && !b.started.IsZero() && b.clock().Sub(b.started) >= healthySession {
+		b.attempt = 0
+		return 0
+	}
+	return b.next()
 }

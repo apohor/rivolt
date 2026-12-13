@@ -196,7 +196,7 @@ func subscribeLoop(ctx context.Context, run func(context.Context) error, hold Re
 		}
 		// Back off 1s → 2s → 4s → … capped at 5m with jitter, HA-
 		// rivian's behaviour; reset after a healthy session (reconnect.go).
-		wait := bo.next()
+		wait := bo.nextAfter(err)
 		if hold != nil {
 			held, herr := hold(ctx)
 			if herr != nil {
