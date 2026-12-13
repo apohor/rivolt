@@ -65,6 +65,38 @@ func TestDescribeKeepsOurFixedWebSocketText(t *testing.T) {
 	}
 }
 
+// A GraphQL error frame's extensions.code is logged (a classification), the message never is, and a hostile code is bounded.
+func TestDescribeWSTextErrorCode(t *testing.T) {
+	const secret = "VIN-5YJ-SECRET"
+	var errs []graphQLError
+	errs = append(errs, graphQLError{Message: secret})
+	if got := gqlErrCode(errs); got != "" {
+		t.Errorf("no code in the frame: %q", got)
+	}
+	errs = append(errs, graphQLError{Message: secret})
+	errs[1].Extensions.Code = "FORBIDDEN"
+	code := gqlErrCode(errs)
+	if code != "FORBIDDEN" {
+		t.Fatalf("code = %q", code)
+	}
+	got := Describe(&wsTextError{kind: "ws subscription error", text: secret, code: code})
+	if got != `ws subscription error code="FORBIDDEN"` || strings.Contains(got, secret) {
+		t.Errorf("Describe = %q", got)
+	}
+	if got := Describe(&wsTextError{kind: "ws subscription error", text: secret}); got != "ws subscription error" {
+		t.Errorf("no code: %q", got)
+	}
+	var hostile graphQLError
+	hostile.Extensions.Code = "FORBIDDEN user 00000000 " + strings.Repeat("Z", 100)
+	if c := gqlErrCode([]graphQLError{hostile}); c != "FORBIDDEN" {
+		t.Errorf("code with trailing text = %q, want the first word", c)
+	}
+	hostile.Extensions.Code = strings.Repeat("Z", 100)
+	if c := gqlErrCode([]graphQLError{hostile}); len(c) != 40 {
+		t.Errorf("long code not bounded: %q", c)
+	}
+}
+
 // The drive-dynamics reconnect logic matches the sentinel through the text error.
 func TestParallaxTextErrorStillMatchesSentinel(t *testing.T) {
 	err := &wsTextError{kind: errParallaxSubscription.Error(), text: "x", base: errParallaxSubscription}
@@ -138,6 +170,48 @@ func TestSubEndLogsKindNotServerPayload(t *testing.T) {
 	}
 	if strings.Contains(out, "SECRET-RIVIAN-TEXT") {
 		t.Errorf("sub end leaks the server payload:\n%s", out)
+	}
+}
+
+// A GraphQL error frame on the VehicleState subscription logs its extensions.code in "rivian sub end", and never the message.
+func TestVehicleStateSubEndLogsGraphQLCode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"graphql-transport-ws"}})
+		if err != nil {
+			return
+		}
+		ctx := r.Context()
+		if _, _, err := c.Read(ctx); err != nil {
+			return
+		}
+		_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"connection_ack"}`))
+		_, data, err := c.Read(ctx)
+		if err != nil {
+			return
+		}
+		var f struct {
+			ID string `json:"id"`
+		}
+		_ = json.Unmarshal(data, &f)
+		_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"next","id":"`+f.ID+`","payload":{"errors":[{"message":"SECRET-RIVIAN-TEXT","extensions":{"code":"FORBIDDEN"}}]}}`))
+		<-ctx.Done()
+	}))
+	defer srv.Close()
+	buf := captureDefaultLog(t)
+	c := NewLive()
+	c.userSessionToken = "u"
+	c.wsEndpointOverride = "ws" + strings.TrimPrefix(srv.URL, "http")
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := c.runSubscription(ctx, "v", "u", func(*State) {}); err == nil {
+		t.Fatal("want the subscription error")
+	}
+	out := buf.String()
+	if !strings.Contains(out, `ws subscription error code=\"FORBIDDEN\"`) {
+		t.Errorf("sub end line lacks the code:\n%s", out)
+	}
+	if strings.Contains(out, "SECRET-RIVIAN-TEXT") {
+		t.Errorf("sub end leaks the message:\n%s", out)
 	}
 }
 

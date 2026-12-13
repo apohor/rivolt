@@ -1878,7 +1878,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		m.mu.Unlock()
 		m.record(ctx, vehicleID, prev, merged)
 	} else if err != nil && ctx.Err() == nil {
-		m.logger.Warn("rivian rest seed failed", "vehicle", vehicleID, "err", err.Error())
+		m.logger.Warn("rivian rest seed failed", "vehicle", vehicleID, "err", Describe(err))
 	}
 
 	// Periodic REST refresh: Rivian's subscription only pushes fields
@@ -2359,7 +2359,9 @@ func (m *StateMonitor) refreshOnce(ctx context.Context, vehicleID string) {
 	st, err := m.restState(ctx, vehicleID, why, CallSiteRefreshOnce)
 	if err != nil {
 		if ctx.Err() == nil {
-			m.logger.Debug("rivian rest refresh failed", "vehicle", vehicleID, "err", err.Error())
+			// Describe, not err.Error(): the class, HTTP status and GraphQL code, never response text. Warn so a
+			// vehicle whose state call keeps failing shows up (one line per refresh interval).
+			m.logger.Warn("rivian rest refresh failed", "vehicle", vehicleID, "err", Describe(err))
 		}
 		return
 	}
