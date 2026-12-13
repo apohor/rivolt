@@ -10,9 +10,9 @@ import (
 func fakeTouchClock(t *testing.T) *time.Time {
 	t.Helper()
 	now := time.Date(2026, 10, 19, 8, 0, 0, 0, time.UTC)
-	old := liveTouchNow
-	liveTouchNow = func() time.Time { return now }
-	t.Cleanup(func() { liveTouchNow = old })
+	old := liveTouchNow.Load()
+	liveTouchNow.Store(func() time.Time { return now })
+	t.Cleanup(func() { liveTouchNow.Store(old) })
 	return &now
 }
 

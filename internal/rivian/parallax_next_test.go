@@ -59,9 +59,9 @@ func TestPbTree(t *testing.T) {
 // 2026-10-20 00:00 UTC, which broke these two on that day).
 func captureOpen(t *testing.T) {
 	t.Helper()
-	old := pxNextCaptureUntil
-	pxNextCaptureUntil = time.Now().Add(time.Hour)
-	t.Cleanup(func() { pxNextCaptureUntil = old })
+	old := pxNextCaptureUntil.Load()
+	pxNextCaptureUntil.Store(time.Now().Add(time.Hour))
+	t.Cleanup(func() { pxNextCaptureUntil.Store(old) })
 }
 
 // vehicle.network.state carries the Wi-Fi SSID (field 4 → 3): no string of
@@ -89,7 +89,7 @@ func TestPxNextNetworkNeverLogsStrings(t *testing.T) {
 }
 
 func TestPxNextTimeBox(t *testing.T) {
-	defer func(u time.Time) { pxNextCaptureUntil = u }(pxNextCaptureUntil)
+	defer func(u time.Time) { pxNextCaptureUntil.Store(u) }(pxNextCaptureUntil.Load())
 	var buf syncBuffer
 	m := NewStateMonitor(nil, nil)
 	m.logger = slog.New(slog.NewJSONHandler(&buf, nil))
@@ -103,7 +103,7 @@ func TestPxNextTimeBox(t *testing.T) {
 	}
 	frame := DriveDynamicsFrame{RVM: "charging.session.soc_slider", Payload: base64.StdEncoding.EncodeToString(pbVarint(1, 80)), TimestampMs: 1}
 
-	pxNextCaptureUntil = time.Now().Add(time.Hour)
+	pxNextCaptureUntil.Store(time.Now().Add(time.Hour))
 	got := topics()
 	for _, rvm := range pxNextRVMs {
 		if !got[rvm] {
@@ -115,7 +115,7 @@ func TestPxNextTimeBox(t *testing.T) {
 		t.Errorf("soc_slider not logged: %s", buf.String())
 	}
 
-	pxNextCaptureUntil = time.Now().Add(-time.Hour)
+	pxNextCaptureUntil.Store(time.Now().Add(-time.Hour))
 	if got := topics(); len(got) != len(CaptureRVMs) {
 		t.Errorf("after the capture: %d topics, want the %d capture topics", len(got), len(CaptureRVMs))
 	}

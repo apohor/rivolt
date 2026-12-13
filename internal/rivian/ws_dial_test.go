@@ -27,9 +27,9 @@ func TestWSDialToABlackholeTimesOutAndReleasesTheMuxLock(t *testing.T) {
 		}
 	}()
 
-	old := wsDialTimeout
-	wsDialTimeout = 300 * time.Millisecond
-	defer func() { wsDialTimeout = old }()
+	old := wsDialTimeout.Load()
+	wsDialTimeout.Store(300 * time.Millisecond)
+	defer func() { wsDialTimeout.Store(old) }()
 
 	c := NewLive()
 	c.userSessionToken = "u"

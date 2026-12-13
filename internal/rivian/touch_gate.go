@@ -16,7 +16,7 @@ import (
 const liveTouchInterval = 10 * time.Second
 
 // liveTouchNow is the clock the throttle reads. A variable so tests can drive it.
-var liveTouchNow = time.Now
+var liveTouchNow = newTunable(time.Now)
 
 // touchGate remembers when a session was last written.
 type touchGate struct {

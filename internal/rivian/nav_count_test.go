@@ -48,7 +48,7 @@ func (n *navCounter) OnNavFrame(topic string, payloadBytes int) {
 // subscribed only with RIVOLT_NAV_COUNT, and not when wake safety turned
 // the extra topics off.
 func TestNavTopicsOnlyWhenFlagOnAndCaptureAllowed(t *testing.T) {
-	pxNextCaptureUntil = time.Time{}
+	pxNextCaptureUntil.Store(time.Time{})
 	m := &StateMonitor{logger: slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))}
 	if got := m.captureTopics("veh-1")(); got != nil {
 		t.Errorf("flag off: %v, want none", got)

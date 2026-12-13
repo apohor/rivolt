@@ -3959,7 +3959,7 @@ func (m *StateMonitor) Latest(vehicleID string) (*State, time.Time) {
 // can serve a complete /api/state. Kept well under LiveStateSnapshotTTL
 // so the snapshot never expires between refreshes on a healthy owner.
 // A var so tests can shrink it.
-var liveStateSnapshotInterval = 5 * time.Second
+var liveStateSnapshotInterval = newTunable(5 * time.Second)
 
 // RemoteLatest returns the live State a peer pod published to the shared
 // store for this vehicle, or nil when none is available (no shared store
@@ -4076,7 +4076,7 @@ func (m *StateMonitor) liveStatePublisher(ctx context.Context, vehicleID string)
 	if m.liveStateStore == nil {
 		return
 	}
-	t := time.NewTicker(liveStateSnapshotInterval)
+	t := time.NewTicker(liveStateSnapshotInterval.Load())
 	defer t.Stop()
 	for {
 		select {
@@ -4947,7 +4947,7 @@ func (m *StateMonitor) waitAuthReady(ctx context.Context, vehicleID string) bool
 // RefreshSession). Polling is cheap and avoids the alternative: opening
 // a doomed WebSocket every wsStaleThreshold just to watch it go zombie.
 // A var, not a const, so tests can shorten it.
-var reauthPollInterval = time.Minute
+var reauthPollInterval = newTunable(time.Minute)
 
 // waitReauthClear parks the subscribe loop while the client is flagged
 // needs_reauth. A flagged session has an expired userSessionToken that
@@ -4965,7 +4965,7 @@ func (m *StateMonitor) waitReauthClear(ctx context.Context, vehicleID string) bo
 		return true
 	}
 	m.logger.Info("rivian ws subscribe parked: needs re-auth", "vehicle", vehicleID)
-	t := time.NewTicker(reauthPollInterval)
+	t := time.NewTicker(reauthPollInterval.Load())
 	defer t.Stop()
 	for {
 		select {

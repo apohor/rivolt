@@ -26,9 +26,9 @@ type holdHarness struct {
 
 func newHoldHarness(t *testing.T) *holdHarness {
 	t.Helper()
-	old := holdPollTick
-	holdPollTick = time.Millisecond
-	t.Cleanup(func() { holdPollTick = old })
+	old := holdPollTick.Load()
+	holdPollTick.Store(time.Millisecond)
+	t.Cleanup(func() { holdPollTick.Store(old) })
 	logs := &syncBuffer{}
 	h := &holdHarness{t: t, logs: logs}
 	h.m = &StateMonitor{
@@ -346,8 +346,8 @@ func TestSubscribeLoopWithoutHold(t *testing.T) {
 func TestCaptureTopics(t *testing.T) {
 	// The time-boxed capture is covered by TestPxNextTimeBox; this one is
 	// about the switch.
-	defer func(u time.Time) { pxNextCaptureUntil = u }(pxNextCaptureUntil)
-	pxNextCaptureUntil = time.Time{}
+	defer func(u time.Time) { pxNextCaptureUntil.Store(u) }(pxNextCaptureUntil.Load())
+	pxNextCaptureUntil.Store(time.Time{})
 	logs := &syncBuffer{}
 	m := &StateMonitor{logger: slog.New(slog.NewTextHandler(logs, nil)), parallaxCapture: true}
 	off := false
@@ -446,9 +446,9 @@ func TestRestQuietAsleep(t *testing.T) {
 }
 
 func TestWaitRefreshWakesEarlyUnderRestQuiet(t *testing.T) {
-	old := restWakePoll
-	restWakePoll = time.Millisecond
-	t.Cleanup(func() { restWakePoll = old })
+	old := restWakePoll.Load()
+	restWakePoll.Store(time.Millisecond)
+	t.Cleanup(func() { restWakePoll.Store(old) })
 	logs := &syncBuffer{}
 	m := NewStateMonitor(nil, slog.New(slog.NewTextHandler(logs, nil)))
 	quiet := true
@@ -508,9 +508,9 @@ func TestRestQuietOverridesHold(t *testing.T) {
 // sleep, or after 30 min without a vehicleState frame (rate-limited).
 func TestRestQuietSafetyPoll(t *testing.T) {
 	now := time.Date(2026, 10, 15, 2, 0, 0, 0, time.UTC)
-	old := restQuietNow
-	restQuietNow = func() time.Time { return now }
-	t.Cleanup(func() { restQuietNow = old })
+	old := restQuietNow.Load()
+	restQuietNow.Store(func() time.Time { return now })
+	t.Cleanup(func() { restQuietNow.Store(old) })
 
 	logs := &syncBuffer{}
 	m := NewStateMonitor(NewLive(), slog.New(slog.NewTextHandler(logs, nil)))

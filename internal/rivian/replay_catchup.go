@@ -221,7 +221,7 @@ func (m *StateMonitor) touchLiveDrive(ctx context.Context, vehicleID string, d *
 		m.catchup.markDrive(vehicleID, d)
 		return
 	}
-	if d != nil && !d.touch.due(liveTouchNow()) {
+	if d != nil && !d.touch.due(liveTouchNow.Load()()) {
 		d.touch.dirty = true
 		return
 	}
@@ -234,7 +234,7 @@ func (m *StateMonitor) touchLiveCharge(ctx context.Context, vehicleID string, c 
 		m.catchup.markCharge(vehicleID, c)
 		return
 	}
-	if c != nil && !c.touch.due(liveTouchNow()) {
+	if c != nil && !c.touch.due(liveTouchNow.Load()()) {
 		c.touch.dirty = true
 		return
 	}

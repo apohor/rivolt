@@ -1886,7 +1886,7 @@ func (m *StateMonitor) upsertLiveDrive(ctx context.Context, vehicleID string, d 
 	if d == nil {
 		return
 	}
-	d.touch.mark(liveTouchNow())
+	d.touch.mark(liveTouchNow.Load()())
 	if m.catchup != nil {
 		// This write supersedes any buffered in-session row.
 		m.catchup.forgetDrive(vehicleID, d.id)
@@ -1969,7 +1969,7 @@ func (m *StateMonitor) upsertLiveCharge(ctx context.Context, vehicleID string, c
 	if c == nil {
 		return
 	}
-	c.touch.mark(liveTouchNow())
+	c.touch.mark(liveTouchNow.Load()())
 	if m.catchup != nil {
 		m.catchup.forgetCharge(vehicleID, c.id)
 	}
