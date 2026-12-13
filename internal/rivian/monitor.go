@@ -9,6 +9,8 @@ import (
 	"math"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
@@ -190,7 +192,9 @@ type StateMonitor struct {
 	// a fresh Parallax P corroborates a close immediately, a fresh
 	// Parallax R/N/D vetoes the fast close paths (vehicleState P blip).
 	// Guarded by mu.
-	lastPxGear   map[string]string
+	lastPxGear map[string]string
+	// keptAt throttles the log of keepGearAndPowerLocked per vehicle. Guarded by mu.
+	keptAt       map[string]time.Time
 	lastPxGearAt map[string]time.Time
 	// lastPxPower[vehicleID] is the last fresh Parallax power state
 	// (mapped, e.g. "sleep"). Some vehicles (R2) never report sleep in
@@ -1691,6 +1695,7 @@ func (m *StateMonitor) unsubscribeIf(vehicleID string, cond func() bool) bool {
 func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	m.mu.Lock()
 	delete(m.cache, vehicleID)
+	delete(m.keptAt, vehicleID)
 	delete(m.stamp, vehicleID)
 	delete(m.lastSession, vehicleID)
 	delete(m.chargeBond, vehicleID)
@@ -1850,6 +1855,16 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		prev := m.cache[vehicleID]
 		if prev == nil {
 			merged = st
+			m.mu.Unlock()
+			// An R2's REST state has no gear or power state, and the cloud replays only power on a resubscribe: the previous owner's
+			// published snapshot (90 s) still has both, so a hand-off does not start the trip blind.
+			if m.parallaxDriveDynamics && (strings.TrimSpace(merged.Gear) == "" || strings.TrimSpace(merged.PowerState) == "") {
+				merged = foldPeerGearAndPower(merged, m.RemoteLatest(ctx, vehicleID), m.clock())
+			}
+			m.mu.Lock()
+			if cur := m.cache[vehicleID]; cur != nil {
+				prev, merged = cur, mergeState(merged, cur) // a push raced the snapshot read
+			}
 		} else {
 			// A push may have raced us here; fold REST under it.
 			merged = mergeState(st, prev)
@@ -4387,6 +4402,7 @@ func (m *StateMonitor) driveView(vehicleID string, dp *liveDrive) *LiveDrive {
 // wokeAt when it takes PowerState from sleep to anything else. Caller
 // holds mu.
 func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
+	m.keepGearAndPowerLocked(vehicleID, m.cache[vehicleID], next)
 	if prev := m.cache[vehicleID]; prev != nil && next != nil &&
 		isSleepPS(prev.PowerState) && !isSleepPS(next.PowerState) && strings.TrimSpace(next.PowerState) != "" {
 		if m.wokeAt == nil {
@@ -4395,6 +4411,56 @@ func (m *StateMonitor) putCacheLocked(vehicleID string, next *State) {
 		m.wokeAt[vehicleID] = m.clock()
 	}
 	m.cache[vehicleID] = next
+}
+
+// foldPeerGearAndPower fills the blank gear and power state of a freshly seeded state from the previous owner's published snapshot, when
+// that is recent (LiveStateSnapshotTTL). It returns st itself when there is nothing to fill.
+func foldPeerGearAndPower(st, peer *State, now time.Time) *State {
+	if peer == nil || now.Sub(peer.At) >= LiveStateSnapshotTTL {
+		return st
+	}
+	cp := *st
+	if strings.TrimSpace(cp.Gear) == "" {
+		cp.Gear = peer.Gear
+	}
+	if strings.TrimSpace(cp.PowerState) == "" && strings.TrimSpace(peer.PowerState) != "" {
+		cp.PowerState, cp.PowerStateAt = peer.PowerState, peer.PowerStateAt
+	}
+	return &cp
+}
+
+// keepGearAndPowerLocked stops a cache write from losing the last known gear or power state (live monitors only: a replay's frames are
+// full snapshots). An R2 sends its gear and power on change only, and the cloud replays power (never gear) on each resubscribe, so a
+// blank in a write is "not reported", never "none": an R2's cache lost both mid-drive (Prime replaced it with a REST state that has
+// neither), the drive was closed on the blank gear and the rest of the trip went unrecorded. Gear stays until a new gear arrives or the power state is reported as
+// something other than go; power stays until a new power state arrives. When it fires it logs the caller, so the writer that
+// blanked it can be found. Caller holds mu.
+func (m *StateMonitor) keepGearAndPowerLocked(vehicleID string, prev, next *State) {
+	if !m.parallaxDriveDynamics || prev == nil || next == nil {
+		return
+	}
+	var kept []string
+	if strings.TrimSpace(next.PowerState) == "" && strings.TrimSpace(prev.PowerState) != "" {
+		next.PowerState, next.PowerStateAt = prev.PowerState, prev.PowerStateAt
+		kept = append(kept, "power")
+	}
+	if strings.TrimSpace(next.Gear) == "" && strings.TrimSpace(prev.Gear) != "" && (isPowerGo(next.PowerState) || strings.TrimSpace(next.PowerState) == "") {
+		next.Gear = prev.Gear
+		kept = append(kept, "gear")
+	}
+	if len(kept) == 0 {
+		return
+	}
+	if m.keptAt == nil {
+		m.keptAt = make(map[string]time.Time)
+	}
+	if now := m.clock(); now.Sub(m.keptAt[vehicleID]) >= time.Minute {
+		m.keptAt[vehicleID] = now
+		_, file, line, _ := runtime.Caller(2)
+		_, file2, line2, _ := runtime.Caller(3)
+		m.logger.Warn("cache write dropped a reported value; kept the last one", "vehicle", shortVehicle(vehicleID), "kept", strings.Join(kept, ","),
+			"writer", fmt.Sprintf("%s:%d", filepath.Base(file), line), "via", fmt.Sprintf("%s:%d", filepath.Base(file2), line2))
+	}
 }
 
 func isSleepPS(ps string) bool { return strings.EqualFold(strings.TrimSpace(ps), "sleep") }
