@@ -23,7 +23,7 @@ import (
 
 const (
 	// DefaultURL is the public releases list of the Rivolt repository.
-	DefaultURL = "https://api.github.com/repos/apohor/rivolt/releases?per_page=30"
+	DefaultURL = "https://api.github.com/repos/0dthq/rivolt/releases?per_page=30"
 	// AutoNotesMarker starts a generated release body (release-notes.yml).
 	AutoNotesMarker = "<!-- rivolt:auto-notes -->"
 

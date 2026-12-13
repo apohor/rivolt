@@ -1,6 +1,6 @@
 # Rivolt Helm chart
 
-Single Deployment of [Rivolt](https://github.com/apohor/rivolt) plus an
+Single Deployment of [Rivolt](https://github.com/0dthq/rivolt) plus an
 optional [CloudNativePG](https://cloudnative-pg.io/) `Cluster` for the
 database.
 

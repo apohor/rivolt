@@ -1584,7 +1584,7 @@ jobs:
       id-token: write   # reserved for future cosign signing
     env:
       REGISTRY: ghcr.io
-      IMAGE_NAME: ${{ github.repository }}  # e.g. apohor/rivolt
+      IMAGE_NAME: ${{ github.repository }}  # e.g. 0dthq/rivolt
     steps:
       # Shallow: the version stamp comes from the bin job. A platforms choice other than linux/amd64 (a manual run)
       # builds the root Dockerfile instead, which needs the whole tree.
@@ -1729,7 +1729,7 @@ jobs:
       contents: read
     steps:
       # A one-hour token from the rivolt-infra GitHub App (contents:write on
-      # apohor/rivolt-infra only), replacing the long-lived personal access
+      # 0dthq/rivolt-infra only), replacing the long-lived personal access
       # token (owner N17). Until the App is configured (vars.RIVOLT_INFRA_APP_CLIENT_ID
       # unset) this step is skipped and the old token is used; once the PAT is
       # revoked, the fallback below goes too.
@@ -1740,15 +1740,15 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: write
       - name: Checkout rivolt-infra
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: apohor/rivolt-infra
+          repository: 0dthq/rivolt-infra
           # The default GITHUB_TOKEN only has access to this repo.
-          token: ${{ steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+          token: ${{ steps.infra-token.outputs.token }}
           # Full history: the bump step reads the commit that set preview's current tag (its Source-SHA line and its age). In
           # a depth-1 clone every file's last commit is the grafted HEAD, whatever it changed.
           fetch-depth: 0
@@ -1895,7 +1895,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: read
       - name: Require the gated release candidate (final tags)
@@ -1904,7 +1904,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           INFRA_TOKEN: ${{ steps.infra-read.outputs.token }}
           GH_REPO: ${{ github.repository }}
-          INFRA_REPO: apohor/rivolt-infra
+          INFRA_REPO: 0dthq/rivolt-infra
         run: bash .github/ci/final-gate.sh "${{ github.ref_name }}" "${{ github.sha }}"
 
       - name: Confirm SHA has a successful build run
@@ -2036,7 +2036,7 @@ jobs:
     timeout-minutes: 10
     steps:
       # A one-hour token from the rivolt-infra GitHub App (contents:write on
-      # apohor/rivolt-infra only), replacing the long-lived personal access
+      # 0dthq/rivolt-infra only), replacing the long-lived personal access
       # token (owner N17). Until the App is configured (vars.RIVOLT_INFRA_APP_CLIENT_ID
       # unset) this step is skipped and the old token is used; once the PAT is
       # revoked, the fallback below goes too.
@@ -2047,14 +2047,14 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: write
       - name: Checkout rivolt-infra
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: apohor/rivolt-infra
-          token: ${{ steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+          repository: 0dthq/rivolt-infra
+          token: ${{ steps.infra-token.outputs.token }}
 
       # The cloud's chart pin follows the release when the chart templates did not change since the pin (ops/release/cloud_pin.py in rivolt-infra decides
       # and edits; its edits are staged here and ride the promote commit below). A step failure never blocks the promote: it warns, and the PR step is the fallback.
@@ -2144,7 +2144,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: write
           permission-pull-requests: write
@@ -2154,7 +2154,7 @@ jobs:
         env:
           VERSION: ${{ github.ref_name }}
           FILES: ${{ steps.cloudpin.outputs.pr_files }}
-          GH_TOKEN: ${{ steps.pr-token.outputs.token || steps.infra-token.outputs.token || secrets.RIVOLT_INFRA_TOKEN }}
+          GH_TOKEN: ${{ steps.pr-token.outputs.token || steps.infra-token.outputs.token }}
         run: |
           set -e
           old=$(python3 -I ops/release/cloud_pin.py pin)
@@ -2165,7 +2165,7 @@ jobs:
           git commit -m "cloud: rivolt chart pin ${old} -> ${VERSION}"
           git push origin "$branch"
           body=$(printf 'The chart templates changed between %s and %s, so the cloud pin does not move with the release. Changed template files:\n\n' "$old" "$VERSION"; for f in $FILES; do printf -- '- %s\n' "$f"; done)
-          gh pr create --repo apohor/rivolt-infra --base main --head "$branch" --title "cloud: rivolt chart pin ${old} -> ${VERSION}" --body "$body" \
+          gh pr create --repo 0dthq/rivolt-infra --base main --head "$branch" --title "cloud: rivolt chart pin ${old} -> ${VERSION}" --body "$body" \
             || echo "::warning::branch ${branch} is pushed but the PR was not opened (the token cannot open PRs); open it from that branch"
 
   # Preview pin and unpin as tag-run jobs (release-gitops PR 3; replaces `preview-pin.sh pin|unpin`, which stays until both have run on a real
@@ -2191,7 +2191,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: write
       - name: Checkout the tag scripts
@@ -2202,7 +2202,7 @@ jobs:
       - name: Checkout rivolt-infra
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: apohor/rivolt-infra
+          repository: 0dthq/rivolt-infra
           token: ${{ steps.infra-token.outputs.token }}
           fetch-depth: 0
           path: infra
@@ -2234,7 +2234,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: write
       - name: Checkout the tag scripts
@@ -2245,7 +2245,7 @@ jobs:
       - name: Checkout rivolt-infra
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: apohor/rivolt-infra
+          repository: 0dthq/rivolt-infra
           token: ${{ steps.infra-token.outputs.token }}
           fetch-depth: 0
           path: infra

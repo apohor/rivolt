@@ -15,7 +15,7 @@
 # rivolt_web_carry_missing_sources, and a ::warning:: annotation is printed.
 #
 # Environment (all optional):
-#   REGISTRY_IMAGE  image repository (default ghcr.io/apohor/rivolt)
+#   REGISTRY_IMAGE  image repository (default ghcr.io/0dthq/rivolt)
 #   MAIN_TAG        the floating tag of the latest main build (default main)
 #   FINAL_TAGS      the final release image tags to take, newest first, space separated; default: the two newest vX.Y.Z git tags without a suffix,
 #                   as image tags without the v
@@ -26,7 +26,7 @@ set -uo pipefail
 
 dist=${1:?usage: web-carry.sh <dist-dir> <out-dir>}
 out=${2:?usage: web-carry.sh <dist-dir> <out-dir>}
-image=${REGISTRY_IMAGE:-ghcr.io/apohor/rivolt}
+image=${REGISTRY_IMAGE:-ghcr.io/0dthq/rivolt}
 main_tag=${MAIN_TAG:-main}
 window=$(( ${WINDOW_HOURS:-48} * 3600 ))
 docker_cmd=${DOCKER:-docker}

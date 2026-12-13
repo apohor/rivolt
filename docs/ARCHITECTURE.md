@@ -48,7 +48,7 @@ and your relationship with it.**
   docs.
 - One Go binary serves the API **and** embeds the built web SPA via
   `embed.FS`. No separate web container.
-- One container image per release: `ghcr.io/apohor/rivolt:vX.Y.Z`.
+- One container image per release: `ghcr.io/0dthq/rivolt:vX.Y.Z`.
 
 **Why not split?** Splitting server / web / iOS into separate repos or
 containers pays off with multiple teams or a published public API.

@@ -1,7 +1,7 @@
 # Release as a Git event, step 2 and 7a of the release-gitops design: the dispatch that cuts a release candidate tag. It runs the checks
 # ship-rc.sh / ship-release.sh make before a tag (.github/ci/release-verdict.sh) and, with dry_run off and a clean verdict, creates the annotated
 # rc tag at the verdict's SHA with the rivolt-infra GitHub App's token (a GITHUB_TOKEN tag push does not start the tag build; the App's installation
-# on apohor/rivolt is N66). Pushing the tag starts build.yml's tag run exactly as a hand-pushed tag does: tag-validate, retag, pin-preview.
+# on 0dthq/rivolt is N66). Pushing the tag starts build.yml's tag run exactly as a hand-pushed tag does: tag-validate, retag, pin-preview.
 # dry_run (the default) tags nothing: it prints the verdict and proves the token can write to this repo by creating and deleting a probe branch.
 # A FINAL tag is cut with final=true (rc empty) at the gated rc's commit: prod is an autosync app, so the tag run's bump-prod pin commit is the
 # deploy, then unpin-preview. Without final=true a final is refused. A final with no gated rc needs no_rc_reason and runs the release-bypass
@@ -79,13 +79,13 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: read
       - name: Checkout rivolt-infra (release helpers and the preview values)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: apohor/rivolt-infra
+          repository: 0dthq/rivolt-infra
           token: ${{ steps.infra-token.outputs.token }}
           persist-credentials: false
           path: infra
@@ -128,7 +128,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt
           permission-contents: write
       - name: Create and delete a probe ref
@@ -160,7 +160,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt-infra
           permission-contents: write
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -169,7 +169,7 @@ jobs:
       - name: Checkout rivolt-infra
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          repository: apohor/rivolt-infra
+          repository: 0dthq/rivolt-infra
           token: ${{ steps.infra-write.outputs.token }}
           path: infra
       - name: Log the bypass on rivolt-infra main
@@ -193,7 +193,7 @@ jobs:
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
           private-key: ${{ secrets.RIVOLT_INFRA_APP_KEY }}
-          owner: apohor
+          owner: 0dthq
           repositories: rivolt
           permission-contents: write
       - name: Create the annotated tag

@@ -24,7 +24,7 @@
 # Cancelling the queued GitHub run stays a manual step. Work happens in a worktree under ~/rivolt-worktrees (removed on exit unless --keep).
 set -uo pipefail
 
-REPO_SLUG="apohor/rivolt"
+REPO_SLUG="0dthq/rivolt"
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MAIN_REPO="$(git -C "$SELF_DIR" rev-parse --show-toplevel)"
 LOCK=${CI_LOCAL_LOCK:-$HOME/rivolt-worktrees/_shared/lead-backup/.ci-local.lock}
