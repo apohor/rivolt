@@ -11,7 +11,7 @@ set -euo pipefail
 TAG=${1:?usage: scripts/rc-smoke.sh vX.Y.Z-rc.N [playwright args, e.g. -g Plan for a trial]}
 shift
 [[ $TAG =~ ^v[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]] || { echo "not an rc tag: $TAG" >&2; exit 2; }
-REPO=${RC_REPO:-apohor/rivolt}
+REPO=${RC_REPO:-0dthq/rivolt}
 PREVIEW=${RC_PREVIEW:-https://preview.rivolt.dev}
 CONTEXT=${RC_GATE_CONTEXT:-qa/rc-gate}
 WANT=${TAG#v}

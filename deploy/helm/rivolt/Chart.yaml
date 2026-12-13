@@ -7,9 +7,9 @@ description: |
 type: application
 version: 0.32.0
 appVersion: "0.19.13"
-home: https://github.com/apohor/rivolt
+home: https://github.com/0dthq/rivolt
 sources:
-  - https://github.com/apohor/rivolt
+  - https://github.com/0dthq/rivolt
 maintainers:
   - name: apohor
 keywords:

@@ -11,7 +11,7 @@
 # -- Container image. The runtime is distroless/static; rootless,
 # read-only-rootfs-ready, exposes 8080.
 image:
-  repository: ghcr.io/apohor/rivolt
+  repository: ghcr.io/0dthq/rivolt
   pullPolicy: IfNotPresent
   # Override the appVersion if you're chasing a specific tag.
   tag: ""
