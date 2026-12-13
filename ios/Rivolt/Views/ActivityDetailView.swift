@@ -94,6 +94,11 @@ struct ActivityDetailView: View {
         }
         }
         .background(ThemePageBackground().ignoresSafeArea())
+        // Rating moment: a completed drive's summary, after a few seconds of looking (`ReviewPrompt`: once per version, never mid-drive).
+        .task(id: item.id) {
+            guard case .drive(let d) = item else { return }
+            await ReviewPrompt.ask(.driveSummary, ready: ReviewPrompt.driveIsComplete(endedAt: d.endedAt), isDemo: state.isDemo)
+        }
         .task(id: item.id) {
             if case .drive(let d) = item { await driveDetail.load(source: state.client, drive: d) }
             if case .charge(let c) = item { await chargeRow.load(source: state.client, id: c.id) }

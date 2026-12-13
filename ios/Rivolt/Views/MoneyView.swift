@@ -69,6 +69,12 @@ struct MoneyView: View {
                 plan = PlanLogic.state(me)
                 freeWindow = FreeWindow(me)
             }
+            // Rating moment: a month's cost total on screen (`ReviewPrompt`: once per version, never mid-drive).
+            .task(id: model.month?.spend.total) {
+                let total = model.month?.spend.total
+                guard ReviewPrompt.monthlyCostIsReady(total: total) else { return }
+                await ReviewPrompt.ask(.monthlyCost, ready: ReviewPrompt.monthlyCostIsReady(total: model.month?.spend.total), isDemo: state.isDemo)
+            }
             .sheet(isPresented: $showPro) { ProPaywallView(plan: plan, window: freeWindow).followsAppearance() }
             .task(id: savingsWhich) { await model.loadSavings(source: state.client, which: savingsWhich) }
             .onChange(of: filter) {

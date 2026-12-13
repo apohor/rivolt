@@ -240,6 +240,8 @@ struct HomeView: View {
             // The Live screen just opened: read the destination now, not at the next poll.
             .onChange(of: showLive) { if showLive, let id = selected?.id { Task { await loadLive(id: id) } } }
             .onChange(of: selectedID) { destinationOff = false; liveDestination = nil; liveDrive = nil; driveFailures = 0; Task { await loadSelected() } }
+            // The rating prompt never asks while the truck is driving or charging.
+            .onChange(of: NowRefresh.inFlight(now?.state ?? NowSummary.inferState(from: vehicleState)), initial: true) { _, busy in ReviewPrompt.vehicleBusy = busy }
             // A closed Now screen doesn't keep re-reading after a drive or charge ends.
             .onDisappear { settleTask?.cancel() }
             // A drive or charge just ended: the server saves it a little later, so the lists are read again a few times.

@@ -106,6 +106,11 @@ struct TripPlanView: View {
                 }
                 // A plan that arrives (planned, or a saved trip opened) goes back to the map.
                 .onChange(of: model.state) { _, new in if case .planned = new { editing = false } }
+                // Rating moment: a plan that finished building and is shown on the map (`ReviewPrompt`: once per version, never mid-drive).
+                .task(id: showsMapScreen) {
+                    guard showsMapScreen else { return }
+                    await ReviewPrompt.ask(.tripPlan, ready: showsMapScreen, isDemo: state.isDemo)
+                }
                 // App Store screenshots only: open a sample trip (on its map, with the radar on).
                 .task(id: demoTrips.phase) {
                     guard StoreShots.name == "plan", case .loaded(let presets) = demoTrips.phase, demoTrips.openedID == nil,
