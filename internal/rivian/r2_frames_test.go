@@ -377,3 +377,40 @@ func TestR2GearFollowsParallaxPark(t *testing.T) {
 		}
 	})
 }
+
+// The same day with Parallax gnss frames in an R2's shape (fix time in seconds) added through the drive: no corpus carried any, which
+// is how the unit slipped through. Still one drive, closed by the fresh P, never closed mid-trip.
+func TestR2ParkDriveParkSleepWithGnssFrames(t *testing.T) {
+	r, events := replayCorpus(t, "r2_park_drive_park_sleep")
+	if r.gnssUnit != "unix_s" {
+		t.Fatalf("an R2 run stamps gnss in %q, want unix_s", r.gnssUnit)
+	}
+	c := watchBadTs(t)
+	var with []corpusEvent
+	along := 800.0
+	for _, e := range events {
+		with = append(with, e)
+		if e.T >= 330 && e.T < 1400 && e.Kind == "vs" {
+			along += 400
+			with = append(with, evFix(e.T+1, 30, along))
+		}
+	}
+	opened, wasOpen := 0, false
+	r.onStep = func(i int, e corpusEvent) {
+		d, _ := r.session()
+		if d != nil && !wasOpen {
+			opened++
+		}
+		if e.T > 74 && e.T < 1482 && d == nil {
+			t.Errorf("t=%.0f: the drive closed mid-trip (%s)", e.T, e.Kind)
+		}
+		wasOpen = d != nil
+	}
+	r.run(t, with)
+	if opened != 1 {
+		t.Errorf("drives opened %d, want 1", opened)
+	}
+	if n := c.get("dynamics.vehicle.gnss|r2"); n != 0 {
+		t.Errorf("seconds-stamped gnss counted as bad %d times", n)
+	}
+}

@@ -117,6 +117,8 @@ type Metrics struct {
 	RivianRequestSeconds *prometheus.HistogramVec
 	// RivianWSReconnects counts vehicleState subscriptions opened again, by why (rivian.WSReconnectReasons). Created at 0.
 	RivianWSReconnects *prometheus.CounterVec
+	// RivianBadTimestamp counts frames whose device time was implausible (a unit mix-up) and was treated as unknown, by topic and model.
+	RivianBadTimestamp *prometheus.CounterVec
 	// RivianUnpermitted counts requests to Rivian that carried neither a fence token nor a holder marker (RIVOLT_RIVIAN_PERMIT=observe or
 	// enforce); in enforce mode each was refused. Created at 0. Non-zero is a bug finding (single-owner M4-1b).
 	RivianUnpermitted *prometheus.CounterVec
@@ -840,6 +842,10 @@ func New() *Metrics {
 			Name: "rivolt_rivian_ws_reconnects_total",
 			Help: "vehicleState subscriptions opened again, by reason: nudge, watchdog, no_frames, error or clean.",
 		}, []string{"reason"}),
+		RivianBadTimestamp: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rivolt_rivian_bad_timestamp_total",
+			Help: "Parallax frames whose device time was implausible (before 2020 or over a day ahead) and was treated as unknown, by topic and model.",
+		}, []string{"topic", "model"}),
 		ImportParseRejected: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "rivolt_import_parse_rejected_total",
 			Help: "History-import requests answered 503 because the pod was already parsing its limit of files.",
@@ -1379,6 +1385,7 @@ func New() *Metrics {
 		m.ReauthRaiseRefused,
 		m.ReauthRaiseAttempts,
 		m.RivianWSReconnects,
+		m.RivianBadTimestamp,
 		m.RivianUnpermitted,
 		m.RivianScheduleReadTotal,
 		m.VehicleInfoDeferredTotal,

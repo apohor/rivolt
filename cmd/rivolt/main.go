@@ -1111,6 +1111,7 @@ func runServer() {
 		logger.Info("RIVOLT_SINGLE_OWNER is on: needs_reauth is raised by the group's owner only")
 	}
 	rivian.SetWSReconnectObserver(func(reason string) { appMetrics.RivianWSReconnects.WithLabelValues(reason).Inc() })
+	rivian.SetBadTimestampObserver(func(topic, model string) { appMetrics.RivianBadTimestamp.WithLabelValues(topic, model).Inc() })
 	if err := permitEnforceEnvError(os.Getenv); err != nil {
 		logger.Error(err.Error())
 		os.Exit(1)
