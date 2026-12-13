@@ -113,7 +113,7 @@ func (c *LiveClient) acquireMux(ctx context.Context) (*wsMux, error) {
 		c.muxMu.Unlock()
 		return nil, err
 	}
-	dialCtx, cancelDial := context.WithTimeout(ctx, wsDialTimeout)
+	dialCtx, cancelDial := context.WithTimeout(ctx, wsDialTimeout.Load())
 	conn, dialResp, err := websocket.Dial(dialCtx, c.wsURL(), c.wsDialOptions())
 	cancelDial()
 	if err != nil {
@@ -480,7 +480,7 @@ func (c *LiveClient) wsURL() string {
 
 // Bounds on opening the shared socket. Variables so tests can shorten them.
 var (
-	wsDialTimeout      = 15 * time.Second
+	wsDialTimeout      = newTunable(15 * time.Second)
 	wsInitWriteTimeout = 10 * time.Second
 )
 

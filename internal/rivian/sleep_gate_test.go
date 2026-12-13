@@ -58,9 +58,10 @@ func (s *syncBuffer) String() string {
 
 func newGateHarness(t *testing.T, safe bool) *gateHarness {
 	t.Helper()
-	oldTick, oldMax := sleepGateTick, failedSleepMax
-	sleepGateTick, failedSleepMax = 2*time.Millisecond, 200*time.Millisecond
-	t.Cleanup(func() { sleepGateTick, failedSleepMax = oldTick, oldMax })
+	oldTick, oldMax := sleepGateTick.Load(), failedSleepMax
+	sleepGateTick.Store(2 * time.Millisecond)
+	failedSleepMax = 200 * time.Millisecond
+	t.Cleanup(func() { sleepGateTick.Store(oldTick); failedSleepMax = oldMax })
 
 	logs := &syncBuffer{}
 	h := &gateHarness{

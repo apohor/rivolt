@@ -59,7 +59,7 @@ var (
 	// sleepGateTick is how often the gate samples the cached power
 	// state. The car's own wake follows sleep by ~10 s in the failure
 	// case, so a 1 s tick parks subscriptions well inside that window.
-	sleepGateTick = time.Second
+	sleepGateTick = newTunable(time.Second)
 )
 
 // SetSleepSafe installs the per-vehicle sleep-safe check (normally
@@ -111,7 +111,7 @@ func (m *StateMonitor) sleepGate(ctx context.Context, vehicleID string, startAwa
 		failures     []time.Time
 		lastLoopWarn time.Time
 	)
-	t := time.NewTicker(sleepGateTick)
+	t := time.NewTicker(sleepGateTick.Load())
 	defer t.Stop()
 	for {
 		var now time.Time

@@ -20,9 +20,9 @@ import (
 
 // pxNextCaptureUntil ends the capture: the topics leave the subscription
 // at the first reconnect after it, and their frames stop being logged.
-var pxNextCaptureUntil = time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+var pxNextCaptureUntil = newTunable(time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC))
 
-func pxNextCapturing(now time.Time) bool { return now.Before(pxNextCaptureUntil) }
+func pxNextCapturing(now time.Time) bool { return now.Before(pxNextCaptureUntil.Load()) }
 
 // pxNextSpec is how one topic is logged.
 type pxNextSpec struct {

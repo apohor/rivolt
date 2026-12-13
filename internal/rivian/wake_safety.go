@@ -55,7 +55,7 @@ type WakeSafety struct {
 
 // holdPollTick is how often a hold re-reads the cache and the switch.
 // A var so tests can shrink it.
-var holdPollTick = time.Second
+var holdPollTick = newTunable(time.Second)
 
 // movedMi is how far the odometer may move during a hold before it
 // counts as the car having driven (a REST odometer is whole-ish km).
@@ -188,7 +188,7 @@ func (m *StateMonitor) holdWhileAsleep(ctx context.Context, vehicleID string, ws
 	}
 	defer end()
 
-	poll := time.NewTicker(holdPollTick)
+	poll := time.NewTicker(holdPollTick.Load())
 	defer poll.Stop()
 	check := time.NewTimer(ws.HoldCheckEvery)
 	defer check.Stop()
@@ -247,7 +247,7 @@ func (m *StateMonitor) holdWhileAsleep(ctx context.Context, vehicleID string, ws
 var (
 	restQuietMaxQuiet   = 6 * time.Hour
 	restQuietMaxSilence = 30 * time.Minute
-	restQuietNow        = time.Now
+	restQuietNow        = newTunable(time.Now)
 )
 
 // restQuiet decides switch (d) for a REST call (reason says which) to
@@ -260,7 +260,7 @@ func (m *StateMonitor) restQuiet(vehicleID, reason string) (skip bool, callReaso
 		return false, reason
 	}
 	ps, _ := m.cachedPowerState(vehicleID)
-	now := restQuietNow()
+	now := restQuietNow.Load()()
 	m.mu.Lock()
 	if ps != "sleep" {
 		delete(m.restQuietSince, vehicleID)
@@ -342,7 +342,7 @@ func (m *StateMonitor) restState(ctx context.Context, vehicleID, reason, site st
 
 // restWakePoll is how often periodicRefresh's wait checks for a wake
 // under rest_quiet. A var so tests can shrink it.
-var restWakePoll = 2 * time.Second
+var restWakePoll = newTunable(2 * time.Second)
 
 // waitRefresh waits out one periodicRefresh interval. Under rest_quiet
 // it ends early when the car goes from asleep to awake, so the first
@@ -352,7 +352,7 @@ var restWakePoll = 2 * time.Second
 func (m *StateMonitor) waitRefresh(ctx context.Context, vehicleID string, interval time.Duration) bool {
 	timer := time.NewTimer(interval)
 	defer timer.Stop()
-	poll := time.NewTicker(restWakePoll)
+	poll := time.NewTicker(restWakePoll.Load())
 	defer poll.Stop()
 	ps, _ := m.cachedPowerState(vehicleID)
 	wasAsleep := ps == "sleep"

@@ -228,7 +228,7 @@ func (m *StateMonitor) noteListedLocked(vehicles []Vehicle) {
 
 // feedListingRetry is how often a follower whose vehicles list has not been read yet asks for it again; refreshVehicleInfoIfStale
 // makes the call only when no read succeeded within vehicleInfoMaxAge, so once the list is known this costs nothing.
-var feedListingRetry = time.Minute
+var feedListingRetry = newTunable(time.Minute)
 
 // EnsureFed makes this monitor record vehicleID from src's stream, which runs as long as srcRun (src's own subscription) does. It is
 // a no-op when this monitor already runs vehicleID, fed or its own. Returns whether a fed run was started.
@@ -293,7 +293,7 @@ func (m *StateMonitor) runFeed(ctx context.Context, cancel context.CancelFunc, v
 		m.mu.Unlock()
 	}
 
-	check := time.NewTicker(feedListingRetry)
+	check := time.NewTicker(feedListingRetry.Load())
 	defer check.Stop()
 	var reported int64
 	for {
@@ -358,7 +358,7 @@ func (m *StateMonitor) awaitListed(ctx context.Context, vehicleID string, srcRun
 			return listed
 		}
 		m.refreshListing(ctx, vehicleID)
-		t := time.NewTimer(feedListingRetry)
+		t := time.NewTimer(feedListingRetry.Load())
 		select {
 		case <-ctx.Done():
 			t.Stop()

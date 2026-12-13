@@ -14,9 +14,9 @@ import (
 // resumes once the flag clears — instead of the old behavior of
 // resubscribing into a 10-minute zombie WS every cycle.
 func TestWaitReauthClearParksUntilCleared(t *testing.T) {
-	old := reauthPollInterval
-	reauthPollInterval = 5 * time.Millisecond
-	t.Cleanup(func() { reauthPollInterval = old })
+	old := reauthPollInterval.Load()
+	reauthPollInterval.Store(5 * time.Millisecond)
+	t.Cleanup(func() { reauthPollInterval.Store(old) })
 
 	c := NewLive()
 	c.SetNeedsReauth(true, "session expired")
@@ -48,9 +48,9 @@ func TestWaitReauthClearParksUntilCleared(t *testing.T) {
 
 // A cancelled context (monitor shutdown) unparks and returns false.
 func TestWaitReauthClearHonorsContextCancel(t *testing.T) {
-	old := reauthPollInterval
-	reauthPollInterval = 5 * time.Millisecond
-	t.Cleanup(func() { reauthPollInterval = old })
+	old := reauthPollInterval.Load()
+	reauthPollInterval.Store(5 * time.Millisecond)
+	t.Cleanup(func() { reauthPollInterval.Store(old) })
 
 	c := NewLive()
 	c.SetNeedsReauth(true, "session expired")

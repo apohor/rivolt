@@ -68,9 +68,9 @@ func TestVehicleOfAndTopics(t *testing.T) {
 
 // The HTTP path notes every request, under its vehicle or the account.
 func TestLiveClientNotesRequests(t *testing.T) {
-	old := powerStateTimestamp
-	powerStateTimestamp = true
-	t.Cleanup(func() { powerStateTimestamp = old })
+	old := powerStateTimestamp.Load()
+	powerStateTimestamp.Store(true)
+	t.Cleanup(func() { powerStateTimestamp.Store(old) })
 	g := newStubGateway(t)
 	c := NewLive().WithEndpoint(g.srv.URL)
 	ctx := context.Background()
@@ -233,9 +233,9 @@ func TestPutCacheStampsWakeFrames(t *testing.T) {
 
 // The sleep gate emits the attribution line when a sleep ends.
 func TestSleepGateLogsWakeAttribution(t *testing.T) {
-	old := sleepGateTick
-	sleepGateTick = time.Millisecond
-	t.Cleanup(func() { sleepGateTick = old })
+	old := sleepGateTick.Load()
+	sleepGateTick.Store(time.Millisecond)
+	t.Cleanup(func() { sleepGateTick.Store(old) })
 	logs := &syncBuffer{}
 	c := NewLive()
 	c.noteAction("veh-1", "subscribe", "VehicleState", "")
@@ -267,15 +267,15 @@ func TestSleepGateLogsWakeAttribution(t *testing.T) {
 }
 
 func TestPowerStateTimestampSwitch(t *testing.T) {
-	old := powerStateTimestamp
-	t.Cleanup(func() { powerStateTimestamp = old })
-	powerStateTimestamp = false
+	old := powerStateTimestamp.Load()
+	t.Cleanup(func() { powerStateTimestamp.Store(old) })
+	powerStateTimestamp.Store(false)
 	for _, q := range []string{qVehicleState, qVehicleStateSubscription} {
 		if withPowerStateTS(q) != q || !strings.Contains(q, "powerState { value }") {
 			t.Error("switch off must leave the queries exactly as they were")
 		}
 	}
-	powerStateTimestamp = true
+	powerStateTimestamp.Store(true)
 	for _, q := range []string{qVehicleState, qVehicleStateSubscription} {
 		if got := withPowerStateTS(q); strings.Count(got, "powerState { timeStamp value }") != 1 {
 			t.Errorf("switch on:\n%s", got)

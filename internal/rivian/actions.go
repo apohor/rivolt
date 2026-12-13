@@ -31,10 +31,10 @@ import (
 // preview: Rivian's other vehicleState fields carry one, but an invalid
 // selection would fail the whole vehicleState query. Without it, the
 // anchor is the Parallax power.state frame time or when we saw it.
-var powerStateTimestamp = ParseBoolEnv(os.Getenv("RIVOLT_POWER_STATE_TIMESTAMP"))
+var powerStateTimestamp = newTunable(ParseBoolEnv(os.Getenv("RIVOLT_POWER_STATE_TIMESTAMP")))
 
 func withPowerStateTS(q string) string {
-	if !powerStateTimestamp {
+	if !powerStateTimestamp.Load() {
 		return q
 	}
 	return strings.Replace(q, "powerState { value }", "powerState { timeStamp value }", 1)

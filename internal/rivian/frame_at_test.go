@@ -64,9 +64,9 @@ func TestVehicleStateFrameAt(t *testing.T) {
 
 // The cache never carries the field: only the published copy does.
 func TestPublisherAddsFrameAtToTheSnapshotOnly(t *testing.T) {
-	old := liveStateSnapshotInterval
-	liveStateSnapshotInterval = time.Millisecond
-	t.Cleanup(func() { liveStateSnapshotInterval = old })
+	old := liveStateSnapshotInterval.Load()
+	liveStateSnapshotInterval.Store(time.Millisecond)
+	t.Cleanup(func() { liveStateSnapshotInterval.Store(old) })
 	store := newMemLiveStateStore()
 	m := NewStateMonitor(nil, nil)
 	m.SetLiveStateStore(store)

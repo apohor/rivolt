@@ -113,9 +113,9 @@ func TestFollowerNotInItsRivianListRecordsNothing(t *testing.T) {
 	}
 
 	// Listed at first, then a refreshed list without it: the fed run ends.
-	old := feedListingRetry
-	feedListingRetry = 10 * time.Millisecond
-	t.Cleanup(func() { feedListingRetry = old })
+	old := feedListingRetry.Load()
+	feedListingRetry.Store(10 * time.Millisecond)
+	t.Cleanup(func() { feedListingRetry.Store(old) })
 	listed(fol, "v1")
 	fol.EnsureFed("v1", src, srcRun)
 	waitFor(t, "the follower to subscribe", func() bool { return src.feeds.followers("v1") == 1 })
@@ -188,9 +188,9 @@ func TestFeedNeverBlocksTheStreamingMonitor(t *testing.T) {
 // recording instead of trusting a list that may predate the truck's sale.
 func TestFollowerStopsWhenItsListGoesStale(t *testing.T) {
 	src, fol, srcRun, _ := sharedPair(t)
-	old := feedListingRetry
-	feedListingRetry = 10 * time.Millisecond
-	t.Cleanup(func() { feedListingRetry = old })
+	old := feedListingRetry.Load()
+	feedListingRetry.Store(10 * time.Millisecond)
+	t.Cleanup(func() { feedListingRetry.Store(old) })
 	var mu sync.Mutex
 	now := time.Now()
 	fol.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
