@@ -111,7 +111,7 @@ func (c *LiveClient) SubscribeChargingSession(ctx context.Context, vehicleID str
 		if errors.Is(err, errWSUnauthenticated) {
 			return err
 		}
-		wait := bo.next()
+		wait := bo.nextAfter(err)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
