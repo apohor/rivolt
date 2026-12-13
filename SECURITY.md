@@ -7,7 +7,7 @@ If you discover a security vulnerability in Rivolt, please report it privately.
 Two channels — pick whichever is easier:
 
 - **GitHub Security Advisory** (preferred):
-  <https://github.com/apohor/rivolt/security/advisories/new> —
+  <https://github.com/0dthq/rivolt/security/advisories/new> —
   opens a private channel with the maintainer.
 - **Email:** `support@rivolt.dev` (subject line prefix:
   `[rivolt-security]`).
@@ -31,8 +31,8 @@ user data or vehicle credentials.
 In scope:
 
 - **rivolt.dev** and **preview.rivolt.dev** (the hosted instances)
-- The `apohor/rivolt` and `apohor/rivolt-infra` repositories
-- Any container image published to `ghcr.io/apohor/rivolt`
+- The `0dthq/rivolt` and `0dthq/rivolt-infra` repositories
+- Any container image published to `ghcr.io/0dthq/rivolt`
 
 Out of scope:
 
