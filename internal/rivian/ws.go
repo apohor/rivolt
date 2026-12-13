@@ -239,7 +239,7 @@ func (c *LiveClient) runSubscription(ctx context.Context, vehicleID, userTok str
 			for _, e := range payload.Errors {
 				msgs = append(msgs, e.Message)
 			}
-			return &wsTextError{kind: "ws subscription error", text: strings.Join(msgs, "; ")}
+			return &wsTextError{kind: "ws subscription error", text: strings.Join(msgs, "; "), code: gqlErrCode(payload.Errors)}
 		}
 		cb(stateFromVehicleStateData(vehicleID, payload.Data))
 		return nil

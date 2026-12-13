@@ -181,6 +181,9 @@ func Describe(err error) string {
 	// A frame from the server that carried text: only the kind of frame, never the payload.
 	var wte *wsTextError
 	if errors.As(err, &wte) {
+		if wte.code != "" {
+			return fmt.Sprintf("%s code=%q", wte.kind, wte.code)
+		}
 		return wte.kind
 	}
 	var de *wsDialError
@@ -227,7 +230,32 @@ func rootCause(err error) error {
 type wsTextError struct {
 	kind string
 	text string
-	base error // optional sentinel that errors.Is must keep matching
+	code string // GraphQL extensions.code of the first error that carried one; a classification, never message text
+	base error  // optional sentinel that errors.Is must keep matching
+}
+
+// gqlErrCode returns the first extensions.code in errs, reduced to a short
+// identifier: it stops at the first character that is not a letter, digit,
+// "_" or "-" (so a code with a space or other text keeps only its first word)
+// and at 40 characters. A server-chosen string that is itself one long token
+// still passes, so this bounds the shape of the field, not what Rivian sends.
+func gqlErrCode(errs []graphQLError) string {
+	for _, e := range errs {
+		if c := e.Extensions.Code; c != "" {
+			out := make([]rune, 0, len(c))
+			for _, r := range c {
+				if len(out) == 40 {
+					break
+				}
+				if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-') {
+					break
+				}
+				out = append(out, r)
+			}
+			return string(out)
+		}
+	}
+	return ""
 }
 
 func (e *wsTextError) Error() string { return e.kind + ": " + e.text }
