@@ -92,7 +92,7 @@ final class HomeLocationModel {
             return
         }
         let done = position.staleFix(now: now).map { "Home set to where the truck was last seen, \($0.formatted(date: .abbreviated, time: .shortened))." } ?? "Home set to where the truck is."
-        await write(source: source, body: HomeLocationBody(set: true, latitude: c.latitude, longitude: c.longitude, label: "Home", address: nil, source: "coordinates"),
+        await write(source: source, body: HomeLocationBody(set: true, latitude: c.latitude, longitude: c.longitude, label: "Home", address: nil, source: "truck"),
                     done: done)
     }
 

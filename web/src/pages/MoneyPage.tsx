@@ -126,10 +126,9 @@ export default function MoneyPage() {
   const chargesQ = useQuery({ ...chargesAllQuery(), enabled: (toConfirmN ?? 0) > 0 });
   const confirmCharges = (chargesQ.data ?? []).filter((c) => isOpenNetworkState(c.network_state));
 
-  // Preview-only (design key first_screen): while the home rate is the setup's state-average default, home-rate prices read as estimates.
-  const setupOn = useDesignPreview("first_screen");
-  const chargingQ = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: setupOn && !inDemo() });
-  const homeRateEstimated = setupOn && chargingQ.data?.home_price_source === "state_average";
+  // While the home rate is the setup's state-average default, home-rate prices read as estimates.
+  const chargingQ = useQuery({ queryKey: ["charging-settings"], queryFn: () => backend.getChargingSettings(), staleTime: 60_000, retry: 0, enabled: !inDemo() });
+  const homeRateEstimated = chargingQ.data?.home_price_source === "state_average";
 
   const m = monthQ.data?.data;
   const isSample = monthQ.data?.source === "fixture";

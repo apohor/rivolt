@@ -7,6 +7,8 @@ const SHOTS = path.join(process.cwd(), "e2e", "__screenshots__");
 
 async function open(page: import("@playwright/test").Page, opts: { rate?: number; lease?: boolean; history?: boolean } = {}) {
   await stubApi(page);
+  // The first-run setup sheet has its own spec (setup-sheet.pw.ts); here the checklist card is the subject.
+  await page.addInitScript(() => localStorage.setItem("rivolt.setup.dismissed", "1"));
   const { rate = 0, lease = false, history = false } = opts;
   if (!history) {
     await page.route("**/api/drives*", (r) => (r.request().url().includes("/api/drives/") ? r.fallback() : r.fulfill({ json: [] })));

@@ -38,7 +38,6 @@ import { WindowPicker } from "../components/WindowPicker";
 import { VehiclePicker } from "../components/VehiclePicker";
 import { useSelectedVehicle } from "../lib/selectedVehicle";
 import NowCard, { NowCardSkeleton } from "../components/NowCard";
-import { useDesignPreview } from "../lib/config";
 
 // Shown once, to an account still missing a home or a home rate, on preview: keep it out of the initial bundle.
 const SetupSheet = lazy(() => import("../components/SetupSheet").then((m) => ({ default: m.SetupGate })));
@@ -47,9 +46,7 @@ export default function HomePage() {
   const [win, setWin] = useState<WindowKey>("30d");
   // The calendar scope (Week/Month/Year/All/Custom).
   const [period, setPeriod] = usePeriod();
-  // The first-run setup sheet (preview only, design key first_screen): once for a connected truck, until it is finished or closed.
-  const setupOn = useDesignPreview("first_screen");
-  const signupV2 = useDesignPreview("signup_v2");
+  // The first-run setup sheet: once for a connected truck that still has a home or a home rate to set, until it is finished or closed.
   const [setupClosed, setSetupClosed] = useState(setupDismissed);
   const baseRange = useMemo(() => periodRange(period), [period]);
   const {
@@ -106,7 +103,7 @@ export default function HomePage() {
     staleTime: 30_000,
     retry: 1,
   });
-  const setupWanted = setupOn && !setupClosed && !inDemo() && !!rivianStatus.data?.authenticated;
+  const setupWanted = !setupClosed && !inDemo() && !!rivianStatus.data?.authenticated;
   const vehicles = useQuery({
     queryKey: ["rivian", "vehicles"],
     queryFn: () => backend.vehicles(),
@@ -316,8 +313,8 @@ export default function HomePage() {
           <SetupSheet vehicleID={activeVehicleID} onClose={() => setSetupClosed(true)} />
         </Suspense>
       )}
-      {/* signup_v2: the setup sheet asks the same things (home, price, alerts), so the checklist waits until it is done or skipped. */}
-      {historyEmpty && !inDemo() && activeVehicleID && !(signupV2 && setupWanted) && <FirstDayCard vehicleID={activeVehicleID} />}
+      {/* The setup sheet asks the same things (home, price, alerts), so the checklist waits until it is done or skipped. */}
+      {historyEmpty && !inDemo() && activeVehicleID && !setupWanted && <FirstDayCard vehicleID={activeVehicleID} />}
       {historyEmpty && <ElectraFiImportHint />}
       <PageHeader
         title="Now"

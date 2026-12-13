@@ -83,6 +83,16 @@ final class FixtureURLProtocol: URLProtocol {
         case ("GET", "/api/maps/forecast-radar/hours") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast-long"): return "forecast_hours_long"
         case ("GET", "/api/trips/saved") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast-long"): return "trip_saved_list_long"
         case ("GET", "/api/maps/forecast-radar/hours") where ProcessInfo.processInfo.arguments.contains("-uitest-forecast"): return "forecast_hours"
+        // The first-run setup sheet (`-uitest-setup`): an account with no home and no rate, a truck with a fix, the geocoder's place and the state average.
+        // A set answers with the saved thing; the sheet shows the server's own answer. `-uitest-setup-home-set` starts with the home already saved.
+        case ("GET", "/api/settings/home-location") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"):
+            return ProcessInfo.processInfo.arguments.contains("-uitest-setup-home-set") ? "setup_home_set" : "setup_home_unset"
+        case ("PUT", "/api/settings/home-location") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"): return "setup_home_set"
+        case ("GET", "/api/settings/charging") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"): return "setup_rates_unset"
+        case ("PATCH", "/api/settings/charging") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"): return "setup_rates_state"
+        case ("POST", "/api/settings/home-location/place") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"): return "setup_place"
+        case ("GET", "/api/settings/charging/state-price") where ProcessInfo.processInfo.arguments.contains("-uitest-setup"): return "setup_state_price"
+        case ("GET", _) where ProcessInfo.processInfo.arguments.contains("-uitest-setup") && path.hasPrefix("/api/state/"): return "setup_truck_state"
         case ("GET", "/api/auth/me"): return ProcessInfo.processInfo.arguments.contains("-uitest-planner-gated") ? (Self.boughtPro ? (ProcessInfo.processInfo.arguments.contains("-uitest-fake-purchase") ? "me_plan_subscriber_apple" : "me_plan_subscriber") : "me_plan_free_planner_pro") : "me"
         case ("GET", "/api/vehicles"): return "vehicles"
         case ("GET", "/api/trips/saved"): return "trip_saved_list"

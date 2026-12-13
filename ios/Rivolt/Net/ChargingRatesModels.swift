@@ -7,6 +7,8 @@ struct ChargingRates: Decodable, Equatable {
     /// 0 means "not set": charges Rivian reports as free are not priced.
     let homePricePerKwh: Double
     let homeCurrency: String
+    /// "state_average" (the setup sheet's estimate), "user" or empty (no rate set); nil from a server that predates it.
+    var homePriceSource: String? = nil
     /// The trip planner's gas-equivalent inputs; 0 or absent hides the chip.
     var gasPricePerGallon: Double? = nil
     var comparisonMpg: Double? = nil
@@ -19,4 +21,6 @@ struct ChargingRatesPatch: Encodable, Equatable {
     var homeCurrency: String?
     var gasPricePerGallon: Double?
     var comparisonMpg: Double?
+    /// Only with `homePricePerKwh`: "state_average" when the rate is the setup sheet's default. Left out, the rate is the person's own.
+    var homePriceSource: String?
 }

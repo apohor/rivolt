@@ -136,7 +136,7 @@ final class EssentialSettingsTests: XCTestCase {
         let m = HomeLocationModel()
         await m.setHomeToTruck(source: src, vehicleID: "v")
         XCTAssertEqual(src.puts.first?.latitude, 45.52)
-        XCTAssertEqual(src.puts.first?.source, "coordinates")
+        XCTAssertEqual(src.puts.first?.source, "truck")
         // A fix an hour or more old is said so; a never-set fix time (year 1) is no fix.
         let old = FakeSource()
         old.position = TruckPosition(latitude: 45.52, longitude: -122.68, locationFixAt: Date(timeIntervalSince1970: 1_800_000_000 - 7200))
