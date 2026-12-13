@@ -240,6 +240,8 @@ type Metrics struct {
 	SessionRehydrateTotal *prometheus.CounterVec
 	// SessionSplitTotal counts drives and charges split in two by a takeover that lost the open session (SessionRehydrateTotal source fresh).
 	SessionSplitTotal *prometheus.CounterVec
+	// SessionGhostTotal counts drives a takeover opened on a stale gear that closed within seconds without moving (not splits), by kind (drive).
+	SessionGhostTotal *prometheus.CounterVec
 	// CloseHooksFiredTotal counts drive and charge close hooks that fired (past the once-per-session and replay gates), by type (drive, charge):
 	// the denominator for outbox shadow parity (rivolt_outbox_inserted_total{kind="close_hook"}).
 	CloseHooksFiredTotal *prometheus.CounterVec
@@ -721,6 +723,10 @@ func New() *Metrics {
 		SessionSplitTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_session_split_total",
 			Help: "Drives and charges split in two because a takeover lost the open session, by kind (drive, charge).",
+		}, []string{"kind"}),
+		SessionGhostTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "rivolt_session_ghost_total",
+			Help: "Drives a takeover opened on a stale gear that closed within seconds without moving, by kind (drive).",
 		}, []string{"kind"}),
 		CloseHooksFiredTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "rivolt_close_hooks_fired_total",
@@ -1360,6 +1366,7 @@ func New() *Metrics {
 		m.RolloutHandoffsTotal,
 		m.SessionRehydrateTotal,
 		m.SessionSplitTotal,
+		m.SessionGhostTotal,
 		m.CloseHooksFiredTotal,
 		m.Accounts,
 		m.PayingTwice,
@@ -1617,6 +1624,7 @@ func New() *Metrics {
 	}
 	for _, kind := range []string{"drive", "charge"} {
 		m.SessionSplitTotal.WithLabelValues(kind).Add(0)
+		m.SessionGhostTotal.WithLabelValues(kind).Add(0)
 		m.CloseHooksFiredTotal.WithLabelValues(kind).Add(0)
 		for _, source := range []string{"snapshot", "db", "fresh"} {
 			m.SessionRehydrateTotal.WithLabelValues(kind, source).Add(0)
