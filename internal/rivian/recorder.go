@@ -2841,6 +2841,7 @@ func (m *StateMonitor) seedGearOnly(curr *State, s *liveSessions) bool {
 	if _, at := m.lastParallaxGear(curr.VehicleID); !at.IsZero() && !at.Before(s.takeover.at) {
 		return false
 	}
+	s.takeover.held = true
 	if !s.takeover.seedGearLogged {
 		s.takeover.seedGearLogged = true
 		m.logger.Info("takeover: driving gear from the REST seed alone, not opening a drive until a live gear frame or motion",

@@ -324,9 +324,9 @@ func TestRolloutGhostIsNotASplit(t *testing.T) {
 		return 360 * time.Millisecond, 0, true
 	}
 	m.applyVehicleStatePush(ctx, rolloutVID, driveFrame(6))
-	got := ev.waitFor(t, 1)
+	ev.waitFor(t, 1)
 	time.Sleep(50 * time.Millisecond)
-	got = ev.list()
+	got := ev.list()
 	if len(got) != 1 || got[0] != "ghost/drive/" {
 		t.Fatalf("events %v, want only ghost/drive/", got)
 	}
@@ -344,5 +344,28 @@ func TestRolloutRealDriveStaysASplit(t *testing.T) {
 	got := ev.waitFor(t, 2)
 	if len(got) != 2 || got[1] != "split/drive/" {
 		t.Fatalf("events %v, want rehydrate/drive/fresh then split/drive/", got)
+	}
+}
+
+// The first read of the takeover is a live frame, not the held seed frame: seed D, live P, then a real drive a minute later is no split.
+func TestTakeoverHeldSeedFrameIsNoFirstRead(t *testing.T) {
+	ctx := context.Background()
+	ev := &rolloutEvents{}
+	m := rolloutMonitor(newMemLiveStateStore(), ev, func() (time.Time, bool) { return rolloutAt.Add(4 * time.Minute), true })
+	m.parallaxDriveDynamics = true
+	m.applyVehicleStatePush(ctx, rolloutVID, seedGearFrame(6))
+	park := seedGearFrame(6)
+	park.Gear = "P"
+	m.applyVehicleStatePush(ctx, rolloutVID, park)
+	m.mu.Lock()
+	m.lastPxGear[rolloutVID], m.lastPxGearAt[rolloutVID] = "D", m.clock()
+	m.mu.Unlock()
+	m.applyVehicleStatePush(ctx, rolloutVID, driveFrame(7))
+	if rolloutOpenDrive(m) == nil {
+		t.Fatal("the new drive did not open")
+	}
+	time.Sleep(100 * time.Millisecond)
+	if got := ev.list(); len(got) != 0 {
+		t.Fatalf("events %v, want none: a drive that began after the parked read is not a split", got)
 	}
 }

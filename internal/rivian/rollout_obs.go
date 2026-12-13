@@ -53,6 +53,7 @@ type takeoverTrack struct {
 	driveIdleFirst           bool // it read parked: whatever drive opens later began after the hand-off
 	chargeIdleFirst          bool // it read not charging: likewise for a charge
 	seedGearLogged           bool // the seed-gear hold was logged once for this ownership
+	held                     bool // the frame being processed was held by the seed-gear guard: it is no reading of what the vehicle is doing
 }
 
 // SetRolloutObserver wires the takeover counters: fn(event, kind, source) with event RolloutRehydrate (source snapshot, db or fresh) or
@@ -115,7 +116,9 @@ func (m *StateMonitor) noteTakeover(vehicleID string, sess *liveSessions, curr *
 	// (gear P) or not charging then, that starts one later, began a new drive or charge, however soon after the acquire: not a split. A
 	// frame with no gear or charger state yet (a push merged into an empty State) reads as nothing and waits for the next one. A stale
 	// seed replaying P mid-drive can still hide a split; that costs the metric only.
-	if !t.driveRead && (sess.drive != nil || strings.TrimSpace(curr.Gear) != "") {
+	held := t.held
+	t.held = false
+	if !t.driveRead && !held && (sess.drive != nil || strings.TrimSpace(curr.Gear) != "") {
 		t.driveRead = true
 		t.driveIdleFirst = sess.drive == nil && strings.EqualFold(strings.TrimSpace(curr.Gear), "P")
 	}
@@ -180,16 +183,11 @@ func (m *StateMonitor) ownDriveSpan(ctx context.Context, vehicleID, id string) (
 	if m.drivesStore == nil {
 		return 0, 0, false
 	}
-	rows, err := m.drivesStore.ListRecentForVehicle(ctx, vehicleID, 3, false)
+	dur, miles, ok, err := m.drivesStore.ClosedSpan(ctx, id)
 	if err != nil {
 		return 0, 0, false
 	}
-	for _, r := range rows {
-		if r.ID == id {
-			return r.EndedAt.Sub(r.StartedAt), r.DistanceMi, true
-		}
-	}
-	return 0, 0, false
+	return dur, miles, ok
 }
 
 // previousSessionEnd is the end of the newest stored row of kind for the vehicle other than the session with the given id.

@@ -734,6 +734,25 @@ const locationUnavailableSQL = `COALESCE((d.metadata->>'location_unavailable')::
 // openDriveMaxAge bounds how old an open live drive may be and still be offered for resumption.
 const openDriveMaxAge = 24 * time.Hour
 
+// ClosedSpan is how long the stored drive with this external id lasted and how far it went, once the recorder has closed it. ok is false for
+// a drive the user does not have, or one still open: the takeover split check reads a new drive back with it, and the list hides rows under a
+// minute, so it cannot use ListRecentForVehicle.
+func (s *Store) ClosedSpan(ctx context.Context, externalID string) (dur time.Duration, miles float64, ok bool, err error) {
+	var startedAt, endedAt time.Time
+	err = s.db.QueryRowContext(ctx, `
+		SELECT d.started_at, d.ended_at, COALESCE(d.distance_mi,0)
+		  FROM drives d
+		 WHERE d.user_id = $1 AND d.external_id = $2 AND COALESCE(d.metadata->>'open','') <> 'true'
+		 ORDER BY d.started_at DESC LIMIT 1`, s.userID, externalID).Scan(&startedAt, &endedAt, &miles)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, err
+	}
+	return endedAt.Sub(startedAt), miles, true, nil
+}
+
 // LatestOpenLive returns the vehicle's most recent live drive that the recorder left open (not closed by it), or nil. The recorder decides
 // whether the next driving frame continues it (how long ago it was last written, how far the odometer moved).
 func (s *Store) LatestOpenLive(ctx context.Context, rivianVehicleID string) (*Drive, error) {
