@@ -327,8 +327,8 @@ func TestRolloutGhostIsNotASplit(t *testing.T) {
 	ev.waitFor(t, 1)
 	time.Sleep(50 * time.Millisecond)
 	got := ev.list()
-	if len(got) != 1 || got[0] != "ghost/drive/" {
-		t.Fatalf("events %v, want only ghost/drive/", got)
+	if len(got) != 1 || got[0] != "ghost/drive/takeover" {
+		t.Fatalf("events %v, want only ghost/drive/takeover", got)
 	}
 }
 
