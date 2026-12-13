@@ -68,6 +68,8 @@ struct AppShell: View {
         // Back in front after the account-deletion page: has the account gone? (Nothing happens unless the person went there.)
         .onChange(of: scenePhase) { _, new in
             guard new == .active else { return }
+            // A new day in the foreground counts toward the rating prompt's separate-days gate.
+            state.recordAppOpenedDay()
             Task { await state.recheckAfterDeletion() }
             // Back in front: the preview keys again (one call), so a session that missed them at launch catches up.
             Task { await state.refreshDesignPreview(retries: false) }
