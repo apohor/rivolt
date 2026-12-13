@@ -2,6 +2,7 @@ package rivian
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 	"time"
@@ -102,5 +103,35 @@ func TestGnssFixTimeEnvelopeFirst(t *testing.T) {
 		if got := tc.g.fixTime(now); !got.Equal(tc.want) {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// The envelope timestamp of a gnss subscription frame is read as epoch ms from a JSON number or a quoted integer; null, empty and decimals read as
+// none (the fallback to field 10 then applies). Without the read in the subscription the envelope time never reaches the fix.
+func TestEnvelopeMsParse(t *testing.T) {
+	for _, tc := range []struct {
+		raw  string
+		want int64
+	}{
+		{`1776985190047`, 1776985190047},
+		{`"1776985190047"`, 1776985190047},
+		{`null`, 0},
+		{``, 0},
+		{`""`, 0},
+		{`1776985190.047`, 0},
+		{`1.776985190047e12`, 0},
+		{`"abc"`, 0},
+	} {
+		if got := envelopeMs(json.RawMessage(tc.raw)); got != tc.want {
+			t.Errorf("%q: %d, want %d", tc.raw, got, tc.want)
+		}
+	}
+	// And through the frame shape the subscription decodes.
+	var p parallaxNext
+	if err := json.Unmarshal([]byte(`{"data":{"parallaxMessages":{"rvm":"dynamics.vehicle.gnss","payload":"x","timestamp":1776985190047}}}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if got := envelopeMs(p.Data.ParallaxMessages.Timestamp); got != 1776985190047 {
+		t.Errorf("frame envelope = %d", got)
 	}
 }

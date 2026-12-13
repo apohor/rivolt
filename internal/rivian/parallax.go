@@ -130,6 +130,16 @@ func (g *DynamicsGNSS) fixTime(now time.Time) time.Time {
 	return gnssFixTime(g.TimestampMs, now)
 }
 
+// envelopeMs reads a ParallaxMessages envelope timestamp as epoch milliseconds: a JSON number or a quoted integer. Anything else (null,
+// empty, a decimal, an exponent) is zero, and the caller falls back to the payload's own time.
+func envelopeMs(raw json.RawMessage) int64 {
+	ts, err := strconv.ParseInt(strings.Trim(string(raw), `"`), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return ts
+}
+
 // gpsToUnixSeconds is what to add to a GPS-seconds reading (1980-01-06 epoch, 18 leap seconds not counted by UTC) to get unix seconds.
 const gpsToUnixSeconds = 315964782
 
@@ -379,9 +389,7 @@ func (c *LiveClient) SubscribeDynamicsGNSS(ctx context.Context, vehicleID string
 				return nil
 			}
 			if g, derr := decodeDynamicsGNSS(msg.Payload); derr == nil {
-				if ts, perr := strconv.ParseInt(strings.Trim(string(msg.Timestamp), `"`), 10, 64); perr == nil {
-					g.EnvelopeMs = ts
-				}
+				g.EnvelopeMs = envelopeMs(msg.Timestamp)
 				cb(g)
 			}
 			return nil
