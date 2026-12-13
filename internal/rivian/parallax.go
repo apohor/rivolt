@@ -325,7 +325,7 @@ func (c *LiveClient) SubscribeBatteryState(ctx context.Context, vehicleID string
 		if errors.Is(err, errWSUnauthenticated) {
 			return err
 		}
-		wait := bo.next()
+		wait := bo.nextAfter(err)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -392,7 +392,7 @@ func (c *LiveClient) SubscribeDynamicsGNSS(ctx context.Context, vehicleID string
 		if errors.Is(err, errWSUnauthenticated) {
 			return err
 		}
-		wait := bo.next()
+		wait := bo.nextAfter(err)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -1137,7 +1137,7 @@ func (c *LiveClient) SubscribeDriveDynamics(ctx context.Context, vehicleID strin
 			navOff = true
 			cb(DriveDynamicsFrame{NavRejected: true})
 		}
-		wait := bo.next()
+		wait := bo.nextAfter(err)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

@@ -64,3 +64,20 @@ func wsReconnectReason(nudged, watchdogKilled bool, frames int64, sessionDur tim
 	}
 	return WSReconnectClean
 }
+
+var wsPingObserver atomic.Pointer[func()]
+
+// SetWSPingObserver installs the rivolt_rivian_ws_pings_total hook (main, once, at boot; nil removes it).
+func SetWSPingObserver(fn func()) {
+	if fn == nil {
+		wsPingObserver.Store(nil)
+		return
+	}
+	wsPingObserver.Store(&fn)
+}
+
+func noteWSPing() {
+	if fn := wsPingObserver.Load(); fn != nil {
+		(*fn)()
+	}
+}

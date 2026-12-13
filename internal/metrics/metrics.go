@@ -117,6 +117,8 @@ type Metrics struct {
 	RivianRequestSeconds *prometheus.HistogramVec
 	// RivianWSReconnects counts vehicleState subscriptions opened again, by why (rivian.WSReconnectReasons). Created at 0.
 	RivianWSReconnects *prometheus.CounterVec
+	// RivianWSPings counts graphql-ws ping messages Rivian sent us (each is answered with a pong), to learn whether it sends any.
+	RivianWSPings prometheus.Counter
 	// RivianBadTimestamp counts frames whose device time was implausible (a unit mix-up) and was treated as unknown, by topic and model.
 	RivianBadTimestamp *prometheus.CounterVec
 	// RivianUnpermitted counts requests to Rivian that carried neither a fence token nor a holder marker (RIVOLT_RIVIAN_PERMIT=observe or
@@ -846,6 +848,10 @@ func New() *Metrics {
 			Name: "rivolt_rivian_bad_timestamp_total",
 			Help: "Parallax frames whose device time was implausible (before 2020 or over a day ahead) and was treated as unknown, by topic and model.",
 		}, []string{"topic", "model"}),
+		RivianWSPings: prometheus.NewCounter(prometheus.CounterOpts{
+			Name: "rivolt_rivian_ws_pings_total",
+			Help: "graphql-ws ping messages received from Rivian's gateway (answered with a pong).",
+		}),
 		ImportParseRejected: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "rivolt_import_parse_rejected_total",
 			Help: "History-import requests answered 503 because the pod was already parsing its limit of files.",
@@ -1385,6 +1391,7 @@ func New() *Metrics {
 		m.ReauthRaiseRefused,
 		m.ReauthRaiseAttempts,
 		m.RivianWSReconnects,
+		m.RivianWSPings,
 		m.RivianBadTimestamp,
 		m.RivianUnpermitted,
 		m.RivianScheduleReadTotal,
