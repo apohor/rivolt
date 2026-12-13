@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -85,6 +86,11 @@ type LiveDriveSnapshot struct {
 	// opened on motion through a stop, and ends it at its last movement. A snapshot from before these fields reads as a gear drive.
 	Gearless    bool      `json:"gearless,omitempty"`
 	LastMovedAt time.Time `json:"last_moved_at,omitempty"`
+	// Moved, GhostReason and GhostCounted mirror liveDrive's (ghost_drive.go): a drive handed over in its first seconds keeps knowing it
+	// showed speed, and why it would be a ghost. A snapshot from before these fields reads as never moved.
+	Moved        bool   `json:"moved,omitempty"`
+	GhostReason  string `json:"ghost_reason,omitempty"`
+	GhostCounted bool   `json:"ghost_counted,omitempty"`
 }
 
 // LiveChargeSnapshot mirrors liveCharge.
@@ -160,6 +166,7 @@ func (s *liveSessions) snapshot() LiveStateSnapshot {
 			TrailerLast: d.trailer.last, TrailerAt: d.trailer.lastAt,
 			Path: path, LocFixes: d.locFixes, LocKey: d.locKey, LastFixAt: d.lastFixAt,
 			Gearless: d.gearless, LastMovedAt: d.lastMovedAt,
+			Moved: d.moved, GhostReason: d.ghostReason, GhostCounted: d.ghostCount,
 		}
 	}
 	if s.charge != nil {
@@ -208,6 +215,7 @@ func liveSessionsFromSnapshot(snap LiveStateSnapshot) *liveSessions {
 			},
 			path: path, locFixes: d.LocFixes, locKey: d.LocKey, lastFixAt: restoredLastFixAt(d),
 			gearless: d.Gearless, lastMovedAt: d.LastMovedAt,
+			moved: d.Moved, ghostReason: d.GhostReason, ghostCount: d.GhostCounted, ghostFlag: new(atomic.Bool),
 		}
 	}
 	if snap.Charge != nil {

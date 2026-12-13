@@ -145,33 +145,43 @@ func TestGhostAtTakeoverIsCountedOnceNotASplit(t *testing.T) {
 	}
 }
 
-// A shift while plugged in (charge session open) leaves the charge alone: no charge write, same session.
+// A shift while plugged in, after the charge has finished, leaves the finished charge alone: no further charge write, no drive row.
 func TestGhostShiftWhilePluggedInLeavesTheChargeAlone(t *testing.T) {
 	r := newGhostRig(t)
 	r.push(chargeFrame(0), chargeFrame(1))
-	open := func() *liveCharge {
-		r.m.sessMu.Lock()
-		defer r.m.sessMu.Unlock()
-		return r.m.sessions[rolloutVID].charge
-	}
-	before := open()
-	if before == nil {
-		t.Fatal("no charge session opened")
-	}
+	done := ghostFrame(130, "P", 0, 30000)
+	done.ChargerState, done.ChargerStatus = "charging_complete", "chrgr_sts_connected_no_chrg"
+	r.push(done)
 	chargeWrites := r.count("charge_upsert")
+	if chargeWrites == 0 {
+		t.Fatal("the charge was never written: the test proves nothing")
+	}
 	plugged := func(sec int, gear string) *State {
 		f := ghostFrame(sec, gear, 0, 30000)
-		f.ChargerState, f.ChargerStatus = "charging_active", "chrgr_sts_connected_charging"
+		f.ChargerState, f.ChargerStatus = "charging_complete", "chrgr_sts_connected_no_chrg"
 		return f
 	}
-	r.push(plugged(130, "D"), plugged(131, "P"))
+	r.push(plugged(200, "D"), plugged(201, "D"), plugged(202, "P"))
 	if n := r.count("drive_upsert"); n != 0 {
-		t.Fatalf("%d drive writes for a shift while charging, want 0", n)
+		t.Fatalf("%d drive writes for a shift while plugged in, want 0", n)
 	}
-	if after := open(); after != before {
-		t.Fatal("the charge session was replaced by a gear shift")
+	if got := ghostEvents(r.ev); len(got) != 1 {
+		t.Fatalf("ghost events %v, want exactly one for the shift", got)
 	}
-	if n := r.count("charge_upsert"); n < chargeWrites {
-		t.Fatalf("charge writes went from %d to %d", chargeWrites, n)
+	if n := r.count("charge_upsert"); n != chargeWrites {
+		t.Fatalf("charge writes went from %d to %d across a gear shift", chargeWrites, n)
+	}
+}
+
+// A drive handed over in its first seconds keeps what it knew: that it showed speed, and why it would be a ghost.
+func TestGhostFieldsSurviveTheSnapshot(t *testing.T) {
+	s := &liveSessions{drive: &liveDrive{id: "d1", startedAt: rolloutAt, endAt: rolloutAt.Add(2 * time.Second), moved: true,
+		ghostReason: GhostStallGap, ghostCount: true}}
+	back := liveSessionsFromSnapshot(s.snapshot())
+	if d := back.drive; d == nil || !d.moved || d.ghostReason != GhostStallGap || !d.ghostCount || d.ghostFlag == nil {
+		t.Fatalf("restored drive %+v lost its ghost state", d)
+	}
+	if back.drive.noMotionGhost() {
+		t.Fatal("a drive that showed speed restored as a ghost")
 	}
 }
