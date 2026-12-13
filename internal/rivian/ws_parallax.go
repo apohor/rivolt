@@ -112,7 +112,7 @@ func (c *LiveClient) SubscribeParallaxCharging(ctx context.Context, vehicleID st
 		if errors.Is(err, errWSUnauthenticated) {
 			return err
 		}
-		wait := bo.next()
+		wait := bo.nextAfter(err)
 		select {
 		case <-ctx.Done():
 			return ctx.Err()

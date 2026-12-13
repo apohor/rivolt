@@ -1,9 +1,11 @@
 package rivian
 
 import (
-	"github.com/coder/websocket"
 	"math/rand"
+	"os"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 // Reconnect pacing for the WebSocket subscriptions.
@@ -70,13 +72,17 @@ func (b *reconnectBackoff) next() time.Duration {
 // reopens at once on it (delay 0); nothing on our side causes it.
 const wsTTLCloseCode websocket.StatusCode = 4420
 
+// fastTTLReopen is RIVOLT_WS_FAST_REOPEN (default off): reopen at once on a 4420 TTL close after a healthy session. Off, every close takes the
+// staircase's first step (1-2 s). Flipped on prod through values (GitOps) and measured there: preview has no live Rivian feed.
+var fastTTLReopen = ParseBoolEnv(os.Getenv("RIVOLT_WS_FAST_REOPEN"))
+
 func isTTLClose(err error) bool { return err != nil && websocket.CloseStatus(err) == wsTTLCloseCode }
 
-// nextAfter is next for a session that ended with err: a 4420 TTL close after a healthy session (healthySession or longer) reopens with
+// nextAfter is next for a session that ended with err (with RIVOLT_WS_FAST_REOPEN on): a 4420 TTL close after a healthy session (healthySession or longer) reopens with
 // no wait, as the app does, and starts the staircase from scratch. A 4420 on a socket that did not live that long is not the routine TTL
 // and takes the normal step up, so a server that closes right after the ack cannot make a hot loop. Every other error: next.
 func (b *reconnectBackoff) nextAfter(err error) time.Duration {
-	if isTTLClose(err) && !b.started.IsZero() && b.clock().Sub(b.started) >= healthySession {
+	if fastTTLReopen && isTTLClose(err) && !b.started.IsZero() && b.clock().Sub(b.started) >= healthySession {
 		b.attempt = 0
 		return 0
 	}

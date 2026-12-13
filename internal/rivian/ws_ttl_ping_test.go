@@ -18,6 +18,8 @@ func TestBackoffNextAfterTTLClose(t *testing.T) {
 	ttl := fmt.Errorf("ws read: %w", websocket.CloseError{Code: 4420, Reason: "Connection TTL expired"})
 	other := fmt.Errorf("ws read: %w", websocket.CloseError{Code: websocket.StatusTryAgainLater, Reason: "slow down"})
 	at := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	defer func(v bool) { fastTTLReopen = v }(fastTTLReopen)
+	fastTTLReopen = true
 	run := func(err error, lived time.Duration, attempt int) (time.Duration, int) {
 		b := reconnectBackoff{attempt: attempt}
 		b.now = func() time.Time { return at }
@@ -36,6 +38,10 @@ func TestBackoffNextAfterTTLClose(t *testing.T) {
 	}
 	if w, _ := run(nil, 3*time.Minute, 0); w < time.Second {
 		t.Errorf("a nil error waited %v", w)
+	}
+	fastTTLReopen = false
+	if w, _ := run(ttl, 3*time.Minute, 0); w < time.Second {
+		t.Errorf("flag off: a healthy 4420 waited %v, want the normal step", w)
 	}
 	if !isTTLClose(ttl) || isTTLClose(other) || isTTLClose(nil) {
 		t.Error("isTTLClose misclassifies")
