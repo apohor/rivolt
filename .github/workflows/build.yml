@@ -1730,12 +1730,10 @@ jobs:
     steps:
       # A one-hour token from the rivolt-infra GitHub App (contents:write on
       # 0dthq/rivolt-infra only), replacing the long-lived personal access
-      # token (owner N17). Until the App is configured (vars.RIVOLT_INFRA_APP_CLIENT_ID
-      # unset) this step is skipped and the old token is used; once the PAT is
-      # revoked, the fallback below goes too.
+      # token (owner N17). The App is required: a
+      # missing variable or key fails this step, with no fallback.
       - name: Token for rivolt-infra (GitHub App)
         id: infra-token
-        if: vars.RIVOLT_INFRA_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
@@ -1890,7 +1888,7 @@ jobs:
       # (.github/ci/final-gate.sh). The infra token only reads; without it the check can't read the values and the tag is refused.
       - name: Token to read rivolt-infra (GitHub App)
         id: infra-read
-        if: steps.kind.outputs.kind == 'final' && vars.RIVOLT_INFRA_APP_CLIENT_ID != ''
+        if: steps.kind.outputs.kind == 'final'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
@@ -2037,12 +2035,10 @@ jobs:
     steps:
       # A one-hour token from the rivolt-infra GitHub App (contents:write on
       # 0dthq/rivolt-infra only), replacing the long-lived personal access
-      # token (owner N17). Until the App is configured (vars.RIVOLT_INFRA_APP_CLIENT_ID
-      # unset) this step is skipped and the old token is used; once the PAT is
-      # revoked, the fallback below goes too.
+      # token (owner N17). The App is required: a
+      # missing variable or key fails this step, with no fallback.
       - name: Token for rivolt-infra (GitHub App)
         id: infra-token
-        if: vars.RIVOLT_INFRA_APP_CLIENT_ID != ''
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.RIVOLT_INFRA_APP_CLIENT_ID }}
@@ -2138,7 +2134,7 @@ jobs:
       # The templates changed since the cloud's pin: the pin moves by a reviewed PR that names the changed template files, never by the promote commit.
       - name: Token to open the cloud pin PR
         id: pr-token
-        if: steps.cloudpin.outputs.pr_files != '' && vars.RIVOLT_INFRA_APP_CLIENT_ID != ''
+        if: steps.cloudpin.outputs.pr_files != ''
         continue-on-error: true
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
