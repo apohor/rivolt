@@ -23,7 +23,7 @@ func gnssRawTime(unit string, at time.Time) int64 {
 }
 
 func TestGearlessDriveWithGnssFixTimeUnits(t *testing.T) {
-	for _, unit := range []string{"unix_ms", "unix_s", "gps_s"} {
+	for _, unit := range []string{"unix_ms", "unix_s", "gps_s", "envelope"} {
 		t.Run(unit, func(t *testing.T) {
 			events, miles, _, _ := gearlessCorpus(17, 1.5)
 			r := gearlessRun("R2")
@@ -35,8 +35,13 @@ func TestGearlessDriveWithGnssFixTimeUnits(t *testing.T) {
 						haveVS = true
 					}
 					r.clock = r.at(e.T)
-					r.m.applyDynamicsGNSS(context.Background(), replayVehicle, &DynamicsGNSS{Latitude: *e.Along / 111320, Longitude: 1,
-						SpeedMS: *e.MPH / kphToMi / 3.6, TimestampMs: gnssRawTime(unit, r.clock)})
+					g := &DynamicsGNSS{Latitude: *e.Along / 111320, Longitude: 1, SpeedMS: *e.MPH / kphToMi / 3.6}
+					if unit == "envelope" {
+						g.TimestampMs, g.EnvelopeMs = 7, r.clock.UnixMilli() // field 10 is garbage; the envelope time (ms) is what Rivian's app reads
+					} else {
+						g.TimestampMs = gnssRawTime(unit, r.clock)
+					}
+					r.m.applyDynamicsGNSS(context.Background(), replayVehicle, g)
 					// What prod showed: a second later a vehicleState push carries the same fix with a real time and no speed of its own.
 					vsPush(r, e.T+1, *e.Along, 0, -1)
 					continue
@@ -75,6 +80,27 @@ func TestGnssFixTime(t *testing.T) {
 	} {
 		if got := gnssFixTime(tc.raw, now); !got.Equal(tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+// The envelope time wins over field 10, and a bad envelope falls back to field 10.
+func TestGnssFixTimeEnvelopeFirst(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	env := now.Add(-2 * time.Second)
+	for _, tc := range []struct {
+		name string
+		g    DynamicsGNSS
+		want time.Time
+	}{
+		{"envelope, garbage field 10", DynamicsGNSS{TimestampMs: 7, EnvelopeMs: env.UnixMilli()}, env},
+		{"envelope, seconds field 10", DynamicsGNSS{TimestampMs: env.Unix() + 3, EnvelopeMs: env.UnixMilli()}, env},
+		{"no envelope, seconds field 10", DynamicsGNSS{TimestampMs: env.Unix()}, time.Unix(env.Unix(), 0)},
+		{"bad envelope, ms field 10", DynamicsGNSS{TimestampMs: env.UnixMilli(), EnvelopeMs: 5}, env},
+		{"both garbage", DynamicsGNSS{TimestampMs: 7, EnvelopeMs: 5}, time.Time{}},
+	} {
+		if got := tc.g.fixTime(now); !got.Equal(tc.want) {
+			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }
