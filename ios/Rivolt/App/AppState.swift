@@ -97,10 +97,6 @@ final class AppState {
     let activityMap = ActivityMapModel()
     /// Activity → Efficiency's figures (aggregates, in memory only): dropped with the Activity map.
     let efficiency = EfficiencyModel()
-    /// What this phone remembers for the App Store rating prompt (open days, last prompted version).
-    private let ratingStore: RatingPromptStore
-    /// The seam that asks the system for a review; a StoreKit one in the app, a spy in tests.
-    var reviewRequester: ReviewRequester
 
     private static let serverDefaultsKey = "rivolt.server_url"
     /// The time scope Now, Activity and Truck share (the web's picker: Day, Week, Month or Custom, with This year and All time inside
@@ -126,9 +122,7 @@ final class AppState {
     private static let legacyServerDefaultsKey = "rivolt.api_base_url"
 
     init(tokens: TokenStore = KeychainTokenStore(), defaults: UserDefaults = .standard, notifications: NotificationManager? = nil, liveActivity: LiveActivityManager? = nil,
-         session: URLSession? = nil, ratingStore: RatingPromptStore? = nil, reviewRequester: ReviewRequester? = nil) {
-        self.ratingStore = ratingStore ?? RatingPromptStore(defaults: defaults)
-        self.reviewRequester = reviewRequester ?? StoreKitReviewRequester()
+         session: URLSession? = nil) {
         defaults.removeObject(forKey: Self.legacyServerDefaultsKey)
         #if DEBUG && QA_SIGNIN
         QASignIn.apply(tokens: tokens, defaults: defaults, serverKey: Self.serverDefaultsKey)
@@ -282,52 +276,10 @@ final class AppState {
         storeUpdates = nil
     }
 
-    // MARK: App Store rating prompt
-
-    /// This build's marketing version (CFBundleShortVersionString), for the once-per-version self-limit.
-    static var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? ""
-    }
-
-    /// Records that the app was opened today while signed in (not the demo), so the prompt can wait for several separate
-    /// days. Called on cold launch and when the app returns to the foreground.
-    func recordAppOpenedDay() {
-        guard case .loggedIn = phase, !isDemo else { return }
-        ratingStore.recordOpenDayToday()
-    }
-
-    /// Asks the system for an App Store review if this is a genuine positive moment and the self-limits allow it. Called
-    /// from the Activity feed once it has loaded the person's own real drives and charges — never on launch, never after
-    /// a failure. The decision is `RatingPromptGate`; the call itself is the injected seam. Marks this version as
-    /// prompted even if Apple shows nothing, so we don't ask again on the same version.
-    func maybeRequestReview(hasVehicle: Bool, hasRecordedActivity: Bool) {
-        let signedIn: Bool = { if case .loggedIn = phase { return true } else { return false } }()
-        let inputs = RatingPromptGate.Inputs(
-            isDemo: isDemo,
-            isSignedIn: signedIn,
-            hasVehicle: hasVehicle,
-            hasRecordedActivity: hasRecordedActivity,
-            recentFailureOrReauth: termsRequired,
-            distinctOpenDays: ratingStore.distinctOpenDayCount,
-            lastPromptedVersion: ratingStore.lastPromptedVersion,
-            currentVersion: Self.appVersion)
-        guard RatingPromptGate.shouldRequestReview(inputs) else { return }
-        // Spend the once-per-version budget only if a request actually went out to StoreKit (e.g. not while backgrounded
-        // with no active scene). Apple may still show nothing; that counts as asked.
-        if reviewRequester.requestReview() {
-            ratingStore.markPrompted(version: Self.appVersion)
-        }
-    }
-
     /// This build's number, compared with the server's `min_ios_build`.
     static var appBuild: Int {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String).flatMap(Int.init) ?? 0
     }
-
-    #if DEBUG
-    /// Tests only: put the app in the signed-in phase without a server round-trip.
-    func setSignedInForTesting(username: String = "tester") { phase = .loggedIn(username: username) }
-    #endif
 
     /// On cold launch: with a stored token for this server, ask who we are. A 200 lands on the home screen. A 401 (the session has
     /// ended), and any other answer that says the server will not have us, lands on sign-in with no error shown: an expired token is
@@ -349,7 +301,6 @@ final class AppState {
                 guard phase == .bootstrapping else { reconnecting = nil; return }
                 reconnecting = nil
                 phase = .loggedIn(username: me.username)
-                recordAppOpenedDay()
                 await refreshUnits(known: me.units)
                 Task { await refreshDesignPreview() }
                 await notifications.signedIn(server: client)
