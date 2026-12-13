@@ -3,6 +3,8 @@ package rivian
 import (
 	"context"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // AccessRefusedObserver is optionally implemented by the SleepObserver (main's metrics adapter): told +1 when a vehicle on this pod enters the
@@ -131,6 +133,29 @@ func (m *StateMonitor) AccessRefused(ctx context.Context, vehicleID string) bool
 		return m.client.access.isRefused(vehicleID)
 	}
 	as := m.accessStore()
+	if as == nil {
+		return false
+	}
+	refused, err := as.GetAccessRefused(ctx, vehicleID)
+	return err == nil && refused
+}
+
+// AccessRefused answers for a user on any pod. A pod that runs the user's monitor answers from it; a pod that runs none (the api role never
+// starts monitors) reads the owner's mark straight from the shared store. False when unknown.
+func (r *MonitorRegistry) AccessRefused(ctx context.Context, uid uuid.UUID, vehicleID string) bool {
+	if r == nil || uid == uuid.Nil {
+		return false
+	}
+	if m := r.For(uid); m != nil {
+		return m.AccessRefused(ctx, vehicleID)
+	}
+	r.mu.RLock()
+	factory := r.liveStateStore
+	r.mu.RUnlock()
+	if factory == nil {
+		return false
+	}
+	as, _ := factory(uid).(AccessStore)
 	if as == nil {
 		return false
 	}

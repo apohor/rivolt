@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 )
 
 type moves struct {
@@ -228,5 +229,35 @@ func TestRefusedNotSetByUnrelatedErrorsOnMonitor(t *testing.T) {
 	}
 	if m.AccessRefused(context.Background(), "v") {
 		t.Fatal("refused by unrelated errors")
+	}
+}
+
+// The api role runs no monitors: a pod with none answers from the shared store the owner pod wrote.
+func TestRegistryAnswersFromStoreWithoutAMonitor(t *testing.T) {
+	store := newMemLiveStateStore()
+	uid := uuid.New()
+	apiPod := &MonitorRegistry{liveStateStore: func(uuid.UUID) LiveStateStore { return store }}
+	ctx := context.Background()
+	if apiPod.AccessRefused(ctx, uid, "v") {
+		t.Fatal("refused with no mark")
+	}
+	owner := newPod(store)
+	owner.mu.Lock()
+	owner.active = map[string]context.CancelFunc{"v": func() {}}
+	owner.mu.Unlock()
+	for i := 0; i < RefusedAttempts; i++ {
+		owner.client.access.noteEnd("v", opVehicleState, forbidden())
+		owner.client.access.noteEnd("v", opParallax, forbidden())
+	}
+	if !apiPod.AccessRefused(ctx, uid, "v") {
+		t.Fatal("a pod without a monitor does not see the owner's mark")
+	}
+	owner.client.access.noteFrame("v")
+	if apiPod.AccessRefused(ctx, uid, "v") {
+		t.Fatal("still refused after the owner saw a frame")
+	}
+	var none *MonitorRegistry
+	if none.AccessRefused(ctx, uid, "v") {
+		t.Fatal("nil registry refused")
 	}
 }

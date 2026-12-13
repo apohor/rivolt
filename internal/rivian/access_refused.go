@@ -96,9 +96,7 @@ func (t *accessTracker) noteEnd(vehicleID, op string, err error) {
 // noteFrame records a real data frame on either subscription: the truck is readable, so the counts reset and a refusal ends.
 func (t *accessTracker) noteFrame(vehicleID string) {
 	t.mu.Lock()
-	if _, ok := t.counts[vehicleID]; ok {
-		delete(t.counts, vehicleID)
-	}
+	delete(t.counts, vehicleID)
 	leave := t.refused[vehicleID]
 	delete(t.refused, vehicleID)
 	t.mu.Unlock()
