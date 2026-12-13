@@ -312,8 +312,11 @@ final class AppState {
             lastPromptedVersion: ratingStore.lastPromptedVersion,
             currentVersion: Self.appVersion)
         guard RatingPromptGate.shouldRequestReview(inputs) else { return }
-        ratingStore.markPrompted(version: Self.appVersion)
-        reviewRequester.requestReview()
+        // Spend the once-per-version budget only if a request actually went out to StoreKit (e.g. not while backgrounded
+        // with no active scene). Apple may still show nothing; that counts as asked.
+        if reviewRequester.requestReview() {
+            ratingStore.markPrompted(version: Self.appVersion)
+        }
     }
 
     /// This build's number, compared with the server's `min_ios_build`.

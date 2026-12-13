@@ -11,7 +11,11 @@ import UIKit
 /// observed without touching StoreKit. The gate decides whether to call `requestReview()`; what the call does is Apple's.
 @MainActor
 protocol ReviewRequester {
-    func requestReview()
+    /// Asks the system for a review. Returns whether the request was actually dispatched to StoreKit, so the caller can
+    /// spend its once-per-version budget only when a request really went out (not, say, when the app was backgrounded).
+    /// Dispatched does not mean the dialog appeared: Apple may still show nothing.
+    @discardableResult
+    func requestReview() -> Bool
 }
 
 /// The real seam: asks StoreKit to request a review in the active window scene. It logs each request so the eligible path
@@ -20,15 +24,19 @@ protocol ReviewRequester {
 struct StoreKitReviewRequester: ReviewRequester {
     private let log = Logger(subsystem: "dev.rivolt.app", category: "rating")
 
-    func requestReview() {
-        log.info("rating: requesting App Store review")
+    @discardableResult
+    func requestReview() -> Bool {
         #if canImport(StoreKit) && canImport(UIKit)
         guard let scene = UIApplication.shared.connectedScenes
             .first(where: { $0.activationState == .foregroundActive }) as? UIWindowScene else {
             log.info("rating: no active window scene; review not requested")
-            return
+            return false
         }
+        log.info("rating: requesting App Store review")
         AppStore.requestReview(in: scene)
+        return true
+        #else
+        return false
         #endif
     }
 }

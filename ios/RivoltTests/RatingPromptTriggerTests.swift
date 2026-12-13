@@ -5,7 +5,10 @@ import XCTest
 final class RatingPromptTriggerTests: XCTestCase {
     private final class SpyRequester: ReviewRequester {
         private(set) var count = 0
-        func requestReview() { count += 1 }
+        /// Whether a request counts as dispatched (false mimics no active window scene).
+        var dispatches = true
+        @discardableResult
+        func requestReview() -> Bool { count += 1; return dispatches }
     }
 
     private var suite: String!
@@ -48,6 +51,19 @@ final class RatingPromptTriggerTests: XCTestCase {
         // Already prompted this version: a second call does nothing.
         state.maybeRequestReview(hasVehicle: true, hasRecordedActivity: true)
         XCTAssertEqual(spy.count, 1)
+    }
+
+    func testBudgetNotSpentWhenRequestNotDispatched() {
+        let spy = SpyRequester(); spy.dispatches = false
+        let state = makeState(spy, store: readyStore())
+        state.setSignedInForTesting()
+        // No active scene: the request is attempted but not dispatched, so the once-per-version budget is kept.
+        state.maybeRequestReview(hasVehicle: true, hasRecordedActivity: true)
+        XCTAssertEqual(spy.count, 1)
+        // Now it can dispatch: still eligible, so it fires again (budget was not spent before).
+        spy.dispatches = true
+        state.maybeRequestReview(hasVehicle: true, hasRecordedActivity: true)
+        XCTAssertEqual(spy.count, 2)
     }
 
     func testDoesNotFireWithoutRecordedActivity() {
