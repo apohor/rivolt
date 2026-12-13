@@ -63,10 +63,13 @@ type nowCharge struct {
 }
 
 type nowResponse struct {
-	Version          int        `json:"version"`
-	At               *time.Time `json:"at"`
-	LocationFixAt    *time.Time `json:"location_fix_at"`
-	Connection       string     `json:"connection"`
+	Version       int        `json:"version"`
+	At            *time.Time `json:"at"`
+	LocationFixAt *time.Time `json:"location_fix_at"`
+	Connection    string     `json:"connection"`
+	// Access is "refused" while Rivian is not giving this account access to the truck (both live subscriptions end FORBIDDEN, and no frame
+	// has arrived since); omitted otherwise. Any replica answers it from the shared store.
+	Access           string     `json:"access,omitempty"`
 	State            string     `json:"state"`
 	Asleep           bool       `json:"asleep"`
 	StateSince       *time.Time `json:"state_since"`
@@ -130,6 +133,8 @@ type nowAPI struct {
 	// frameAt reads the live feed's last vehicleState frame time
 	// (rivian.StateMonitor.VehicleStateFrameAt); nil leaves it null.
 	frameAt func(ctx context.Context, uid uuid.UUID, rivianID string) *time.Time
+	// refused reports whether Rivian refuses the account this truck (StateMonitor.AccessRefused); nil means never.
+	refused func(ctx context.Context, uid uuid.UUID, rivianID string) bool
 	// ambient looks up the outside temperature at (lat, lon) for a user who opted
 	// in; nil (the seam, or the user's choice) leaves the field out. It must not
 	// log or return the coordinates.
@@ -180,6 +185,9 @@ func (a nowAPI) handle(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 	}
 	if a.frameAt != nil && (out.Connection == "live" || out.Connection == "replay") {
 		out.VehicleStateFrameAt = a.frameAt(r.Context(), uid, id)
+	}
+	if a.refused != nil && out.Connection == "live" && a.refused(r.Context(), uid, id) {
+		out.Access = "refused"
 	}
 	if out.State == "charging" && snap.StateSince != nil {
 		out.Charge = &nowCharge{StartedAt: *snap.StateSince, SoCStart: snap.SoCAtStateStart, PeakKW: snap.ChargePeakKW}

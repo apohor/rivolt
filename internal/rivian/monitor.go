@@ -562,7 +562,7 @@ func NewStateMonitor(client *LiveClient, logger *slog.Logger) *StateMonitor {
 	// validate the recorder offline.)
 	parallaxAll := parseBoolEnv(os.Getenv("RIVOLT_PARALLAX"))
 	warnRemovedParallaxEnv(logger, os.LookupEnv)
-	return &StateMonitor{
+	m := &StateMonitor{
 		client:                client,
 		logger:                logger,
 		parallaxGPS:           parallaxAll,
@@ -605,6 +605,10 @@ func NewStateMonitor(client *LiveClient, logger *slog.Logger) *StateMonitor {
 		// observed rate-limit window.
 		stagger: NewStagger(defaultStaggerInterval),
 	}
+	if client != nil {
+		client.SetAccessObserver(m.onAccessChange)
+	}
+	return m
 }
 
 // NewSourceMonitor returns a monitor whose vehicles are fed by src
@@ -1712,6 +1716,7 @@ func (m *StateMonitor) forgetVehicle(vehicleID string) {
 	delete(m.firstVSFrame, vehicleID)
 	delete(m.wokeAt, vehicleID)
 	m.mu.Unlock()
+	m.forgetAccess(vehicleID)
 	m.sessMu.Lock()
 	if m.liveStateStore != nil {
 		delete(m.sessions, vehicleID)
@@ -1905,6 +1910,8 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	// all subscription-only fields (see RemoteLatest). No-op without a
 	// shared store.
 	go m.liveStatePublisher(refreshCtx, vehicleID)
+	// A truck the previous owner found refused stays refused here until a real frame arrives (access_refused.go).
+	m.seedAccessRefused(ctx, vehicleID)
 	// Everything else that talks to Rivian besides the vehicleState
 	// WebSocket below runs under the sleep gate, which parks it while a
 	// sleep-safe vehicle is asleep and restarts it on wake (see
@@ -4083,6 +4090,7 @@ func (m *StateMonitor) liveStatePublisher(ctx context.Context, vehicleID string)
 		case <-ctx.Done():
 			return
 		case <-t.C:
+			m.refreshAccessRefused(vehicleID)
 			m.mu.RLock()
 			cached := m.cache[vehicleID]
 			frameAt := m.vehicleStateFrameAtLocked(vehicleID)

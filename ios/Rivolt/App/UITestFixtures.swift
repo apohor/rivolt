@@ -117,7 +117,7 @@ final class FixtureURLProtocol: URLProtocol {
             // The Now screen's own reads, answered only for the now_v2 launch (the other launches keep the unreachable-truck card).
             if ProcessInfo.processInfo.arguments.contains("-uitest-now-v2"), method == "GET" {
                 if path.contains("/state/") { return "state" }  // the truck read (not spelled as a path: the contract test reads literals)
-                if path.hasPrefix("/api/vehicles/"), path.hasSuffix("/now") { return "now_v1" }
+                if path.hasPrefix("/api/vehicles/"), path.hasSuffix("/now") { return ProcessInfo.processInfo.arguments.contains("-uitest-refused") ? "now_v1_refused" : "now_v1" }
                 if path.hasPrefix("/api/vehicles/"), path.hasSuffix("/cold-range") { return "cold_range" }
             }
             // The stays near where a day's driving runs out, and the two days with a night at one (not spelled as paths: see startLoading).

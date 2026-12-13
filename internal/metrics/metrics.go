@@ -202,6 +202,8 @@ type Metrics struct {
 	// ParallaxProbePending is the number of vehicle monitors on this pod whose start SupportedFeatures probe failed and whose retry has not
 	// answered yet: those vehicles run without Parallax, and an R2 without Parallax records no drives (Dec 2026).
 	ParallaxProbePending prometheus.Gauge
+	// AccessRefused is the number of vehicles on this pod that Rivian refuses the account (both live subscriptions end FORBIDDEN, no frame since).
+	AccessRefused prometheus.Gauge
 	// VehiclesFallbackTotal counts the "linked account, no vehicle stored yet" Rivian lookups of /api/vehicles by outcome: stored (vehicles came back
 	// and were stored), empty, error, skipped (inside the 5-minute window after an attempt, no Rivian call), unsynced (a connected account's rows the owner has not marked synced yet: the transition path, expected to fall to 0). A steady rate of error means an
 	// account whose lookup keeps failing; none at all is the goal (single-owner M3-5a). Outcome label only.
@@ -768,6 +770,10 @@ func New() *Metrics {
 		ParallaxProbePending: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "rivolt_rivian_parallax_probe_pending",
 			Help: "Vehicle monitors on this pod whose start Parallax (SupportedFeatures) probe failed and whose retry has not answered yet.",
+		}),
+		AccessRefused: prometheus.NewGauge(prometheus.GaugeOpts{
+			Name: "rivolt_rivian_access_refused_vehicles",
+			Help: "Vehicles on this pod that Rivian refuses the account: both live subscriptions ended FORBIDDEN on consecutive attempts and no frame has arrived since. Sum over pods.",
 		}),
 		ChargewatchLastSuccess: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "rivolt_chargewatch_last_success_timestamp_seconds",
@@ -1356,6 +1362,7 @@ func New() *Metrics {
 		m.DrivewatchMoved,
 		m.DrivewatchLastSuccess,
 		m.ParallaxProbePending,
+		m.AccessRefused,
 		m.VehiclesFallbackTotal,
 		m.GeocodeCanceledTotal,
 		m.AIOperatorTokensTotal,

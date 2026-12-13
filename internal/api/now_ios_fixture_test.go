@@ -29,6 +29,7 @@ func iosFixtureTargets() map[string]any {
 	return map[string]any{
 		"now_v1.json":         &nowResponse{},
 		"now_v1_minimal.json": &nowResponse{},
+		"now_v1_refused.json": &nowResponse{},
 		"state.json":          &rivian.State{},
 		// Captures of what prod sent, kept for the app's tolerance tests.
 		"now_prod_shape.json":   &nowResponse{},

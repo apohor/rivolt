@@ -434,10 +434,11 @@ func (s *RedisLiveStateStore) GetState(ctx context.Context, vehicleID string) (*
 
 // memLiveStateStore is a test fake. Concurrency-safe.
 type memLiveStateStore struct {
-	mu     sync.Mutex
-	items  map[string]LiveStateSnapshot
-	states map[string]State
-	feats  map[string]memFeatures
+	mu      sync.Mutex
+	items   map[string]LiveStateSnapshot
+	states  map[string]State
+	feats   map[string]memFeatures
+	refused map[string]bool
 }
 
 func newMemLiveStateStore() *memLiveStateStore {

@@ -307,6 +307,9 @@ func (c *LiveClient) runGenericSubscription(ctx context.Context, userTok string,
 			attrs = append(attrs, "err", Describe(err))
 		}
 		slog.InfoContext(context.WithoutCancel(ctx), "rivian sub end", attrs...)
+		if reason != "cancelled" {
+			c.access.noteEnd(params.vehicleID, params.operationName, err)
+		}
 	}
 
 	for {
@@ -321,6 +324,7 @@ func (c *LiveClient) runGenericSubscription(ctx context.Context, userTok string,
 				end("handler", err)
 				return err
 			}
+			c.access.noteFrame(params.vehicleID)
 		case err := <-sub.errCh:
 			end("server", err)
 			return err
