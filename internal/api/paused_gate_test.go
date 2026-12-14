@@ -56,7 +56,7 @@ func TestPausedGated(t *testing.T) {
 	}{
 		{"GET", "/api/drives", true}, {"GET", "/api/charges/abc", true}, {"GET", "/api/state", true}, {"GET", "/api/vehicles", true},
 		{"POST", "/api/trips/plan", true}, {"GET", "/api/ledger", true},
-		{"GET", "/api/trips/saved/abc/shares", false}, {"GET", "/api/trips/saved/abc", true}, {"DELETE", "/api/trips/shares/abc", false}, {"GET", "/api/battery-temp/v1", true},
+		{"GET", "/api/trips/shares", false}, {"GET", "/api/trips/saved/abc/shares", true}, {"GET", "/api/trips/saved/abc", true}, {"DELETE", "/api/trips/shares/abc", false}, {"GET", "/api/battery-temp/v1", true},
 		{"DELETE", "/api/charges/abc", false}, {"DELETE", "/api/drives/x", false},
 		{"GET", "/api/export", false}, {"GET", "/api/data/backup", false}, {"DELETE", "/api/data/account", false},
 		{"GET", "/api/auth/me", false}, {"GET", "/api/settings/units", false}, {"POST", "/api/billing/checkout", false},
@@ -171,12 +171,13 @@ func TestPausedGateIsAttachedToEveryGatedRoute(t *testing.T) {
 		t.Fatalf("only %d gated routes checked; the walk is broken", checked)
 	}
 	// Listing the links of a saved trip stays open: people must always be able to see and turn off public links to their data.
-	req := httptest.NewRequest(http.MethodGet, "/api/trips/saved/00000000-0000-4000-8000-000000000001/shares", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/trips/shares", nil)
 	req.AddCookie(cookie)
 	rec := httptest.NewRecorder()
 	router.(http.Handler).ServeHTTP(rec, req)
-	if rec.Code == http.StatusPaymentRequired {
-		t.Errorf("a paused account is refused the list of its share links (402)")
+	// Not 402 and not an unmounted route: the handler ran (500 here, on the test's unreachable database).
+	if rec.Code == http.StatusPaymentRequired || rec.Code == http.StatusNotFound || rec.Code == http.StatusMethodNotAllowed {
+		t.Errorf("a paused account's list of its share links answers %d", rec.Code)
 	}
 	if len(open) > 0 {
 		t.Fatalf("gated routes a paused account can reach:\n%s", strings.Join(open, "\n"))

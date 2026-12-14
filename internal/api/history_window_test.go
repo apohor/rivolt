@@ -142,6 +142,7 @@ var routeClasses = map[string]windowClass{
 	"POST /api/trips/saved/{id}/receipt":          {"exempt", "the data for a receipt image of one saved plan (areas and rounded figures); it holds a plan, not history"},
 	"POST /api/trips/saved/{id}/share":            {"exempt", "makes a link to a frozen copy of one saved plan; sharing is free, and the copy holds a plan, not history"},
 	"GET /api/trips/saved/{id}/shares":            {"exempt", "lists the caller's own links for one saved trip; no history"},
+	"GET /api/trips/shares":                       {"exempt", "lists the caller's live links across saved trips (open to a paused account, so a link can be turned off); no history"},
 	"DELETE /api/trips/shares/{id}":               {"exempt", "turns off one of the caller's own links; no history"},
 	"POST /api/public/trips/share":                {"exempt", "public: serves a frozen plan copy for a token, no account and no history"},
 	"POST /api/trips/saved":                       {"exempt", "saved trips are capped by count, not by date: a free account at the cap gets 402 pro_required (handler-level)"},

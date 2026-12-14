@@ -45,8 +45,8 @@ func pausedGated(method, path string) bool {
 	if method == http.MethodDelete || strings.HasSuffix(path, "/unsubscribe") {
 		return false
 	}
-	// People must always be able to see and turn off the public links to their own data: list the links of a saved trip (revoking is a DELETE).
-	if method == http.MethodGet && strings.HasPrefix(path, "/api/trips/saved/") && strings.HasSuffix(path, "/shares") {
+	// People must always be able to find and turn off the public links to their own data: the account's live links (revoking is a DELETE).
+	if method == http.MethodGet && path == "/api/trips/shares" {
 		return false
 	}
 	seg := strings.TrimPrefix(path, "/api/")
