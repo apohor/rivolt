@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ProLimitNotice } from "./ProLimitNotice";
-import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
+import { proLimitOf, retryUnlessLimit, type ProLimit } from "../lib/proLimit";
+import { useFreePlan } from "../lib/useFreePlan";
 import { backend, type TruckTrends } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import { BarChart } from "./charts";
@@ -27,18 +28,19 @@ export function TrendsCard({ vehicleID }: { vehicleID: string }) {
   const { distanceUnit } = usePreferences();
   const units = distanceUnit === "km" ? "metric" : "imperial";
   const [months, setMonths] = useState<number>(RANGES[0].months);
+  const plan = useFreePlan();
   const q = useQuery({
     queryKey: ["trends", vehicleID, units, months],
     queryFn: () => backend.trends(vehicleID, units, months),
     // Keep the chart on screen while another range of the same truck and units loads; never another truck's.
     placeholderData: (prev, prevQuery) => (prevQuery?.queryKey[1] === vehicleID && prevQuery.queryKey[2] === units ? prev : undefined),
-    enabled: !!vehicleID,
+    enabled: !!vehicleID && plan.ready && !plan.free,
     staleTime: 5 * 60_000,
     // A free account's 402 is an answer, not a failure: no retry.
     retry: retryUnlessLimit(1),
   });
   if (q.data === null) return null; // a server without the endpoint
-  const limit = proLimitOf(q.error);
+  const limit: ProLimit | null = plan.free ? { code: "pro_required" } : proLimitOf(q.error);
   if (limit) {
     return (
       <Card title="Trends for your truck" span="full" pro>

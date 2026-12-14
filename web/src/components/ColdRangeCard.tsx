@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ProLimitNotice } from "./ProLimitNotice";
-import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
+import { proLimitOf, retryUnlessLimit, type ProLimit } from "../lib/proLimit";
+import { useFreePlan } from "../lib/useFreePlan";
 import { backend, type ColdRange } from "../lib/api";
 import { formatTemperature, usePreferences, type TemperatureUnit } from "../lib/preferences";
 import { Card } from "./ui";
@@ -21,6 +22,7 @@ export function ColdRangeCard({ vehicleID }: { vehicleID: string }) {
   const { distanceUnit, temperatureUnit } = usePreferences();
   const units = distanceUnit === "km" ? "metric" : "imperial";
   const grid = temperatureUnit === "f" ? GRID_F : GRID_C;
+  const plan = useFreePlan();
   const [picked, setPicked] = useState<number | null>(null);
   const [auto, setAuto] = useState<number | null>(null);
   // Until a chip is picked: the coldest one with enough history (the winter question), else the middle chip.
@@ -32,12 +34,12 @@ export function ColdRangeCard({ vehicleID }: { vehicleID: string }) {
       if (r && picked === null && auto === null && r.available.length > 0) setAuto(Math.min(...r.available));
       return r;
     },
-    enabled: !!vehicleID,
+    enabled: !!vehicleID && plan.ready && !plan.free,
     staleTime: 5 * 60_000,
     retry: retryUnlessLimit(1),
   });
   if (q.data === null) return null;
-  const limit = proLimitOf(q.error);
+  const limit: ProLimit | null = plan.free ? { code: "pro_required" } : proLimitOf(q.error);
   if (limit) {
     return (
       <Card title="Range at different temperatures" span="full" pro>

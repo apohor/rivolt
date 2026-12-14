@@ -15,7 +15,7 @@ async function open(page: import("@playwright/test").Page, opts: { rate?: number
     await page.route("**/api/charges*", (r) => (r.request().url().includes("/api/charges/") ? r.fallback() : r.fulfill({ json: [] })));
   }
   await page.route("**/api/settings/charging/", (r) => r.fulfill({ json: { home_price_per_kwh: rate, home_currency: "USD", gas_price_per_gallon: 4, comparison_mpg: 20 } }));
-  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, (r) =>
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, (r) =>
     lease ? r.fulfill({ json: { start_date: "2024-11-03", end_date: "2027-11-03", start_odometer_mi: 12, allowed_miles_total: 36000, overage_per_mile: 0.25, currency: "USD" } }) : r.fulfill({ status: 404, json: { error: "no lease" } }),
   );
   await page.goto("/");

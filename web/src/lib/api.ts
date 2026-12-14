@@ -1532,10 +1532,11 @@ export const backend = {
       throw e;
     }
   },
-  // Lease: null on 404 (no lease set, or an older server).
+  // Lease: null when none is set. ?missing=null makes the server answer 200 null for "no lease" (a 404 is logged in the console even when
+  // the page expects it); an older server still answers 404, which is null too.
   leaseGet: async (vehicleID: string): Promise<LeaseTerms | null> => {
     try {
-      return await api.get<LeaseTerms>(`/api/vehicles/${encodeURIComponent(vehicleID)}/lease`);
+      return (await api.get<LeaseTerms | null>(`/api/vehicles/${encodeURIComponent(vehicleID)}/lease?missing=null`)) ?? null;
     } catch (e) {
       if (e instanceof ApiError && (e.status === 404 || e.status === 501)) return null;
       throw e;

@@ -20,7 +20,7 @@ const STATUS = {
 async function mock(page: Page, terms: unknown | null, status: unknown | null) {
   await stubApi(page, { scenario: "parked", drain: "ok" });
   await page.route(`**/api/vehicles/${VEHICLE_ID}/lease/status`, (r) => (status ? r.fulfill({ json: status }) : r.fulfill({ status: 404, json: { error: "none" } })));
-  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, (r) => {
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, (r) => {
     const m = r.request().method();
     if (m === "GET") return terms ? r.fulfill({ json: terms }) : r.fulfill({ status: 404, json: { error: "none" } });
     if (m === "PUT") return r.fulfill({ json: r.request().postDataJSON() });
@@ -90,7 +90,7 @@ test("Settings: lease form validates, saves in miles, and removes", async ({ bro
   await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }] } }));
   let put: unknown = null;
   let deleted = false;
-  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, (r) => {
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, (r) => {
     const m = r.request().method();
     if (m === "PUT") {
       put = r.request().postDataJSON();
@@ -127,7 +127,7 @@ test("Settings: an existing lease loads into the form and can be removed", async
   await mock(page, TERMS, STATUS);
   await page.route("**/api/vehicles/owned", (r) => r.fulfill({ json: { vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }] } }));
   let deleted = false;
-  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, (r) => {
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, (r) => {
     if (r.request().method() === "DELETE") {
       deleted = true;
       return r.fulfill({ status: 204, body: "" });
