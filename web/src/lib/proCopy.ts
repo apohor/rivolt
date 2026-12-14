@@ -28,7 +28,7 @@ export const PRO = {
     "Unlimited saved trips (free: 3)",
     "Every vehicle shown (free: 1)",
     "iPhone: every widget except the small Now widget (the charging Live Activity is free)",
-    "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
+    "Always free, on every plan: every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
   ],
   // Nothing is pre-selected.
   options: {
