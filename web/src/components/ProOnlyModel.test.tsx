@@ -167,6 +167,8 @@ describe("PausedView", () => {
     );
     expect(screen.getByRole("heading", { name: "Recording is paused" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Subscribe" })).toBeInTheDocument();
+    // The title is not repeated as the first words of the body.
+    expect(screen.getAllByText(/Recording is paused/)).toHaveLength(1);
     expect(screen.getByRole("link", { name: "See the demo" })).toHaveAttribute("href", "/demo");
     expect(screen.getByRole("link", { name: "Export everything" })).toHaveAttribute("href", "/settings#export");
   });
