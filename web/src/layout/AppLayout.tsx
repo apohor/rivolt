@@ -19,6 +19,8 @@ import { activeTab, buildTabs } from "./tabs";
 import { BottomTabBar, SideRail, SubNav } from "./TabShell";
 import DegradedBanner from "./DegradedBanner";
 import { PlanNotice } from "../components/PlanNotice";
+import { PausedView } from "../components/PausedView";
+import { planState } from "../lib/plan";
 import { ThemeSwitch } from "../components/ThemeSwitch";
 import { ProTierLink } from "../components/ProTierLink";
 
@@ -48,6 +50,9 @@ function UserLayout() {
   // Never while an admin is viewing as someone: the target's onboarding can't be completed from a
   // read-only view (POST /api/onboarding/complete is refused), so the redirect would trap the admin.
   const impersonating = useImpersonationTarget();
+  // A paused account (Pro-only model) is shown the paused view in place of its pages; Settings stays (plan, export, deletion).
+  const plan = planState(me.data);
+  const paused = plan.kind === "paused" && !impersonating ? plan : null;
   // The units follow the account (not while an admin views as someone: that must not change their units).
   useAccountUnits(impersonating ? null : me.data);
   // The Now card's remembered heights are this account's: another account signing in on the browser starts clean.
@@ -120,7 +125,7 @@ function UserLayout() {
           <DegradedBanner />
           <PlanNotice />
           <SubNav tab={current} onPrefetch={prefetchRoute} />
-          <Outlet />
+          {paused && !location.pathname.startsWith("/settings") ? <PausedView state={paused} /> : <Outlet />}
         </main>
       </div>
       {/* The footer clears the fixed tab bar (56 px) and the home indicator, not just a fixed 64 px. */}

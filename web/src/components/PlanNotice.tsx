@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { backend } from "../lib/api";
 import { useDesignPreview } from "../lib/config";
 import { useProPrompt } from "../lib/proPrompts";
 import { planState } from "../lib/plan";
-import { graceBanner, lapseBanner, PRO } from "../lib/proCopy";
+import { graceBanner, lapseBanner, pausedBanner, PRO, trialBanner, trialGraceBanner } from "../lib/proCopy";
 import { ProSheet, ProSheetPreload } from "./ProSheetLazy";
 
 const KEY = "rivolt.planNotice.dismissed";
@@ -44,6 +44,31 @@ export function PlanNotice() {
   }, [entry, savedHere, me.data, store]);
   const [open, setOpen] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  // The Pro-only model's banners (docs/PRO_ONLY_MODEL.md section 5): the last week of a trial, the grace after it, and paused. The grace and
+  // paused ones are not dismissible. A paused account is shown the paused view in place of its pages, so its banner only appears on the
+  // pages it still has (Settings).
+  const path = useLocation().pathname;
+  const model = pausedBanner(state) ? (path.startsWith("/settings") ? pausedBanner(state) : null) : (trialGraceBanner(state) ?? trialBanner(state));
+  if (model) {
+    const tone = state.kind === "trial" ? "sky" : "amber";
+    return (
+      <div
+        role={state.kind === "trial" ? "note" : "alert"}
+        data-plan-notice={state.kind}
+        className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${tone === "sky" ? "border-sky-800/60 bg-sky-950/40 text-sky-100" : "border-amber-800/60 bg-amber-950/40 text-amber-100"}`}
+      >
+        <span>{model}</span>
+        <span className="flex gap-3">
+          <ProSheetPreload />
+          <button type="button" className="underline underline-offset-2" onClick={() => setOpen(true)}>
+            {state.kind === "trial" ? "See Pro" : "Subscribe"}
+          </button>
+          <Link to="/settings#export" className="underline underline-offset-2">Export everything</Link>
+        </span>
+        {open && <ProSheet from="lapse_banner" state={state} onClose={() => setOpen(false)} />}
+      </div>
+    );
+  }
   // A failed payment inside the 7-day grace: not dismissible (it needs doing), and Pro stays on while Stripe retries.
   const grace = graceBanner(state);
   if (grace) {

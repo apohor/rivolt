@@ -2507,6 +2507,11 @@ export type AuthUser = {
   plan_cancels_date?: string | null;
   plan_grace_ends_date?: string | null;
   plan_ended_date?: string | null;
+  // The Pro-only model (absent while the server runs without it): the phase, when the grace after a trial or founding year ends, and whether
+  // recording is paused.
+  plan_phase?: "trial" | "grace" | "paused" | "pro" | "free" | null;
+  plan_trial_grace_ends?: string | null;
+  recording_paused?: boolean;
   // False on a self-hosted or billing-off server (and its plan is "pro", source "billing_off"): no paywall, price or Manage control.
   billing_enabled?: boolean;
   // true only with billing off while the account holds a Stripe subscription that is not over: show Manage subscription (the portal).
