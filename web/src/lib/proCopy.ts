@@ -2,7 +2,7 @@
 // lands this is LAUNCH-BLOCKING to re-verify against the merged text). Prices are the plan's. The iPhone twin is ProCopy in
 // ios/Rivolt/Views/ProPaywall.swift.
 
-import { daysLeft, planDate, type PlanState } from "./plan";
+import { daysLeft, planDate, type GraceFrom, type PlanState } from "./plan";
 
 export type Interval = "month" | "year";
 
@@ -16,6 +16,24 @@ export function windowWords(months?: number | null): string {
 export function proIncluded(months?: number | null): string[] {
   return [`Unlimited history and trends (free tier: ${windowWords(months)})`, ...PRO.included];
 }
+
+// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free or names a
+// free tier these accounts do not have. A grandfathered free account keeps PRO.included. Twin of the iPhone's ProCopy.includedProOnly.
+export const PRO_ONLY = {
+  subtitle: "Keep recording your truck, with full history and trip planning, from $3.99 a month.",
+  included: [
+    "Recording your truck: every drive and charge, and every alert",
+    "Unlimited history and trends",
+    "Range near a temperature",
+    "Trip planning, including multi-day plans and overnight stops",
+    "Rain or snow likely at your stops on arrival (contiguous US, NOAA RRFS forecast radar)",
+    "Re-plan from where the truck is, and plan-vs-actual after the trip",
+    "Unlimited saved trips",
+    "Every vehicle shown",
+    "iPhone: every widget and the charging Live Activity",
+    "Always free: the demo truck, the full export of what was recorded, and deletion",
+  ],
+};
 
 export const PRO = {
   title: "Rivolt Pro",
@@ -53,13 +71,23 @@ export function money(cents: number, currency: string): string {
     return `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`;
   }
 }
+// model: the server runs the Pro-only model (it sends plan_phase). The card cannot tell the two groups apart, so the line is true for both:
+// an account that has the free tier goes back to it, any other one gets the 7-day grace and then recording pauses (the Terms, "If Pro ends").
+const AFTER_REFUND = "If your account has the free tier, it goes back to it; otherwise recording continues for 7 days, then pauses.";
 export const REFUND = {
   action: "Refund and cancel",
-  offer: (amount: string, until: string) => `You can refund your latest payment of ${amount} until ${until}. Pro ends right away and the account goes back to the free tier. Nothing is deleted.`,
-  confirm: (amount: string) => `Refund ${amount} and end Pro now? This can be done once per account.`,
+  offer: (amount: string, until: string, model = false) =>
+    model
+      ? `You can refund your latest payment of ${amount} until ${until}. Your subscription ends right away. ${AFTER_REFUND} Nothing is deleted.`
+      : `You can refund your latest payment of ${amount} until ${until}. Pro ends right away and the account goes back to the free tier. Nothing is deleted.`,
+  confirm: (amount: string, model = false) =>
+    model ? `Refund ${amount} and end your subscription now? This can be done once per account.` : `Refund ${amount} and end Pro now? This can be done once per account.`,
   yes: "Yes, refund and cancel",
   keep: "Keep Pro",
-  done: (amount: string) => `Refunded ${amount} to your payment method. Pro has ended and the account is on the free tier. Nothing was deleted.`,
+  done: (amount: string, model = false) =>
+    model
+      ? `Refunded ${amount} to your payment method. Your subscription has ended. ${AFTER_REFUND} Nothing was deleted.`
+      : `Refunded ${amount} to your payment method. Pro has ended and the account is on the free tier. Nothing was deleted.`,
   gone: "A refund is no longer available for this account.",
   failed: "We couldn't refund right now. Try again, or email support@rivolt.dev.",
 } as const;
@@ -153,8 +181,8 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
   }
 }
 
-function graceTitle(from: "trial" | "founding" | "grant"): string {
-  return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : "Your trial has ended";
+function graceTitle(from: GraceFrom): string {
+  return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : from === "paid" ? "Your subscription has ended" : "Your trial has ended";
 }
 
 // Calendar days (UTC dates, as shown) from now to the trial's last day: 0 on the day it ends. The countdown is by date so the banner agrees with the date shown.
@@ -177,8 +205,7 @@ export function trialBanner(state: PlanState, now: Date = new Date()): string | 
 export function trialGraceBanner(state: PlanState): string | null {
   if (state.kind !== "grace") return null;
   const when = planDate(state.endsOn);
-  const what = state.from === "founding" ? "Your free year has ended" : state.from === "grant" ? "Your Pro has ended" : "Your trial has ended";
-  return `${what}. Recording stops${when ? ` on ${when}` : " at the end of the week"} unless you subscribe. Nothing is deleted.`;
+  return `${graceTitle(state.from)}. Recording stops${when ? ` on ${when}` : " at the end of the week"} unless you subscribe. Nothing is deleted.`;
 }
 
 export function pausedBanner(state: PlanState): string | null {

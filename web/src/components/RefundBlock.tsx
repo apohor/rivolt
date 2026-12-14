@@ -9,7 +9,8 @@ const btn = "rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutr
 // Settings → Account → Plan, web Pro only: within 14 days of a payment, one account-wide refund of that payment in full that also ends Pro.
 // The server decides (GET /api/billing/refund); a 404 or any error means no offer here. `onDone` hands the message to the card, which outlives
 // this block: once Pro has ended the block is gone.
-export function RefundBlock({ onDone }: { onDone: (message: string) => void }) {
+// model: the server runs the Pro-only model (REFUND's lines then cover both groups of accounts).
+export function RefundBlock({ onDone, model = false }: { onDone: (message: string) => void; model?: boolean }) {
   const qc = useQueryClient();
   const offer = useQuery({ queryKey: ["billing", "refund"], queryFn: () => backend.billingRefundOffer(), retry: false, staleTime: 60_000 });
   const [confirming, setConfirming] = useState(false);
@@ -24,7 +25,7 @@ export function RefundBlock({ onDone }: { onDone: (message: string) => void }) {
     backend
       .billingRefund()
       .then((r) => {
-        onDone(REFUND.done(money(r.amount_cents, r.currency)));
+        onDone(REFUND.done(money(r.amount_cents, r.currency), model));
         void qc.invalidateQueries({ queryKey: ["auth", "me"] });
         void qc.invalidateQueries({ queryKey: ["billing", "refund"] });
       })
@@ -37,12 +38,12 @@ export function RefundBlock({ onDone }: { onDone: (message: string) => void }) {
   };
   return (
     <div data-plan-refund className="space-y-2 border-t border-neutral-800 pt-2">
-      <p className="text-sm text-neutral-300">{REFUND.offer(amount, planDate(o.until))}</p>
+      <p className="text-sm text-neutral-300">{REFUND.offer(amount, planDate(o.until), model)}</p>
       {!confirming ? (
         <button type="button" className={btn} onClick={() => setConfirming(true)}>{REFUND.action}</button>
       ) : (
         <div className="space-y-2">
-          <p className="text-sm font-medium text-neutral-100">{REFUND.confirm(amount)}</p>
+          <p className="text-sm font-medium text-neutral-100">{REFUND.confirm(amount, model)}</p>
           <div className="flex gap-2">
             <button type="button" className={btn} disabled={busy} onClick={refund}>{REFUND.yes}</button>
             <button type="button" className={btn} disabled={busy} onClick={() => setConfirming(false)}>{REFUND.keep}</button>
