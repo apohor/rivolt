@@ -263,6 +263,7 @@ var webCallsOptionalByConfig = map[string]string{
 	"POST /api/imports/{x}/undo":            "as above",
 	"POST /api/trips/saved/{x}/share":       "mounted only where shared trip links are on (Deps.TripShare: RIVOLT_TRIP_SHARE=1); Share on a saved trip shows only when /api/config says features.trip_share",
 	"GET /api/trips/saved/{x}/shares":       "as above",
+	"GET /api/trips/shares":                 "as above; the paused view lists the live links and hides the list on a 404",
 	"DELETE /api/trips/shares/{x}":          "as above",
 	"POST /api/public/trips/share":          "as above (the public /s page)",
 	"GET /api/admin/sim":                    "mounted only on the preview admin site (Deps.ReplaySim: RIVOLT_SIM_CONTROLS=true with live Rivian forbidden); the admin card is not drawn on a 404",

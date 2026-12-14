@@ -2,7 +2,7 @@
 // lands this is LAUNCH-BLOCKING to re-verify against the merged text). Prices are the plan's. The iPhone twin is ProCopy in
 // ios/Rivolt/Views/ProPaywall.swift.
 
-import { planDate, type PlanState } from "./plan";
+import { daysLeft, planDate, type PlanState } from "./plan";
 
 export type Interval = "month" | "year";
 
@@ -77,6 +77,11 @@ export function firstCharge(state: PlanState): string {
     const d = planDate(state.periodEnd);
     if (d) return `on ${d}`;
   }
+  // Stripe starts billing when the trial ends, so subscribing early costs nothing extra (the card is charged on that date).
+  if (state.kind === "trial") {
+    const d = planDate(state.endsDay ?? state.endsOn);
+    if (d) return `on ${d}`;
+  }
   return "today";
 }
 
@@ -116,6 +121,28 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
       if (state.periodEnd && planDate(state.periodEnd))
         return { title: `Rivolt Pro, free until ${planDate(state.periodEnd)}`, line: "Yours at no charge until then; no card, nothing is charged. Nothing is deleted when it ends.", action: null };
       return { title: "Rivolt Pro", line: "Granted to this account.", action: null };
+    case "trial": {
+      const n = trialDays(state, new Date());
+      if (state.endsOn === null)
+        return { title: "Rivolt Pro trial", line: "Your 30 days start when you connect your Rivian vehicle. No card is needed and nothing is charged.", action: null };
+      return {
+        title: n === 0 ? "Rivolt Pro trial: ends today" : `Rivolt Pro trial: ${n === 1 ? "1 day" : `${n ?? 0} days`} left`,
+        line: `No card needed; nothing is charged. The trial ends ${planDate(state.endsDay ?? state.endsOn) || "soon"}. Subscribe any time to keep recording; on the web, subscribing now bills you only when the trial ends.`,
+        action: "See Pro",
+      };
+    }
+    case "grace":
+      return {
+        title: graceTitle(state.from),
+        line: `Recording stops on ${planDate(state.endsOn) || "the end of the week"} unless you subscribe. Nothing is deleted either way.`,
+        action: "Subscribe",
+      };
+    case "paused":
+      return {
+        title: "Recording is paused",
+        line: "Your history is kept. Subscribe and recording resumes and everything shows again. Time while paused is not backfilled. Export and deletion stay free (Settings → Data).",
+        action: "Subscribe",
+      };
     case "lapsed":
       return {
         title: `Your Pro ended${planDate(state.endedOn) ? ` on ${planDate(state.endedOn)}` : ""}`,
@@ -124,6 +151,39 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
         action: "See Pro",
       };
   }
+}
+
+function graceTitle(from: "trial" | "founding" | "grant"): string {
+  return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : "Your trial has ended";
+}
+
+// Calendar days (UTC dates, as shown) from now to the trial's last day: 0 on the day it ends. The countdown is by date so the banner agrees with the date shown.
+function trialDays(state: Extract<PlanState, { kind: "trial" }>, now: Date): number | null {
+  if (!state.endsDay) return daysLeft(state.endsOn, now);
+  const end = Date.parse(`${state.endsDay}T00:00:00Z`);
+  const today = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(end) ? Math.max(0, Math.round((end - today) / 86_400_000)) : null;
+}
+
+// The Pro-only model's banners (docs/PRO_ONLY_MODEL.md section 5). null: no banner for this state.
+// Trial: only in the last 7 days. Grace and paused: always, not dismissible.
+export function trialBanner(state: PlanState, now: Date = new Date()): string | null {
+  if (state.kind !== "trial" || state.endsOn === null) return null;
+  const n = trialDays(state, now);
+  if (n === null || n > 7) return null;
+  return `Your Pro trial ends ${n === 0 ? "today" : `in ${n === 1 ? "1 day" : `${n} days`}`}. Subscribe to keep recording your truck.`;
+}
+
+export function trialGraceBanner(state: PlanState): string | null {
+  if (state.kind !== "grace") return null;
+  const when = planDate(state.endsOn);
+  const what = state.from === "founding" ? "Your free year has ended" : state.from === "grant" ? "Your Pro has ended" : "Your trial has ended";
+  return `${what}. Recording stops${when ? ` on ${when}` : " at the end of the week"} unless you subscribe. Nothing is deleted.`;
+}
+
+export function pausedBanner(state: PlanState): string | null {
+  if (state.kind !== "paused") return null;
+  return "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.";
 }
 
 // The payment-failed banner (7-day grace, web only): shown while Stripe is retrying; nothing is deleted either way.
