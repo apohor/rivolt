@@ -23,7 +23,7 @@ import (
 var pausedGatedSegments = map[string]bool{
 	"activity": true, "charge-split": true, "charges": true, "chart-points": true, "drives": true, "insights": true, "ledger": true,
 	"live-destination": true, "live-drive": true, "live-session": true, "milestones": true, "r2-arrival": true, "samples": true,
-	"sleep-activity": true, "state": true, "statement-email": true, "trips": true, "vehicles": true, "weekly-recap": true,
+	"first-screen": true, "sleep-activity": true, "state": true, "statement-email": true, "trips": true, "vehicles": true, "weekly-recap": true,
 	"year-in-rivolt": true,
 }
 
@@ -39,7 +39,8 @@ var pausedOpenSegments = map[string]bool{
 // pausedGated says whether a paused account's request is answered 402: an own-data route, except a DELETE. A segment in neither list is
 // left open here (fail open); the route test is what keeps that from happening.
 func pausedGated(method, path string) bool {
-	if method == http.MethodDelete {
+	// A DELETE is deletion; an unsubscribe link carries its own signed token and must work for everyone.
+	if method == http.MethodDelete || strings.HasSuffix(path, "/unsubscribe") {
 		return false
 	}
 	seg := strings.TrimPrefix(path, "/api/")
@@ -84,7 +85,7 @@ func pausedReadGateMW(phase phaseOf) func(http.Handler) http.Handler {
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			uid, ok := auth.UserFromContext(r.Context())
-			if !ok || isDemoUser(uid) || !pausedGated(r.Method, r.URL.Path) || phase(r.Context(), uid) != entitlements.PhasePaused {
+			if !ok || isDemoUser(uid) || auth.IsImpersonating(r.Context()) || !pausedGated(r.Method, r.URL.Path) || phase(r.Context(), uid) != entitlements.PhasePaused {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -108,4 +109,12 @@ func connectGateMW(phase phaseOf) func(http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// phaseOf is the paused gates' phase lookup for these Deps: the test hook when set, else the entitlements service (nil: no gate).
+func (d Deps) phaseOf() phaseOf {
+	if d.PausedPhase != nil {
+		return d.PausedPhase
+	}
+	return phaseFromEntitlements(d.Entitlements)
 }

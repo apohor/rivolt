@@ -2,8 +2,10 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/auth"
+	"github.com/apohor/rivolt/internal/db"
 	"github.com/apohor/rivolt/internal/entitlements"
 	"github.com/apohor/rivolt/internal/rivian"
 )
@@ -55,7 +58,8 @@ func TestPausedGated(t *testing.T) {
 		{"DELETE", "/api/charges/abc", false}, {"DELETE", "/api/drives/x", false},
 		{"GET", "/api/export", false}, {"GET", "/api/data/backup", false}, {"DELETE", "/api/data/account", false},
 		{"GET", "/api/auth/me", false}, {"GET", "/api/settings/units", false}, {"POST", "/api/billing/checkout", false},
-		{"GET", "/api/demo", false}, {"POST", "/api/auth/logout", false}, {"GET", "/api/maps/tiles/x", false},
+		{"GET", "/api/weekly-recap/unsubscribe", false}, {"POST", "/api/statement-email/unsubscribe", false}, {"GET", "/api/first-screen", true},
+		{"POST", "/api/drives/x/efficiency", true}, {"GET", "/api/demo", false}, {"POST", "/api/auth/logout", false}, {"GET", "/api/maps/tiles/x", false},
 	} {
 		if got := pausedGated(c.method, c.path); got != c.want {
 			t.Errorf("%s %s = %v, want %v", c.method, c.path, got, c.want)
@@ -116,5 +120,67 @@ func TestUpstreamPausedIsPaymentRequired(t *testing.T) {
 	status, body := upstreamErrorBody(rivian.ErrRecordingPaused)
 	if status != http.StatusPaymentRequired || body["error"] != "pro_required" || body["reason"] != "paused" {
 		t.Fatalf("%d %v", status, body)
+	}
+}
+
+// Through the real router, with every optional route mounted: a paused account gets 402 reason paused on every non-DELETE route of a gated
+// segment, and a request the gate did not stop fails the test. This is what catches a group of routes mounted without the
+// gate (the AI routes were one).
+func TestPausedGateIsAttachedToEveryGatedRoute(t *testing.T) {
+	var cookie *http.Cookie
+	router := contractRouterWith(t, true, func(d *Deps) {
+		d.PausedPhase = func(context.Context, uuid.UUID) string { return entitlements.PhasePaused }
+		d.TermsLookup = func(context.Context, uuid.UUID) (db.Terms, error) { return db.Terms{}, nil }
+		d.FirstScreen = &fakeFirstScreen{}
+		rec := httptest.NewRecorder()
+		if err := d.Auth.IssueSession(rec, httptest.NewRequest(http.MethodGet, "/", nil), uuid.New()); err != nil {
+			t.Fatal(err)
+		}
+		cookie = rec.Result().Cookies()[0]
+	})
+	type rt struct{ method, route string }
+	var routes []rt
+	_ = chi.Walk(router, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		if strings.HasPrefix(route, "/api/") {
+			routes = append(routes, rt{method, route})
+		}
+		return nil
+	})
+	var open []string
+	checked := 0
+	for _, x := range routes {
+		path := strings.NewReplacer("{id}", "x", "*", "x").Replace(x.route)
+		path = regexp.MustCompile(`\{[^}]*\}`).ReplaceAllString(path, "x")
+		if !pausedGated(x.method, path) {
+			continue
+		}
+		checked++
+		req := httptest.NewRequest(x.method, path, strings.NewReader("{}"))
+		req.Header.Set("Content-Type", "application/json")
+		req.AddCookie(cookie)
+		rec := httptest.NewRecorder()
+		router.(http.Handler).ServeHTTP(rec, req)
+		if rec.Code != http.StatusPaymentRequired || !strings.Contains(rec.Body.String(), `"reason":"paused"`) {
+			open = append(open, fmt.Sprintf("%s %s -> %d", x.method, x.route, rec.Code))
+		}
+	}
+	if checked < 30 {
+		t.Fatalf("only %d gated routes checked; the walk is broken", checked)
+	}
+	if len(open) > 0 {
+		t.Fatalf("gated routes a paused account can reach:\n%s", strings.Join(open, "\n"))
+	}
+}
+
+// An operator viewing an account as that account is not gated: support has to see what the account sees.
+func TestPausedReadGateSkipsImpersonation(t *testing.T) {
+	uid := uuid.New()
+	h := pausedReadGateMW(func(context.Context, uuid.UUID) string { return entitlements.PhasePaused })(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	req := httptest.NewRequest("GET", "/api/drives", nil)
+	ctx := auth.WithImpersonation(req.Context(), uuid.New(), uid)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req.WithContext(ctx))
+	if rec.Code != 200 {
+		t.Fatalf("impersonating operator got %d", rec.Code)
 	}
 }
