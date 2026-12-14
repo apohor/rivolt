@@ -735,3 +735,12 @@ struct ElevationProfile: Decodable, Equatable {
     var points: [[Double]]
     var waypointAtM: [Double?]
 }
+
+/// One live public link to a saved trip (`GET /api/trips/shares`, Fixtures/trip_shares_live.json): shown on the paused view so it can be turned off.
+struct TripShareLink: Decodable, Equatable, Identifiable {
+    let id: String
+    let savedTripId: String?
+    let title: String?
+    let createdAt: Date?
+    let expiresAt: Date?
+}

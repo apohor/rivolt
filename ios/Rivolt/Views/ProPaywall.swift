@@ -11,6 +11,15 @@ enum PlanState: Equatable {
     /// A renewal payment failed: Pro stays on until `until` (the 7-day grace) while the payment is retried.
     case paymentFailed(source: String, until: Date?)
     case lapsed(endedOn: Date?, source: String?)
+    // The Pro-only model (docs/PRO_ONLY_MODEL.md), only where the server sends `plan_phase`. A grandfathered free account stays `.free`.
+    /// The 30-day trial: `endsOn` is the instant (nil: not started, it starts when the first truck is connected), `endsDay` its UTC calendar
+    /// date ("YYYY-MM-DD"), which is what is shown and counted down, as on the web.
+    case trial(endsOn: Date?, endsDay: String?)
+    /// The trial (or the founding year, or a grant) has ended and Pro stays on until `endsDay` (UTC date); then recording pauses. `from` is
+    /// "trial", "founding" or "grant".
+    case grace(endsDay: String?, from: String)
+    /// Recording is paused: nothing is recorded and the account's own data is not shown until it subscribes. Nothing is deleted.
+    case paused(endedOn: Date?)
 }
 
 /// The free plan's history window as the server reports it (`history_days` and `history_from` on /api/auth/me): the first day it shows moves on
@@ -77,6 +86,16 @@ enum PlanLogic {
     static func state(_ me: AuthUser?) -> PlanState {
         guard let me, let plan = me.plan, me.billingEnabled == true else { return .off }
         if me.planSource == "demo" || me.planSource == "billing_off" { return .off }
+        // The Pro-only model, when the server runs it (the web's planState): the phase names the state. Without `plan_phase` nothing below changes.
+        switch me.planPhase {
+        case "trial":
+            return .trial(endsOn: me.planTrialEnds, endsDay: utcDay(me.planTrialEnds))
+        case "grace":
+            let s = me.planSource ?? ""
+            return .grace(endsDay: utcDay(me.planTrialGraceEnds), from: s == "founding" || s == "grant" ? s : "trial")
+        default:
+            if isPaused(me) { return .paused(endedOn: shown(me, instant: me.planEndedAt, date: me.planEndedDate)) }
+        }
         if plan == "pro" {
             // No account gets a trial any more (owner decision); an old trial row still stored reads as Pro granted to the account.
             let known = ["apple", "stripe", "founding", "grant"]
@@ -92,6 +111,43 @@ enum PlanLogic {
 
     static func date(_ d: Date?) -> String? {
         d?.formatted(.dateTime.year().month(.wide).day())
+    }
+
+    /// True while the account's recording is paused (Pro-only model): `plan_phase` "paused" or `recording_paused`. Unlike `state`, this does not
+    /// depend on the build selling anything: a paused account's data routes answer 402 either way, so the app shows the paused view either way.
+    static func isPaused(_ me: AuthUser?) -> Bool {
+        guard let me, me.planSource != "demo" else { return false }
+        return me.planPhase == "paused" || me.recordingPaused == true
+    }
+
+    private static let utcCalendar: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "UTC")!
+        return c
+    }()
+
+    /// The UTC calendar date ("YYYY-MM-DD") of an instant, as the server and the web show plan dates: a reader west of UTC must not see the day before.
+    static func utcDay(_ d: Date?) -> String? {
+        guard let d else { return nil }
+        let c = utcCalendar.dateComponents([.year, .month, .day], from: d)
+        guard let y = c.year, let m = c.month, let day = c.day else { return nil }
+        return String(format: "%04d-%02d-%02d", y, m, day)
+    }
+
+    /// A UTC calendar date ("YYYY-MM-DD") for showing: the same date in any zone (see `calendarDate`).
+    static func dayText(_ day: String?) -> String? { day.flatMap(calendarDate).flatMap { date($0) } }
+
+    /// Calendar days (UTC dates, as shown) from `now` to the trial's last day: 0 on the day it ends, never negative; nil when it has not started.
+    /// By date, so the countdown agrees with the date shown (the web's trialDays).
+    static func trialDaysLeft(endsOn: Date?, endsDay: String?, now: Date = .now) -> Int? {
+        guard let endsDay = endsDay ?? utcDay(endsOn), let today = utcDay(now) else { return nil }
+        let f: (String) -> Date? = { s in
+            let p = s.split(separator: "-").compactMap { Int($0) }
+            guard p.count == 3 else { return nil }
+            return utcCalendar.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+        }
+        guard let end = f(endsDay), let start = f(today), let n = utcCalendar.dateComponents([.day], from: start, to: end).day else { return nil }
+        return max(0, n)
     }
 
     /// Whole days until `d`, never negative.
@@ -130,6 +186,22 @@ enum ProCopy {
         "iPhone: every widget except the small Now widget (the charging Live Activity is free)",
         "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
     ] }
+    /// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free. A grandfathered
+    /// free account keeps the list above.
+    static let subtitleProOnly = "Keep recording your truck, with full history and trip planning, from $3.99 a month."
+    static let includedProOnly = [
+        "Recording your truck: every drive and charge, and every alert",
+        "Unlimited history and trends",
+        "Range near a temperature",
+        "Trip planning, including multi-day plans and overnight stops",
+        "Rain or snow likely at your stops on arrival (contiguous US, NOAA RRFS forecast radar)",
+        "Re-plan from where the truck is, and plan-vs-actual after the trip",
+        "Every vehicle shown",
+        "iPhone: every widget and the charging Live Activity",
+        "Always free: the demo truck, the full export of what was recorded, and deletion",
+    ]
+    /// On the paywall during the trial (docs/PRO_ONLY_MODEL.md section 6): an in-app purchase is charged at once and there is no App Store trial.
+    static let trialAppleCharge = "Apple charges you today; your trial days are not added on."
     static let yearly = (label: "Yearly", price: "$34.99", unit: "a year", extra: "about $2.92 a month")
     static let monthly = (label: "Monthly", price: "$3.99", unit: "a month", extra: "")
 
@@ -204,7 +276,43 @@ enum ProCopy {
             return ("Rivolt Pro, payment failed", "Update your card from the payment email we sent, by \(PlanLogic.date(until) ?? "the end of the week"), to keep Pro. Nothing is deleted either way.")
         case .lapsed(let on, _):
             return ("Your Pro ended\(PlanLogic.date(on).map { " on \($0)" } ?? "")", "Showing \(window.history). Nothing is deleted; older history stays stored and is in your export any time (Settings → Data).")
+        case .trial(let endsOn, let endsDay):
+            guard endsOn != nil || endsDay != nil else { return (trialTitle, trialNotStarted) }
+            let n = PlanLogic.trialDaysLeft(endsOn: endsOn, endsDay: endsDay, now: now) ?? 0
+            let left = n == 0 ? "ends today" : n == 1 ? "1 day left" : "\(n) days left"
+            return ("\(trialTitle): \(left)", "No card needed; nothing is charged. The trial ends \(PlanLogic.dayText(endsDay) ?? PlanLogic.date(endsOn) ?? "soon").")
+        case .grace(let endsDay, let from):
+            return (graceTitle(from), "Recording stops on \(PlanLogic.dayText(endsDay) ?? "the end of the week") unless you subscribe. Nothing is deleted either way.")
+        case .paused:
+            return (pausedTitle, "Your history is kept. Subscribe and recording resumes and everything shows again. Time while paused is not backfilled. Export and deletion stay free (Settings → Data).")
         }
+    }
+
+    // The Pro-only model's words (docs/PRO_ONLY_MODEL.md section 5), the same as the web's lib/proCopy.ts.
+    static let trialTitle = "Rivolt Pro trial"
+    static let trialNotStarted = "Your 30 days start when you connect your Rivian vehicle. No card is needed and nothing is charged."
+    static let pausedTitle = "Recording is paused"
+    static let pausedLine = "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again."
+    static let pausedNotBackfilled = "Time while recording was paused is not backfilled. Your export and account deletion stay free any time."
+    /// A 402 on connecting a truck (`reason: connect`): a paused account connects again once it subscribes.
+    static let connectNeedsPro = "Connecting a truck is part of Rivolt Pro. Subscribe and Rivolt records it again; nothing you recorded was deleted."
+
+    static func graceTitle(_ from: String) -> String {
+        from == "founding" ? "Your free year has ended" : from == "grant" ? "Your Pro has ended" : "Your trial has ended"
+    }
+
+    /// The trial banner: only in the last 7 days (by UTC date), "ends today" on the last one. nil: no banner.
+    static func trialBanner(_ state: PlanState, now: Date = .now) -> String? {
+        guard case .trial(let endsOn, let endsDay) = state, endsOn != nil || endsDay != nil,
+              let n = PlanLogic.trialDaysLeft(endsOn: endsOn, endsDay: endsDay, now: now), n <= 7 else { return nil }
+        return "Your Pro trial ends \(n == 0 ? "today" : n == 1 ? "in 1 day" : "in \(n) days"). Subscribe to keep recording your truck."
+    }
+
+    /// The grace banner (not dismissible): when recording stops, and that nothing is deleted.
+    static func trialGraceBanner(_ state: PlanState) -> String? {
+        guard case .grace(let endsDay, let from) = state else { return nil }
+        let when = PlanLogic.dayText(endsDay).map { " on \($0)" } ?? " at the end of the week"
+        return "\(graceTitle(from)). Recording stops\(when) unless you subscribe. Nothing is deleted."
     }
 }
 
@@ -297,7 +405,8 @@ struct ProLimitNote: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(message ?? limit.text(window: window ?? freeWindow)).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+            // A paused account (Pro-only model) is told that, not the free tier's limit.
+            Text(state.recordingPaused ? ProCopy.pausedLine : message ?? limit.text(window: window ?? freeWindow)).themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
             if offersDelete {
                 VStack(alignment: .leading, spacing: 2) {
                     Link(DeleteHistoryLink.title, destination: DeleteHistoryLink.url(state.serverURL))
@@ -374,6 +483,14 @@ struct ProPaywallView: View {
         }
     }
 
+    /// Trial, grace or paused (the Pro-only model): recording itself is Pro, so the sheet does not list it as free.
+    private var proOnly: Bool {
+        switch current {
+        case .trial, .grace, .paused: return true
+        default: return false
+        }
+    }
+
     private var subscribed: Bool {
         switch current {
         case .pro(let source, _), .cancelled(let source, _), .paymentFailed(let source, _): return source == "apple" || source == "stripe"
@@ -409,11 +526,11 @@ struct ProPaywallView: View {
                 VStack(alignment: .leading, spacing: 4 * Theme.unit) {
                     Text(ProCopy.title).font(Theme.sans(ThemeTokens.typeHeadline, .semibold, relativeTo: .title3)).foregroundStyle(Theme.textPrimary)
                         .accessibilityAddTraits(.isHeader)
-                    Text(ProCopy.subtitle).themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                    Text(proOnly ? ProCopy.subtitleProOnly : ProCopy.subtitle).themeText(.value, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
                     status
                     VStack(alignment: .leading, spacing: 6) {
                         Text("What's included").themeText(.label, color: Theme.textTertiary).accessibilityAddTraits(.isHeader)
-                        ForEach(ProCopy.included(window), id: \.self) {
+                        ForEach(proOnly ? ProCopy.includedProOnly : ProCopy.included(window), id: \.self) {
                             // The bullet is for the eye; VoiceOver reads the sentence.
                             Text("• \($0)").themeText(.value, color: Theme.textBody).fixedSize(horizontal: false, vertical: true).accessibilityLabel($0)
                         }
@@ -427,6 +544,10 @@ struct ProPaywallView: View {
                         }
                         if typeSize.isAccessibilitySize { VStack(spacing: 8) { choices } } else { HStack(spacing: 8) { choices } }
                         Text(ProCopy.terms).themeText(.subline, color: Theme.textSecondary).fixedSize(horizontal: false, vertical: true)
+                        if case .trial = current {
+                            Text(ProCopy.trialAppleCharge).themeText(.subline, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+                                .accessibilityIdentifier("paywall.trial-charge")
+                        }
                         Button { Task { await buy() } } label: { Text(yearly.map(ProCopy.choiceLabel) ?? "Choose a plan").frame(maxWidth: .infinity) }
                             .buttonStyle(ThemeButtonStyle()).disabled(busy || yearly == nil)
                         HStack(spacing: 8) {
@@ -523,18 +644,39 @@ struct ProPaywallView: View {
 struct PlanNoticeView: View {
     @Environment(AppState.self) private var state
     @AppStorage("rivolt.planNotice.dismissed") private var dismissedOn = ""
-    @State private var plan: PlanState = .off
-    @State private var window: FreeWindow = .unknown
     @State private var showing = false
+
+    // From the last `me` the app read (the signed-in gate reads it before Home shows; a purchase reads it again). Not a `.task` here: with no
+    // banner the view is empty and an empty view's task never runs, so the banner could never appear.
+    private var me: AuthUser? { state.isDemo ? nil : state.lastMe }
+    private var plan: PlanState { PlanLogic.state(me) }
+    private var window: FreeWindow { FreeWindow(me) }
 
     private var lapseID: String? {
         if case .lapsed(let on, _) = plan { return on.map { ISO8601DateFormatter().string(from: $0) } ?? "lapsed" }
         return nil
     }
 
+    /// The Pro-only model's banner: the last 7 days of the trial, or the grace after it (not dismissible). nil: none.
+    private var modelBanner: String? { ProCopy.trialGraceBanner(plan) ?? ProCopy.trialBanner(plan) }
+
     var body: some View {
         Group {
-            if let id = lapseID, dismissedOn != id, let card = ProCopy.card(plan, window: window) {
+            if let words = modelBanner {
+                let trial: Bool = { if case .trial = plan { return true } else { return false } }()
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(words).themeText(.subline, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("plan-notice.text")
+                    Button(trial ? "See Pro" : "Subscribe") { showing = true }.buttonStyle(ThemeButtonStyle())
+                        .accessibilityIdentifier("plan-notice.subscribe")
+                }
+                .padding(4 * Theme.unit)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .themeCard(padding: 0)
+                .accessibilityElement(children: .contain)
+                .accessibilityIdentifier(trial ? "plan-notice.trial" : "plan-notice.grace")
+                .sheet(isPresented: $showing) { ProPaywallView(plan: plan, window: window).followsAppearance() }
+            } else if let id = lapseID, dismissedOn != id, let card = ProCopy.card(plan, window: window) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("\(card.title). \(card.line)")
                         .themeText(.subline, color: Theme.textBody).fixedSize(horizontal: false, vertical: true)
@@ -556,12 +698,6 @@ struct PlanNoticeView: View {
                 .accessibilityElement(children: .contain)
                 .sheet(isPresented: $showing) { ProPaywallView(plan: plan, window: window).followsAppearance() }
             }
-        }
-        .task {
-            guard !state.isDemo else { return }
-            let me = try? await state.readMe()
-            plan = PlanLogic.state(me)
-            window = FreeWindow(me)
         }
     }
 }
