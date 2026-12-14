@@ -96,6 +96,28 @@ func (s *Store) List(ctx context.Context, uid, savedTripID uuid.UUID) ([]Link, e
 	return out, rows.Err()
 }
 
+// ListLive is every live link of uid (not revoked, not expired), newest first, across all of the account's saved trips: the list a person
+// turns links off from even when they cannot open the trips (a paused account), so it asks for nothing but the account.
+func (s *Store) ListLive(ctx context.Context, uid uuid.UUID) ([]Link, error) {
+	rows, err := s.Req.QueryContext(ctx, `
+		SELECT id, saved_trip_id, title, created_at, expires_at, revoked_at
+		FROM trip_shares WHERE user_id = $1 AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > now())
+		ORDER BY created_at DESC LIMIT 200`, uid)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []Link{}
+	for rows.Next() {
+		var l Link
+		if err := rows.Scan(&l.ID, &l.SavedTripID, &l.Title, &l.CreatedAt, &l.ExpiresAt, &l.RevokedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, l)
+	}
+	return out, rows.Err()
+}
+
 // Revoke ends a link; repeating it is a no-op. ErrNotFound for a link that is not uid's.
 func (s *Store) Revoke(ctx context.Context, uid, id uuid.UUID) error {
 	res, err := s.Req.ExecContext(ctx, `UPDATE trip_shares SET revoked_at = COALESCE(revoked_at, now()) WHERE id = $1 AND user_id = $2`, id, uid)

@@ -2334,7 +2334,10 @@ func runServer() {
 			Email:    func(c context.Context, uid uuid.UUID) (string, error) { return db.LookupUserEmail(c, pgPool, uid) },
 			BaseURL:  os.Getenv("RIVOLT_BASE_URL"),
 			Signer:   onboardSigner.Load,
-			Skip:     func(uid uuid.UUID) bool { return demo.Enabled() && uid == demo.UserID() },
+			// A paused account (Pro-only model) is not asked to sign in again: nothing is recorded for it until it subscribes.
+			Skip: func(uid uuid.UUID) bool {
+				return (demo.Enabled() && uid == demo.UserID()) || !recordgate.Allowed(context.Background(), pgPool, uid)
+			},
 			Lifetime: rivian.ConfiguredSessionLifetime,
 			Log:      logger,
 			OnCounts: func(c rivianexpiry.Counts) {

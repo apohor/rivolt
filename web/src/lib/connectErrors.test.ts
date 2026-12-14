@@ -40,4 +40,10 @@ describe("connectFailure", () => {
     expect(connectFailure(new Error("Failed to fetch"), "password")).toMatchObject({ cls: "unknown", title: "Couldn't sign in", track: "other" });
     expect(connectFailure(err(500, "boom"), "password").cls).toBe("unknown");
   });
+
+  it("tells a paused account to subscribe, not to retry (402 pro_required)", () => {
+    const f = connectFailure(err(402, { error: "pro_required", reason: "connect" }), "password");
+    expect(f.title).toBe("Subscribe to connect");
+    expect(f.body).toMatch(/paused until you subscribe/);
+  });
 });

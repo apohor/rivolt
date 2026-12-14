@@ -92,6 +92,7 @@ func TestTripShareLifecycleOnRequestPool(t *testing.T) {
 			r.Use(asUser(uid))
 			r.Post("/trips/saved/{id}/share", withUser(a.create))
 			r.Get("/trips/saved/{id}/shares", withUser(a.list))
+			r.Get("/trips/shares", withUser(a.listLive))
 			r.Delete("/trips/shares/{id}", withUser(a.revoke))
 		})
 	}
@@ -153,6 +154,14 @@ func TestTripShareLifecycleOnRequestPool(t *testing.T) {
 		}
 	}
 
+	// The account-wide list finds the link without the saved trip's id; another account's list does not.
+	if rec := do("GET", "/a/trips/shares", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), created.ID) {
+		t.Fatalf("a lists live links: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec := do("GET", "/b/trips/shares", ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), created.ID) {
+		t.Fatalf("b lists live links: %d %s", rec.Code, rec.Body.String())
+	}
+
 	// Other accounts see and revoke nothing of A's.
 	if rec := do("GET", "/b/trips/saved/"+saved.ID.String()+"/shares", ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), created.ID) {
 		t.Fatalf("b lists: %d %s", rec.Code, rec.Body.String())
@@ -178,6 +187,9 @@ func TestTripShareLifecycleOnRequestPool(t *testing.T) {
 	}
 	if rec := do("DELETE", "/a/trips/shares/"+created.ID, ""); rec.Code != http.StatusNoContent {
 		t.Fatalf("revoke again: %d", rec.Code)
+	}
+	if rec := do("GET", "/a/trips/shares", ""); rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), created.ID) {
+		t.Fatalf("a revoked link still in the live list: %d %s", rec.Code, rec.Body.String())
 	}
 	revoked := view(created.Token)
 	unknown := view("AAAAAAAAAAAAAAAAAAAAAA")

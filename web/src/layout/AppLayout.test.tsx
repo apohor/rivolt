@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import AppLayout from "./AppLayout";
 import { stubFetchRoutes } from "../test/fetchRoutes";
+import freeFixture from "../../../ios/RivoltTests/Fixtures/me_plan_free.json";
 
 function renderLayout(path = "/") {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -65,5 +66,53 @@ describe("AppLayout", () => {
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
     // No flag to ask for any more.
     expect(fetch.mock.calls.some(([u]) => String(u).startsWith("/api/ledger/enabled"))).toBe(false);
+  });
+
+  // The Pro-only model: a paused account is shown the paused view in place of its pages; Settings stays; no plan_phase changes nothing.
+  describe("paused account", () => {
+    const paused = { ...freeFixture, plan_phase: "paused", recording_paused: true };
+    const routes = (me: Record<string, unknown>) => ({ ...common, "/api/auth/me": { body: me }, "/api/settings/rivian": { body: { enabled: true, authenticated: false, needs_reauth: true } } });
+
+    it("shows the paused view on a data page, with no reconnect banner", async () => {
+      // Positive control: the same Rivian status on an account that is not paused shows the reconnect banner.
+      stubFetchRoutes(routes(freeFixture));
+      const control = renderLayout("/drives");
+      expect(await screen.findByText(/Reconnect to keep recording/)).toBeInTheDocument();
+      control.unmount();
+      cleanup();
+      stubFetchRoutes(routes(paused));
+      renderLayout("/drives");
+      expect(await screen.findByRole("heading", { name: "Recording is paused" })).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 200)); // long enough for the status the control above showed within a tick
+
+      expect(screen.queryByText("drives page")).toBeNull();
+      expect(screen.queryByText(/Reconnect to keep recording/)).toBeNull();
+    });
+
+    it("keeps Settings, with the paused banner", async () => {
+      stubFetchRoutes(routes(paused));
+      renderLayout("/settings");
+      expect(await screen.findByText("settings page")).toBeInTheDocument();
+      expect(await screen.findByText(/Recording is paused\. Your history is kept/)).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Recording is paused" })).toBeNull();
+    });
+
+    it("changes nothing without plan_phase", async () => {
+      stubFetchRoutes(routes(freeFixture));
+      renderLayout("/drives");
+      expect(await screen.findByText("drives page")).toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Recording is paused" })).toBeNull();
+    });
+
+    it("is not applied while an operator views as the account", async () => {
+      window.sessionStorage.setItem("rivolt.impersonate", JSON.stringify({ id: "u2", email: "x@example.com" }));
+      try {
+        stubFetchRoutes(routes(paused));
+        renderLayout("/drives");
+        expect(await screen.findByText("drives page")).toBeInTheDocument();
+      } finally {
+        window.sessionStorage.removeItem("rivolt.impersonate");
+      }
+    });
   });
 });

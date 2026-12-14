@@ -2149,6 +2149,8 @@ export const backend = {
     api.post<TripShareCreated>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/share`, body),
   tripShareList: (savedTripID: string) =>
     api.get<{ links: TripShareLink[] }>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/shares`),
+  // Every live link of the account, with no saved-trip id: the list a paused account turns links off from.
+  tripShareLive: () => api.get<{ links: TripShareLink[] }>("/api/trips/shares"),
   // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch is sent only when asked for.
   tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean }) =>
     api.post<TripReceipt>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/receipt`, body),
@@ -2507,6 +2509,11 @@ export type AuthUser = {
   plan_cancels_date?: string | null;
   plan_grace_ends_date?: string | null;
   plan_ended_date?: string | null;
+  // The Pro-only model (absent while the server runs without it): the phase, when the grace after a trial or founding year ends, and whether
+  // recording is paused.
+  plan_phase?: "trial" | "grace" | "paused" | "pro" | "free" | null;
+  plan_trial_grace_ends?: string | null;
+  recording_paused?: boolean;
   // False on a self-hosted or billing-off server (and its plan is "pro", source "billing_off"): no paywall, price or Manage control.
   billing_enabled?: boolean;
   // true only with billing off while the account holds a Stripe subscription that is not over: show Manage subscription (the portal).
