@@ -46,6 +46,12 @@ func handleLeaseGet(sqlDB *sql.DB) func(uuid.UUID, http.ResponseWriter, *http.Re
 			return
 		}
 		if t == nil {
+			// A browser logs every 404 as a console error, even one the page expects. The web asks with ?missing=null and gets
+			// 200 with a JSON null instead; clients that don't ask (the iOS app) still get the 404.
+			if r.URL.Query().Get("missing") == "null" {
+				writeJSON(w, http.StatusOK, nil)
+				return
+			}
 			http.Error(w, "no lease", http.StatusNotFound)
 			return
 		}

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ProLimitNotice } from "./ProLimitNotice";
-import { proLimitOf, retryUnlessLimit } from "../lib/proLimit";
+import { proLimitOf, retryUnlessLimit, type ProLimit } from "../lib/proLimit";
+import { useFreePlan } from "../lib/useFreePlan";
 import { backend } from "../lib/api";
 import { capacityView, estimateLine } from "../lib/batteryCapacity";
 import { dotOpacity, dotRadius, dots, specInRange, trendRuns, yDomain, type CapacitySample } from "../lib/capacityChart";
@@ -17,10 +18,11 @@ const note = "text-sm text-neutral-400";
 export function BatteryCapacityCard({ vehicleID }: { vehicleID: string }) {
   const { distanceUnit } = usePreferences();
   const units = distanceUnit === "km" ? "metric" : "imperial";
+  const plan = useFreePlan();
   const pack = useQuery({
     queryKey: ["packHealth", vehicleID],
     queryFn: () => backend.packHealth(vehicleID),
-    enabled: !!vehicleID,
+    enabled: !!vehicleID && plan.ready && !plan.free,
     staleTime: 5 * 60_000,
     retry: retryUnlessLimit(3),
   });
@@ -28,12 +30,12 @@ export function BatteryCapacityCard({ vehicleID }: { vehicleID: string }) {
   const trends = useQuery({
     queryKey: ["trends", vehicleID, units],
     queryFn: () => backend.trends(vehicleID, units),
-    enabled: !!vehicleID,
+    enabled: !!vehicleID && plan.ready && !plan.free,
     staleTime: 5 * 60_000,
     retry: retryUnlessLimit(1),
   });
-  const loading = pack.isPending || trends.isPending;
-  const limit = proLimitOf(pack.error) ?? proLimitOf(trends.error);
+  const loading = !plan.free && (!plan.ready || pack.isPending || trends.isPending);
+  const limit: ProLimit | null = plan.free ? { code: "pro_required" } : (proLimitOf(pack.error) ?? proLimitOf(trends.error));
   if (limit && !loading) {
     return (
       <Card title="Battery capacity" id="truck-pack" pro>

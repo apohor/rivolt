@@ -10,7 +10,7 @@ for (const w of [390, 1280] as const) {
     const page = await ctx.newPage();
     await stubApi(page, { scenario: "parked", drain: "ok" });
     const terms = { start_date: "2024-11-03", end_date: "2027-11-03", start_odometer_mi: 12, allowed_miles_total: 36000, overage_per_mile: 0.25, currency: "USD" };
-    await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, async (r) => {
+    await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, async (r) => {
       await new Promise((res) => setTimeout(res, 700));
       return r.fulfill({ json: terms });
     });

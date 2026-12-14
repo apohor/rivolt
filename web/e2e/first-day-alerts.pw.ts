@@ -49,7 +49,7 @@ async function open(page: Page, o: { permission?: "default" | "denied" | "grante
   await stubApi(page);
   await page.route("**/api/drives*", (r) => (r.request().url().includes("/api/drives/") ? r.fallback() : r.fulfill({ json: [] })));
   await page.route("**/api/charges*", (r) => (r.request().url().includes("/api/charges/") ? r.fallback() : r.fulfill({ json: [] })));
-  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, (r) => r.fulfill({ status: 404, json: { error: "no lease" } }));
+  await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, (r) => r.fulfill({ status: 404, json: { error: "no lease" } }));
   await page.route("**/api/push/status", (r) => r.fulfill({ json: { enabled: pushEnabled, subscription_count: 0 } }));
   await page.route("**/api/push/vapid-key", (r) => r.fulfill({ json: { public_key: "BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U" } }));
   await page.goto("/");

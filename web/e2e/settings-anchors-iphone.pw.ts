@@ -39,7 +39,7 @@ for (const c of CASES) {
     await page.route("**/api/vehicles/owned", (r) =>
       r.fulfill({ json: { vehicles: [{ id: "o1", rivian_vehicle_id: VEHICLE_ID, display_name: "Sample R1S", model: "R1S" }] } }),
     );
-    await page.route(`**/api/vehicles/${VEHICLE_ID}/lease`, (r) => r.fulfill({ status: 404, json: { error: "not found" } }));
+    await page.route(`**/api/vehicles/${VEHICLE_ID}/lease*`, (r) => r.fulfill({ status: 404, json: { error: "not found" } }));
     await page.goto(c.path);
 
     // The anchor opens the tab that owns the card (only that tab's cards are rendered).
