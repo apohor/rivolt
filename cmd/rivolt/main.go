@@ -1404,6 +1404,8 @@ func runServer() {
 				}
 				return false
 			})
+			// A paused account (Pro-only model) sends nothing to Rivian from this client; off unless the model is on.
+			lc.WithRecordingGate(recordgate.Cached(pgPool, boundUID, 20*time.Second))
 			lc.WithReauthSink(newReauthSink(reauthSinkDeps{
 				pool:    pgPool,
 				fencer:  &liveFence,

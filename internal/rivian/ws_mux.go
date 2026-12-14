@@ -113,6 +113,10 @@ func (c *LiveClient) acquireMux(ctx context.Context) (*wsMux, error) {
 		c.muxMu.Unlock()
 		return nil, err
 	}
+	if err := c.checkRecording(ctx); err != nil {
+		c.muxMu.Unlock()
+		return nil, err
+	}
 	dialCtx, cancelDial := context.WithTimeout(ctx, wsDialTimeout.Load())
 	conn, dialResp, err := websocket.Dial(dialCtx, c.wsURL(), c.wsDialOptions())
 	cancelDial()
