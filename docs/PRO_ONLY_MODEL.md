@@ -115,7 +115,7 @@ Web (`PlanCard`, settings Plan, the banner, the demo layout) and iPhone (`PlanVi
 4. Web banners, paywall states, landing, support, sign-up line; README.
 5. Terms (new frozen copy and date) and the founding notice text. Merges and ships live on prod before S.
 6. Mail (trial-ending, paused) and the first-month summary, if cheap.
-7. iPhone banner and paywall states, listing text: ships with a later iOS release the owner tags.
+7. iPhone banner and paywall states, copy and the `ios/store/listing.md` update: ship as iOS 1.5.25, which is the target release. The server and web side ships in the next web release and must be live on prod no later than the 1.5.25 build reaching users; the new fields are additive, so the iPhone build before it keeps working. An iOS tag needs the signed-in simulator capture of every changed screen. Nothing touches App Store Connect from this plan; the listing text is submitted with the 1.5.25 App Store version.
 
 Release: web and server through the normal flow (release candidate, a QA pass with a real trial account and a real paused account on preview, then final). S is set in the chart values only after the Terms are live, in its own infra PR. Verification on prod is by config read and counts (accounts by phase, vehicles leased against vehicles with an allowed member, Rivian call rate unchanged or lower), never by reading a user's data.
 
