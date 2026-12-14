@@ -386,6 +386,9 @@ final class FixtureURLProtocol: URLProtocol {
         return nil
     }
 
+    /// With RIVOLT_UITEST_PLAN_PHASE=paused: a link was turned off, so the list leaves it out.
+    nonisolated(unsafe) static var sharesTurnedOff = false
+
     /// The first path segments under /api that the server's paused gate answers 402 (internal/api/paused_gate.go, pausedGatedSegments).
     static let pausedGated: Set<String> = ["activity", "charge-split", "charges", "chart-points", "drives", "insights", "ledger", "live-destination", "live-drive",
                                            "live-session", "milestones", "r2-arrival", "samples", "first-screen", "sleep-activity", "state", "statement-email",
@@ -415,7 +418,15 @@ final class FixtureURLProtocol: URLProtocol {
             return (200, try? JSONSerialization.data(withJSONObject: j))
         }
         guard phase == "paused", c.first == "api", c.count > 1 else { return nil }
-        if method == "GET", c[1] == "trips", c.count > 2, c[2] == "shares" { return (200, data(named: "trip_shares_live")) }
+        if c[1] == "trips", c.count > 2, c[2] == "shares" {
+            // Turning a link off: 204, and the list read after it no longer has it (or a 500 with RIVOLT_UITEST_SHARE_OFF_FAILS, for the web fallback).
+            if method == "DELETE", c.count == 4 {
+                if ProcessInfo.processInfo.environment["RIVOLT_UITEST_SHARE_OFF_FAILS"] != nil { return (500, Data(#"{"error":"internal error"}"#.utf8)) }
+                Self.sharesTurnedOff = true
+                return (204, Data())
+            }
+            if method == "GET", c.count == 3 { return (200, data(named: Self.sharesTurnedOff ? "trip_shares_live_after_off" : "trip_shares_live")) }
+        }
         if method != "DELETE", Self.pausedGated.contains(c[1]) { return (402, data(named: "err_pro_required_paused")) }
         return nil
     }

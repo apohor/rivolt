@@ -67,6 +67,7 @@ import mePhaseGraceFounding from "../../../ios/RivoltTests/Fixtures/me_plan_phas
 import mePhasePaused from "../../../ios/RivoltTests/Fixtures/me_plan_phase_paused.json";
 import mePhaseFree from "../../../ios/RivoltTests/Fixtures/me_plan_phase_free.json";
 import tripSharesLive from "../../../ios/RivoltTests/Fixtures/trip_shares_live.json";
+import tripSharesLiveAfterOff from "../../../ios/RivoltTests/Fixtures/trip_shares_live_after_off.json";
 import yearNotYet from "../../../ios/RivoltTests/Fixtures/year_in_rivolt_not_yet.json";
 import tripStartParked from "../../../ios/RivoltTests/Fixtures/trip_start_parked.json";
 import tripStartFresh from "../../../ios/RivoltTests/Fixtures/trip_start_fresh.json";
@@ -165,6 +166,7 @@ export const _mePhaseGraceFounding: Wide<AuthUser> = mePhaseGraceFounding;
 export const _mePhasePaused: Wide<AuthUser> = mePhasePaused;
 export const _mePhaseFree: Wide<AuthUser> = mePhaseFree;
 export const _tripSharesLive: Wide<{ links: TripShareLink[] }> = tripSharesLive;
+export const _tripSharesLiveAfterOff: Wide<{ links: TripShareLink[] }> = tripSharesLiveAfterOff;
 
 // Fixtures with no web type to check, each with why. The guard in fixtures.contract.test.ts fails for a fixture that is neither
 // imported above nor listed here, so a new fixture cannot skip this check.

@@ -26,15 +26,36 @@ final class ProOnlyPhaseUITests: XCTestCase {
     func testAPausedAccountSeesThePausedViewNeverAnError() {
         let app = launch(phase: "paused")
         XCTAssertTrue(app.otherElements["paused.view"].waitForExistence(timeout: 20))
-        XCTAssertEqual(app.staticTexts["paused.text"].label, "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.")
+        XCTAssertEqual(app.staticTexts["paused.text"].label, "Your history is kept. Subscribe and recording resumes and everything shows again.")
         XCTAssertTrue(app.buttons["paused.subscribe"].exists)
         XCTAssertTrue(app.buttons["paused.demo"].exists)
         XCTAssertTrue(app.buttons["paused.export"].exists)
         XCTAssertTrue(app.buttons["settings-button"].exists, "Settings stays one tap away")
         XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", "402")).firstMatch.exists)
-        XCTAssertTrue(app.staticTexts["paused.share.00000000-0000-4000-8000-0000000000a1"].waitForExistence(timeout: 10), "the live trip links are listed")
-        XCTAssertTrue(app.descendants(matching: .any)["paused.shares.web"].exists, "turning links off is one tap to the web")
+        let off = app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a1"]
+        XCTAssertTrue(off.waitForExistence(timeout: 10), "the live trip links are listed, each with Turn off")
+        XCTAssertTrue(app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a2"].exists)
+        XCTAssertFalse(app.descendants(matching: .any)["paused.shares.web"].exists, "no web fallback unless a turn-off failed")
         shot(app, "paused")
+        off.tap()
+        XCTAssertTrue(off.waitForNonExistence(timeout: 10), "turned off: the list read again no longer has it")
+        XCTAssertTrue(app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a2"].exists, "the other link stays")
+    }
+
+    func testAFailedTurnOffSaysSoAndOffersTheWeb() {
+        let app = XCUIApplication()
+        let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        app.launchEnvironment["RIVOLT_UITEST_FIXTURES"] = [here.appendingPathComponent("Fixtures").path,
+                                                          here.deletingLastPathComponent().appendingPathComponent("RivoltTests/Fixtures").path].joined(separator: ":")
+        app.launchEnvironment["RIVOLT_UITEST_PLAN_PHASE"] = "paused"
+        app.launchEnvironment["RIVOLT_UITEST_SHARE_OFF_FAILS"] = "1"
+        app.launch()
+        let off = app.buttons["paused.share.off.00000000-0000-4000-8000-0000000000a1"]
+        XCTAssertTrue(off.waitForExistence(timeout: 20))
+        off.tap()
+        XCTAssertTrue(app.staticTexts["paused.shares.problem"].waitForExistence(timeout: 10), "the failure is said")
+        XCTAssertTrue(app.descendants(matching: .any)["paused.shares.web"].exists, "and the web is offered")
+        XCTAssertTrue(off.exists, "the link is still listed: it is still on")
     }
 
     /// Subscribed elsewhere (the web, or the App Store's own screen) while the app was in the background: coming back reads `me` again and the

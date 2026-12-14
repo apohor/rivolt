@@ -293,6 +293,8 @@ enum ProCopy {
     static let trialNotStarted = "Your 30 days start when you connect your Rivian vehicle. No card is needed and nothing is charged."
     static let pausedTitle = "Recording is paused"
     static let pausedLine = "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again."
+    /// The paused view's body, under its "Recording is paused" title (so the title is not said twice).
+    static let pausedBody = "Your history is kept. Subscribe and recording resumes and everything shows again."
     static let pausedNotBackfilled = "Time while recording was paused is not backfilled. Your export and account deletion stay free any time."
     /// A 402 on connecting a truck (`reason: connect`): a paused account connects again once it subscribes.
     static let connectNeedsPro = "Connecting a truck is part of Rivolt Pro. Subscribe and Rivolt records it again; nothing you recorded was deleted."
