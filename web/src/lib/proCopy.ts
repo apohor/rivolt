@@ -17,6 +17,24 @@ export function proIncluded(months?: number | null): string[] {
   return [`Unlimited history and trends (free tier: ${windowWords(months)})`, ...PRO.included];
 }
 
+// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free or names a
+// free tier these accounts do not have. A grandfathered free account keeps PRO.included. Twin of the iPhone's ProCopy.includedProOnly.
+export const PRO_ONLY = {
+  subtitle: "Keep recording your truck, with full history and trip planning, from $3.99 a month.",
+  included: [
+    "Recording your truck: every drive and charge, and every alert",
+    "Unlimited history and trends",
+    "Range near a temperature",
+    "Multi-day trip plans with hotel and campground overnights",
+    "Rain or snow likely at your stops on arrival (contiguous US, NOAA RRFS forecast radar)",
+    "Re-plan from where the truck is, and plan-vs-actual after the trip",
+    "Unlimited saved trips",
+    "Every vehicle shown",
+    "iPhone: every widget and the charging Live Activity",
+    "Always free: the demo truck, the full export of what was recorded, and deletion",
+  ],
+};
+
 export const PRO = {
   title: "Rivolt Pro",
   subtitle: "Full history, multi-day trips and more widgets, from $3.99 a month.",

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { ProSheet } from "./ProSheet";
-import { PRO, checkoutLabel, consentText, firstCharge, proIncluded } from "../lib/proCopy";
+import { PRO, PRO_ONLY, checkoutLabel, consentText, firstCharge, proIncluded } from "../lib/proCopy";
 import { planState } from "../lib/plan";
 import foundingMe from "../../../ios/RivoltTests/Fixtures/me_plan_founding.json";
 import freeMe from "../../../ios/RivoltTests/Fixtures/me_plan_free.json";
@@ -21,6 +21,19 @@ function renderSheet(state: Parameters<typeof ProSheet>[0]["state"]) {
 }
 
 describe("ProSheet", () => {
+  it.each([
+    ["trial", { kind: "trial", endsOn: "2027-01-10T00:00:00Z", endsDay: "2027-01-10" }],
+    ["grace", { kind: "grace", endsOn: "2027-01-17", from: "trial" }],
+    ["paused", { kind: "paused", endedOn: "2027-01-17" }],
+  ] as const)("%s account: lists recording as Pro and never calls it free or names a free tier", (_n, state) => {
+    renderSheet(state as Parameters<typeof ProSheet>[0]["state"]);
+    expect(screen.getByText(PRO_ONLY.subtitle)).toBeInTheDocument();
+    for (const x of PRO_ONLY.included) expect(screen.getByText(x)).toBeInTheDocument();
+    const text = screen.getByRole("dialog").textContent ?? "";
+    expect(text).not.toMatch(/free tier|free: \d|on every plan/i);
+    expect(text).not.toMatch(/Always free, on every plan/);
+  });
+
   afterEach(() => {
     cleanup();
     vi.unstubAllGlobals();
