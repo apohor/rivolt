@@ -60,8 +60,10 @@ describe("the banners", () => {
   it("shows the UTC date of a grace end and says today on the last trial day", () => {
     const g = { ...grace("trial"), plan_trial_grace_ends: "2027-01-12T03:00:00Z" };
     expect((planState(g) as { endsOn: string }).endsOn).toBe("2027-01-12");
-    const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
-    expect(trialBanner(planState({ ...trial(1), plan_trial_ends: soon }))).toMatch(/ends today\./);
+    const now = new Date("2027-01-10T08:00:00Z"); // a fixed clock: the real one would put the end on the next UTC date late in the day
+    const soon = "2027-01-10T18:00:00Z";
+    expect(trialBanner(planState({ ...trial(1), plan_trial_ends: soon }), now)).toMatch(/ends today\./);
+    expect(trialBanner(planState({ ...trial(1), plan_trial_ends: "2027-01-11T18:00:00Z" }), now)).toMatch(/ends in 1 day\./);
   });
   it("bills at the trial's end when subscribing during a trial", () => {
     expect(firstCharge(planState(trial(10)))).toMatch(/^on /);

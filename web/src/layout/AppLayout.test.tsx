@@ -74,9 +74,17 @@ describe("AppLayout", () => {
     const routes = (me: Record<string, unknown>) => ({ ...common, "/api/auth/me": { body: me }, "/api/settings/rivian": { body: { enabled: true, authenticated: false, needs_reauth: true } } });
 
     it("shows the paused view on a data page, with no reconnect banner", async () => {
+      // Positive control: the same Rivian status on an account that is not paused shows the reconnect banner.
+      stubFetchRoutes(routes(freeFixture));
+      const control = renderLayout("/drives");
+      expect(await screen.findByText(/Reconnect to keep recording/)).toBeInTheDocument();
+      control.unmount();
+      cleanup();
       stubFetchRoutes(routes(paused));
       renderLayout("/drives");
       expect(await screen.findByRole("heading", { name: "Recording is paused" })).toBeInTheDocument();
+      await new Promise((r) => setTimeout(r, 200)); // long enough for the status the control above showed within a tick
+
       expect(screen.queryByText("drives page")).toBeNull();
       expect(screen.queryByText(/Reconnect to keep recording/)).toBeNull();
     });
