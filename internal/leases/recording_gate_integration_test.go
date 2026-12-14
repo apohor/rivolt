@@ -72,8 +72,8 @@ func TestRecordingGate_PausedGroupsAreNotHeld(t *testing.T) {
 	// Model off: every group with a session is held, paused or not.
 	recordgate.Set("")
 	for i := 0; i < 4; i++ {
-		pass(ctx, t, a)
-		pass(ctx, t, b)
+		passRetire(ctx, t, a)
+		passRetire(ctx, t, b)
 	}
 	for _, n := range []string{"rg-p", "rg-q", "rg-x", "rg-z"} {
 		if !held(n) {
@@ -86,8 +86,8 @@ func TestRecordingGate_PausedGroupsAreNotHeld(t *testing.T) {
 	recordgate.Set(entitlements.RecordingAllowedSQL(p, "now()", uuid.Nil, recordgate.Alias))
 	t.Cleanup(func() { recordgate.Set("") })
 	for i := 0; i < 4; i++ {
-		pass(ctx, t, a)
-		pass(ctx, t, b)
+		passRetire(ctx, t, a)
+		passRetire(ctx, t, b)
 	}
 	if held("rg-p") || held("rg-z") {
 		t.Error("a paused account's group is held")
@@ -130,8 +130,8 @@ func TestRecordingGate_PausedGroupsAreNotHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		pass(ctx, t, a)
-		pass(ctx, t, b)
+		passRetire(ctx, t, a)
+		passRetire(ctx, t, b)
 	}
 	if !held("rg-z") {
 		t.Error("a subscribed account's group is not held again")
@@ -160,4 +160,19 @@ func tokensOf(toks []leases.GroupToken) []string {
 		out[i] = t.Group
 	}
 	return out
+}
+
+// passRetire is one coordinator tick: lead, then release what was shed or retired (a group that stopped being a candidate: the coordinator stops
+// its vehicles first and then calls ReleaseGroup, exactly as for a logout).
+func passRetire(ctx context.Context, t *testing.T, s *leases.Store) {
+	t.Helper()
+	r, err := s.LeadGroups(ctx)
+	if err != nil {
+		t.Fatalf("%s LeadGroups: %v", s.PodID(), err)
+	}
+	for _, g := range append(append([]string{}, r.Shed...), r.Retire...) {
+		if err := s.ReleaseGroup(ctx, g); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
