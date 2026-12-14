@@ -60,6 +60,10 @@ func TestAccessFor(t *testing.T) {
 		{"founding running", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(299 * dayD), PhasePro, time.Time{}},
 		{"founding end: grace, no second trial", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(300 * dayD), PhaseGrace, S.Add(307 * dayD)},
 		{"founding grace over: paused", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(307 * dayD), PhasePaused, time.Time{}},
+		{"founding that ended before S took nothing at S: grandfathered free", []Row{{Source: SourceFounding, Status: StatusActive, PeriodEnd: ptr(S.Add(-10 * dayD))}}, before, time.Time{}, S.Add(dayD), PhaseFree, time.Time{}},
+		{"founding revoked before S: grandfathered free", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(-3 * dayD)}}, before, time.Time{}, S.Add(dayD), PhaseFree, time.Time{}},
+		{"grant on a new account ends into grace", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(truck.Add(40 * dayD))}}, after, truck, truck.Add(41 * dayD), PhaseGrace, truck.Add(47 * dayD)},
+		{"grant on a grandfathered account ends into free", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(S.Add(5 * dayD))}}, before, time.Time{}, S.Add(6 * dayD), PhaseFree, time.Time{}},
 		{"founding who subscribed keeps going", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(500 * dayD))}, before, time.Time{}, S.Add(400 * dayD), PhasePro, time.Time{}},
 		{"founding revoked early: grace from the revoke", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(10 * dayD)}}, before, time.Time{}, S.Add(12 * dayD), PhaseGrace, S.Add(17 * dayD)},
 	} {
@@ -101,3 +105,5 @@ func TestWithTrialLeavesOtherAccountsAlone(t *testing.T) {
 		t.Error("a trial that has not started has an end")
 	}
 }
+
+func ptr(t time.Time) *time.Time { return &t }

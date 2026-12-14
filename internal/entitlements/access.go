@@ -100,12 +100,13 @@ type Access struct {
 	Phase string
 	// GraceEnds is when the grace runs out, set only in PhaseGrace.
 	GraceEnds *time.Time
-	// GraceSource is the source whose end the grace follows (trial or founding), set only in PhaseGrace.
+	// GraceSource is the source whose end the grace follows (trial, founding or grant), set only in PhaseGrace.
 	GraceSource string
 }
 
-// Grandfathered reports whether the account stays on the free tier as it was: created before the switch and never founding, or of unknown
-// creation time (a failed lookup shows more, never less).
+// Grandfathered reports whether the account stays on the free tier as it was: created before the switch and not founding at the switch (a
+// founding row that had already stopped granting by then took nothing at the switch, so it does not count), or of unknown creation time (a
+// failed lookup shows more, never less).
 func (p Policy) Grandfathered(rows []Row, created time.Time) bool {
 	if created.IsZero() {
 		return true
@@ -115,7 +116,9 @@ func (p Policy) Grandfathered(rows []Row, created time.Time) bool {
 	}
 	for _, r := range rows {
 		if r.Source == SourceFounding {
-			return false
+			if stop := stoppedAt(r, p.From); stop == nil || stop.After(p.From) { // still granting at the switch
+				return false
+			}
 		}
 	}
 	return true
@@ -139,11 +142,11 @@ func (p Policy) AccessFor(rows []Row, created time.Time, now time.Time) Access {
 		}
 		return Access{Phase: PhasePro}
 	}
-	// Not Pro: the grace follows the latest end of a trial or founding row (a revoked row counts from when it stopped).
+	// Not Pro: the grace follows the latest end of a trial, founding or grant row (a revoked row counts from when it stopped).
 	var end *time.Time
 	var src string
 	for i := range rows {
-		if rows[i].Source != SourceTrial && rows[i].Source != SourceFounding {
+		if s := rows[i].Source; s != SourceTrial && s != SourceFounding && s != SourceGrant {
 			continue
 		}
 		if at := stoppedAt(rows[i], now); at != nil && (end == nil || at.After(*end)) {

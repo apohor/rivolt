@@ -10,6 +10,7 @@ package entitlements
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -326,7 +327,7 @@ func (s *Service) State(ctx context.Context, uid uuid.UUID) (State, error) {
 	if s.demo != uuid.Nil && uid == s.demo {
 		return State{Pro: true, Source: SourceDemo}, nil
 	}
-	rows, err := s.rows(ctx, uid)
+	rows, created, err := s.load(ctx, uid)
 	if err != nil {
 		s.lookupFailed(err)
 		return State{}, err
@@ -335,7 +336,6 @@ func (s *Service) State(ctx context.Context, uid uuid.UUID) (State, error) {
 	if s.policy.On() {
 		// Grace keeps Pro: Compute is a pure function of the rows (it also feeds TrialEnds, FreeUntil and Stripe's trial_end), so the grace is
 		// applied here, once, and every gate reads it through Pro.
-		_, created := s.account(ctx, uid)
 		acc := s.policy.AccessFor(rows, created, s.now())
 		st.Phase = acc.Phase
 		if acc.Phase == PhaseGrace {
@@ -477,8 +477,14 @@ func (s *Service) load(ctx context.Context, uid uuid.UUID) (Rowset, time.Time, e
 	// The account's age decides which window length applies (against the cutoff). A missing row or a failed read leaves it zero.
 	var created time.Time
 	var ct sql.NullTime
-	if err := s.db.QueryRowContext(ctx, `SELECT created_at FROM users WHERE id = $1`, uid).Scan(&ct); err == nil && ct.Valid {
+	cerr := s.db.QueryRowContext(ctx, `SELECT created_at FROM users WHERE id = $1`, uid).Scan(&ct)
+	if cerr == nil && ct.Valid {
 		created = ct.Time
+	}
+	// With the Pro-only model on, the creation time decides whether the account has a trial or is grandfathered, so a failed read is an error
+	// (callers fail open: Pro) and not a zero time that would read as an old free account. A missing row is a zero time, as before.
+	if s.policy.On() && cerr != nil && !errors.Is(cerr, sql.ErrNoRows) {
+		return nil, time.Time{}, cerr
 	}
 	// The Pro-only model's trial starts at the account's first real truck; read only for an account the model gives a trial to.
 	if s.policy.On() && !created.IsZero() && !created.Before(s.policy.From) {
