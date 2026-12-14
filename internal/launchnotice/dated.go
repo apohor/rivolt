@@ -35,6 +35,13 @@ const (
 	KindBillingPaymentFailed = "billing_payment_failed"
 )
 
+// The Pro-only model's service emails (internal/billingmail, PlanJob): the trial-ending email and the paused email. They are also their
+// notice kinds (one row per account, email only, like the billing ones).
+const (
+	KindBillingTrialEnding = "billing_trial_ending"
+	KindBillingPaused      = "billing_paused"
+)
+
 // KindAnnualRenewal is the metric kind of the yearly-renewal reminder (its notice rows are per period: see RenewalKind).
 const KindAnnualRenewal = "annual_renewal"
 
@@ -51,7 +58,7 @@ const (
 // Outcomes lists them; MetricKinds lists the kinds. Add a new outcome here and the metric and its test follow.
 var (
 	Outcomes    = []string{OutcomeSent, OutcomeInApp, OutcomeSkipped, OutcomeFailed, OutcomeLate}
-	MetricKinds = []string{KindFoundingEnd, KindAnnualRenewal, KindBillingPurchase, KindBillingPaymentFailed}
+	MetricKinds = []string{KindFoundingEnd, KindAnnualRenewal, KindBillingPurchase, KindBillingPaymentFailed, KindBillingTrialEnding, KindBillingPaused}
 )
 
 // FoundingParams are the dates a founding-year-end notice states.

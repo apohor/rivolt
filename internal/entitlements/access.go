@@ -160,3 +160,30 @@ func (p Policy) AccessFor(rows []Row, created time.Time, now time.Time) Access {
 	}
 	return Access{Phase: PhasePaused}
 }
+
+// PausedSince is when a paused account stopped being Pro, its grace included: the latest moment any row stopped granting (a trial, founding
+// or grant row's end plus the grace; a paid row's own stop, which already carries the paid grace). false when the account is not paused at
+// now, or no row says when (the paused email then has no date to state and is not sent). rows must include the synthetic trial.
+func (p Policy) PausedSince(rows []Row, created time.Time, now time.Time) (time.Time, bool) {
+	if p.AccessFor(rows, created, now).Phase != PhasePaused {
+		return time.Time{}, false
+	}
+	var since time.Time
+	for i := range rows {
+		at := stoppedAt(rows[i], now)
+		if at == nil {
+			continue
+		}
+		t := *at
+		if s := rows[i].Source; s == SourceTrial || s == SourceFounding || s == SourceGrant {
+			t = t.Add(p.Grace)
+		}
+		if t.After(since) {
+			since = t
+		}
+	}
+	if since.IsZero() || since.After(now) {
+		return time.Time{}, false
+	}
+	return since, true
+}
