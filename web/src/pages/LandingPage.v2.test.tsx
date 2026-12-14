@@ -33,15 +33,17 @@ describe("LandingPage with signup_v2", () => {
     expect(screen.getAllByRole("link", { name: "Is it safe to connect?" })[0]).toHaveAttribute("href", "/safe-to-connect");
   });
 
-  it("names the tiers 'free tier and Pro tier' and adds no banned words", () => {
+  it("names the demo, the trial and the Pro tier, offers no free recording tier and adds no banned words", () => {
     const { container } = renderPage();
-    expect(screen.getByRole("heading", { name: "Free tier and Pro tier" })).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Free tier" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Demo, trial and Pro tier" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Demo and 30-day trial" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: /^Free( tier)?$/ })).toBeNull();
     expect(screen.getByRole("heading", { name: "Pro tier: $3.99 a month or $34.99 a year" })).toBeTruthy();
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/beta|forever|early access|Rivolt Pro:|Free and Pro/i);
     expect(text).toContain("30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free.");
-    expect(text).not.toMatch(/free tier to start/i);
+    expect(text).not.toMatch(/free tier to start|free account|Free tier and/i);
+    expect(text).toContain("Add my truck: create an account, then sign in to Rivian.");
   });
 
   it("without the demo, shows only Add my truck", () => {

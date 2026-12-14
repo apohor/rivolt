@@ -64,8 +64,8 @@ it; counts come from the billing table only.
   goes back to it; any other account's recording pauses. Older history stays
   stored, stays in the export, and reappears if you subscribe again.
   Cancelling is one step, with no retention flow.
-- **No Pro feature asks Rivian for more:** polling and the Rivian request
-  budget are the same for every account.
+- **No Pro feature asks Rivian for more:** Pro adds no Rivian requests; an
+  account whose recording is paused makes no Rivian calls.
 - **Self-hosting is complete and free:** with billing off (the default) every
   account on your server has Pro, with no licence key and nothing phoning home.
 

@@ -20,7 +20,7 @@ for (const width of [320, 393, 1440]) {
       await expect(add).toBeVisible();
       await expect(sample).toBeVisible();
       await expect(add).toHaveAttribute("href", "/signup");
-      await expect(page.getByRole("heading", { name: "Free tier and Pro tier" })).toBeAttached();
+      await expect(page.getByRole("heading", { name: "Demo, trial and Pro tier" })).toBeAttached();
       await expect(page.locator(".lp-hero")).toContainText(TRIAL_LINE);
       expect(await noOverflow(page)).toBe(true);
       await ctx.close();
@@ -33,7 +33,7 @@ test("landing, key off: today's labels", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator(".lp-hero").getByRole("link", { name: "Connect your Rivian" })).toBeVisible();
   await expect(page.locator(".lp-hero").getByRole("link", { name: "Plan a sample trip" })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Free and Pro" })).toBeAttached();
+  await expect(page.getByRole("heading", { name: "Demo, trial and Pro" })).toBeAttached();
   await expect(page.locator(".lp-hero")).toContainText(TRIAL_LINE);
   await expect(page.locator(".lp-hero")).not.toContainText("Free to start");
 });
