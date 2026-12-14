@@ -3,7 +3,6 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { backend } from "../lib/api";
 import { Link } from "react-router-dom";
 import type { PlanState } from "../lib/plan";
-import { pausedBanner } from "../lib/proCopy";
 import { ProSheet, ProSheetPreload } from "./ProSheetLazy";
 
 // Shown in place of an account's own pages while its recording is paused (Pro-only model, docs/PRO_ONLY_MODEL.md sections 3 and 5): the trial
@@ -44,7 +43,7 @@ export function PausedView({ state }: { state: Extract<PlanState, { kind: "pause
   return (
     <section data-paused-view className="mx-auto max-w-xl space-y-3 py-6">
       <h1 className="text-lg font-medium text-neutral-100">Recording is paused</h1>
-      <p className="text-sm text-neutral-300">{pausedBanner(state)}</p>
+      <p className="text-sm text-neutral-300">Your history is kept. Subscribe and recording resumes and everything shows again.</p>
       <p className="text-sm text-neutral-400">Time while recording was paused is not backfilled. Your export and account deletion stay free any time.</p>
       <div className="flex flex-wrap gap-3 pt-1">
         <ProSheetPreload />
