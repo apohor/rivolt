@@ -1195,7 +1195,14 @@ struct MapLoadState {
         return health == .noTiles ? set(.ok) : nil
     }
 
-    mutating func tileFailed() { tileErrors += 1 }
+    /// A tile request failed. A map that never settles (a host that never answers keeps it loading; the fixtures' launch) never reaches
+    /// `idle`, and would stay a blank grey card: once two requests failed and none has loaded it says so here. A tile that arrives
+    /// later still clears it.
+    @discardableResult
+    mutating func tileFailed() -> MapHealth? {
+        tileErrors += 1
+        return tileErrors >= 2 && tilesLoaded == 0 ? set(.noTiles) : nil
+    }
 
     /// The map settled: every tile so far failed and none loaded.
     mutating func idle() -> MapHealth? {
@@ -1272,7 +1279,7 @@ class MapLoadWatch: NSObject, MLNMapViewDelegate {
                  overscaledZ: Int, sourceID: String) {
         switch operation {
         case .loadFromNetwork, .loadFromCache: report(state.tileLoaded())
-        case .error: state.tileFailed()
+        case .error: report(state.tileFailed())
         default: break
         }
     }

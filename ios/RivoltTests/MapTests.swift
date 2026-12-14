@@ -110,15 +110,29 @@ final class MapLoadStateTests: XCTestCase {
     /// over the map), then MapLibre's retry brings a tile and the line goes.
     func testNoTilesYetClearsWhenATileArrives() {
         var s = MapLoadState()
-        s.tileFailed()
-        s.tileFailed()
-        XCTAssertEqual(s.idle(), .noTiles)
-        XCTAssertNil(s.idle())
+        XCTAssertNil(s.tileFailed())
+        XCTAssertEqual(s.tileFailed(), .noTiles)
+        XCTAssertNil(s.idle(), "already said")
         XCTAssertEqual(s.tileLoaded(), .ok)
         XCTAssertEqual(s.health, .ok)
         // Settling again after a tile has loaded never brings the line back.
         s.tileFailed()
         XCTAssertNil(s.idle())
+    }
+
+    /// The map never settles (requests keep failing or hanging, as on the fixtures' launch), so `idle` never comes: the failures alone
+    /// say "Map unavailable." instead of leaving a blank grey card; one failed tile among loading ones does not.
+    func testFailuresAloneSayNoTilesWithoutTheMapEverSettling() {
+        var s = MapLoadState()
+        XCTAssertNil(s.tileFailed())
+        XCTAssertEqual(s.tileFailed(), .noTiles)
+        XCTAssertNil(s.tileFailed())
+        XCTAssertEqual(s.health, .noTiles)
+        var ok = MapLoadState()
+        XCTAssertNil(ok.tileLoaded())
+        XCTAssertNil(ok.tileFailed())
+        XCTAssertNil(ok.tileFailed())
+        XCTAssertEqual(ok.health, .ok)
     }
 
     func testTilesThatLoadNeverShowTheLine() {
