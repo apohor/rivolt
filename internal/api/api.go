@@ -1027,6 +1027,7 @@ func New(d Deps) http.Handler {
 			if d.AuthEnforced {
 				r.Use(requireUserMW)
 				r.Use(requireTermsMW(termsLookupFor(d)))
+				r.Use(pausedReadGateMW(phaseFromEntitlements(d.Entitlements)))
 			}
 			// Per-user Rivian sessions are hydrated at boot via the
 			// AccountRegistry sweep in main.go (see runServer's call
@@ -1371,11 +1372,11 @@ func New(d Deps) http.Handler {
 				r.Get("/", handleRivianStatus(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger, func() bool {
 					return d.Flags != nil && d.Flags.KillSwitch().Paused
 				}))
-				r.Post("/login", handleRivianLogin(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
-				r.Post("/mfa", handleRivianMFA(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
+				r.With(connectGateMW(phaseFromEntitlements(d.Entitlements))).Post("/login", handleRivianLogin(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
+				r.With(connectGateMW(phaseFromEntitlements(d.Entitlements))).Post("/mfa", handleRivianMFA(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
 				// Each tap asks Rivian for the account's vehicles: 6 a minute per user, for the web and the phone alike (the app may call it,
 				// app_write_allowlist.go).
-				r.With(ls.user("rivian-refresh-vehicles", 6).Middleware).Post("/refresh-vehicles", handleRivianRefreshVehicles(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger))
+				r.With(connectGateMW(phaseFromEntitlements(d.Entitlements)), ls.user("rivian-refresh-vehicles", 6).Middleware).Post("/refresh-vehicles", handleRivianRefreshVehicles(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger))
 				r.Post("/logout", handleRivianLogout(d.Accounts, d.Secrets, d.Monitors))
 			})
 
