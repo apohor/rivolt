@@ -22,7 +22,7 @@ RUN mkdir -p /internal/web && npm run build
 # the `toolchain` line does not pull a newer Go here, and a Dockerfile left
 # behind builds with an older standard library. .github/workflows/
 # dockerfile-sync.yml fails when the two differ, and Renovate groups them.
-FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine@sha256:116c17d8c68fa18fe4d06e6701246279c4640780f2b45d91282fa33b3bc8e3b1 AS build
 ARG TARGETOS
 ARG TARGETARCH
 # VERSION is stamped into main.version via -ldflags -X. The workflow
