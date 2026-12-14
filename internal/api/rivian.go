@@ -54,6 +54,11 @@ func httpStatusForUpstream(err error) int {
 	if errors.Is(err, rivian.ErrRecordingPaused) {
 		return http.StatusPaymentRequired
 	}
+	// The replay client (preview and dev installs only) refuses a sign-in for a user its allowlist does not name. That is the install's own
+	// rule, not an upstream failure: 403, so the answer is not mistaken for a Rivian outage ("Something went wrong on the way to Rivian").
+	if errors.Is(err, rivian.ErrReplayNotAllowed) {
+		return http.StatusBadGateway
+	}
 	// Operator kill switch — close to "service unavailable" on the
 	// rivolt side, not "upstream wobble." 503 lets the SPA back off
 	// instead of treating it as a retryable network blip.
