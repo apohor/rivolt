@@ -32,7 +32,7 @@ function renderWith(me: Record<string, unknown>, ui: React.ReactNode) {
 describe("planState under the Pro-only model", () => {
   it("reads the phases", () => {
     expect(planState(trial(20))).toMatchObject({ kind: "trial" });
-    expect(planState(trial(null))).toEqual({ kind: "trial", endsOn: null });
+    expect(planState(trial(null))).toMatchObject({ kind: "trial", endsOn: null });
     expect(planState(grace("trial"))).toMatchObject({ kind: "grace", from: "trial" });
     expect(planState(grace("founding"))).toMatchObject({ kind: "grace", from: "founding" });
     expect(planState(paused)).toMatchObject({ kind: "paused" });
@@ -56,6 +56,12 @@ describe("the banners", () => {
   });
   it("says recording is paused and that history is kept", () => {
     expect(pausedBanner(planState(paused))).toBe("Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.");
+  });
+  it("shows the UTC date of a grace end and says today on the last trial day", () => {
+    const g = { ...grace("trial"), plan_trial_grace_ends: "2027-01-12T03:00:00Z" };
+    expect((planState(g) as { endsOn: string }).endsOn).toBe("2027-01-12");
+    const soon = new Date(Date.now() + 3 * 3_600_000).toISOString();
+    expect(trialBanner(planState({ ...trial(1), plan_trial_ends: soon }))).toMatch(/ends today\./);
   });
   it("bills at the trial's end when subscribing during a trial", () => {
     expect(firstCharge(planState(trial(10)))).toMatch(/^on /);

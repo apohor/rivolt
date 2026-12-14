@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { backend, type TripWeatherAdjustment } from "../lib/api";
-import { planState } from "../lib/plan";
+import { hasPro, planState } from "../lib/plan";
 import { ProSheet, ProSheetPreload } from "../components/ProSheetLazy";
 
 // The forecast radar's two faces (design key radar_forecast). A Pro account's stops carry "Rain likely at arrival" / "Snow likely at arrival"
@@ -23,7 +23,7 @@ export function RadarTeaser({ teaser, planKey }: { teaser: TripWeatherAdjustment
   const state = planState(me.data);
   const [open, setOpen] = useState(false);
   const [gone, setGone] = useState(() => dismissed.has(planKey));
-  if (!teaser || !(teaser.wet_legs > 0) || state.kind === "off" || state.kind === "pro" || gone) return null;
+  if (!teaser || !(teaser.wet_legs > 0) || state.kind === "off" || hasPro(state) || gone) return null;
   return (
     <div role="note" data-radar-teaser className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-neutral-300">
       <p>{teaserText(teaser.wet_legs)}</p>

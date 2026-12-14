@@ -122,7 +122,7 @@ function UserLayout() {
         <SideRail tabs={tabs} active={current?.key} onPrefetch={prefetchRoute} />
         {/* pb-24 on mobile keeps the last row clear of the fixed tab bar. */}
         <main data-app-main className="min-w-0 flex-1 py-4 pb-[calc(5.5rem+env(safe-area-inset-bottom))] md:py-6 md:pb-6">
-          <DegradedBanner />
+          {!paused && <DegradedBanner />}
           <PlanNotice />
           <SubNav tab={current} onPrefetch={prefetchRoute} />
           {paused && !location.pathname.startsWith("/settings") ? <PausedView state={paused} /> : <Outlet />}

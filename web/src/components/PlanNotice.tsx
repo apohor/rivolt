@@ -54,7 +54,7 @@ export function PlanNotice() {
     return (
       <div
         role={state.kind === "trial" ? "note" : "alert"}
-        data-plan-notice={state.kind}
+        data-plan-notice={`model-${state.kind}`}
         className={`mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-xs ${tone === "sky" ? "border-sky-800/60 bg-sky-950/40 text-sky-100" : "border-amber-800/60 bg-amber-950/40 text-amber-100"}`}
       >
         <span>{model}</span>

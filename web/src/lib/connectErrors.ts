@@ -17,6 +17,10 @@ const classOf = (err: unknown): ConnectFailure["cls"] => {
 
 export function connectFailure(err: unknown, step: "password" | "code"): ConnectFailure {
   const cls = classOf(err);
+  // The server refuses a connect from a paused account (402 pro_required): the way on is to subscribe, not to retry.
+  if (err instanceof ApiError && err.status === 402) {
+    return { cls, title: "Subscribe to connect", body: "Recording is paused until you subscribe to Rivolt Pro. Your history is kept, and recording resumes when you subscribe.", track: "other" };
+  }
   if (cls === "rate_limited") {
     return {
       cls,

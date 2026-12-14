@@ -79,7 +79,7 @@ export function firstCharge(state: PlanState): string {
   }
   // Stripe starts billing when the trial ends, so subscribing early costs nothing extra (the card is charged on that date).
   if (state.kind === "trial") {
-    const d = planDate(state.endsOn);
+    const d = planDate(state.endsDay ?? state.endsOn);
     if (d) return `on ${d}`;
   }
   return "today";
@@ -122,12 +122,12 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
         return { title: `Rivolt Pro, free until ${planDate(state.periodEnd)}`, line: "Yours at no charge until then; no card, nothing is charged. Nothing is deleted when it ends.", action: null };
       return { title: "Rivolt Pro", line: "Granted to this account.", action: null };
     case "trial": {
-      const n = daysLeft(state.endsOn);
+      const n = trialDays(state, new Date());
       if (state.endsOn === null)
         return { title: "Rivolt Pro trial", line: "Your 30 days start when you connect your Rivian vehicle. No card is needed and nothing is charged.", action: null };
       return {
-        title: `Rivolt Pro trial: ${n === 1 ? "1 day" : `${n ?? 0} days`} left`,
-        line: `No card needed; nothing is charged. The trial ends ${planDate(state.endsOn) || "soon"}. Subscribe any time to keep recording; subscribing now bills you only when the trial ends (web).`,
+        title: n === 0 ? "Rivolt Pro trial: ends today" : `Rivolt Pro trial: ${n === 1 ? "1 day" : `${n ?? 0} days`} left`,
+        line: `No card needed; nothing is charged. The trial ends ${planDate(state.endsDay ?? state.endsOn) || "soon"}. Subscribe any time to keep recording; on the web, subscribing now bills you only when the trial ends.`,
         action: "See Pro",
       };
     }
@@ -157,13 +157,21 @@ function graceTitle(from: "trial" | "founding" | "grant"): string {
   return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : "Your trial has ended";
 }
 
+// Calendar days (UTC dates, as shown) from now to the trial's last day: 0 on the day it ends. The countdown is by date so the banner agrees with the date shown.
+function trialDays(state: Extract<PlanState, { kind: "trial" }>, now: Date): number | null {
+  if (!state.endsDay) return daysLeft(state.endsOn, now);
+  const end = Date.parse(`${state.endsDay}T00:00:00Z`);
+  const today = Date.parse(`${now.toISOString().slice(0, 10)}T00:00:00Z`);
+  return Number.isFinite(end) ? Math.max(0, Math.round((end - today) / 86_400_000)) : null;
+}
+
 // The Pro-only model's banners (docs/PRO_ONLY_MODEL.md section 5). null: no banner for this state.
 // Trial: only in the last 7 days. Grace and paused: always, not dismissible.
 export function trialBanner(state: PlanState, now: Date = new Date()): string | null {
   if (state.kind !== "trial" || state.endsOn === null) return null;
-  const n = daysLeft(state.endsOn, now);
+  const n = trialDays(state, now);
   if (n === null || n > 7) return null;
-  return `Your Pro trial ends in ${n === 1 ? "1 day" : `${n} days`}. Subscribe to keep recording your truck.`;
+  return `Your Pro trial ends ${n === 0 ? "today" : `in ${n === 1 ? "1 day" : `${n} days`}`}. Subscribe to keep recording your truck.`;
 }
 
 export function trialGraceBanner(state: PlanState): string | null {
