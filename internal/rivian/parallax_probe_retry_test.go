@@ -350,10 +350,20 @@ func runAccessProbe(t *testing.T, features string) (*StateMonitor, func(), *atom
 	c.Restore(Session{CSRFToken: "fake-csrf", AppSessionToken: "fake-app", UserSessionToken: "fake-user", AuthenticatedAt: time.Now()})
 	m := NewStateMonitor(c, nil)
 	m.parallaxGPS, m.parallaxDriveDynamics = true, true
+	obs := &pendingCounter{}
+	m.SetSleepObserver(obs)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() { m.run(ctx, "veh"); close(done) }()
-	return m, func() { cancel(); <-done }, &featCalls
+	// The probe retry outlives run(): stop waits until it has ended (its pending count is back to 0), so it no longer reads the retry
+	// timings that fastProbeRetry's cleanup restores.
+	return m, func() {
+		cancel()
+		<-done
+		for deadline := time.Now().Add(5 * time.Second); obs.n.Load() != 0 && time.Now().Before(deadline); {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}, &featCalls
 }
 
 func hasNoParallaxMark(m *StateMonitor) bool {
@@ -381,7 +391,13 @@ func TestStartProbeTellsTheTrackerWhetherTheVehicleHasParallax(t *testing.T) {
 			for calls.Load() == 0 && time.Now().Before(deadline) {
 				time.Sleep(10 * time.Millisecond)
 			}
-			time.Sleep(300 * time.Millisecond) // the answer is handled
+			// The answer is handled: poll for the mark; for "not flagged" give the handler the same time to (wrongly) set it.
+			for end := time.Now().Add(time.Second); time.Now().Before(end) && hasNoParallaxMark(m) != tc.want; {
+				time.Sleep(5 * time.Millisecond)
+			}
+			if !tc.want {
+				time.Sleep(200 * time.Millisecond)
+			}
 			if got := hasNoParallaxMark(m); got != tc.want {
 				t.Fatalf("no-Parallax mark = %v, want %v", got, tc.want)
 			}
