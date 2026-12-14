@@ -19,6 +19,7 @@ import (
 	"github.com/apohor/rivolt/internal/samples"
 	"github.com/apohor/rivolt/internal/settings"
 	"github.com/apohor/rivolt/internal/trips"
+	"github.com/apohor/rivolt/internal/tripshare"
 	"github.com/apohor/rivolt/internal/vehiclelease"
 )
 
@@ -83,6 +84,19 @@ func iosFixtureTargets() map[string]any {
 		"me_plan_billing_off_manage.json": &meResponse{},
 		// What the iPhone token gets today for a free account: billing_enabled false because RIVOLT_BILLING_IOS is off.
 		"me_plan_free_bearer_billing_off.json": &meResponse{},
+		// The Pro-only model's phases (docs/PRO_ONLY_MODEL.md): plan_phase, plan_trial_grace_ends and recording_paused.
+		"me_plan_phase_trial.json":           &meResponse{},
+		"me_plan_phase_trial_unstarted.json": &meResponse{}, // no plan_trial_ends yet: the 30 days start with the first truck
+		"me_plan_phase_grace.json":           &meResponse{},
+		"me_plan_phase_grace_founding.json":  &meResponse{},
+		"me_plan_phase_paused.json":          &meResponse{},
+		"me_plan_phase_free.json":            &meResponse{}, // grandfathered: the free tier as before
+		// A paused account's data route and connect refusals (paused_gate.go), and the live trip links it can still turn off.
+		"err_pro_required_paused.json":  &pausedReasonBody{},
+		"err_pro_required_connect.json": &pausedReasonBody{},
+		"trip_shares_live.json": &struct {
+			Links []tripshare.Link `json:"links"`
+		}{},
 		// The 402 bodies of the free plan's limits (Sprint 14, item 2): act on the code.
 		"err_outside_free_window.json": &paywallBody{},
 		"err_pro_required.json":        &paywallBody{},

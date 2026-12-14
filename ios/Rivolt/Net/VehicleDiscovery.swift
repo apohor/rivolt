@@ -32,10 +32,13 @@ enum VehicleDiscoveryState: Equatable {
         return nil
     }
 
-    /// What the screen says when the server refuses the forced lookup (429: it looks at most once per 10 minutes per user); nil for any other outcome.
+    /// What the screen says when the server refuses the forced lookup (429: it looks at most once per 10 minutes per user) or connecting needs Pro
+    /// (402); nil for any other outcome.
     static let limitedNotice = "Checked a moment ago. We'll keep looking."
     static func notice(forRefresh error: Error?) -> String? {
         if case APIError.server(429, _, _)? = error { return limitedNotice }
+        // The Pro-only model: connecting answers 402 pro_required (reason connect) for a paused account. Subscribe wording, not an error.
+        if case APIError.server(402, "pro_required", _)? = error { return ProCopy.connectNeedsPro }
         return nil
     }
 

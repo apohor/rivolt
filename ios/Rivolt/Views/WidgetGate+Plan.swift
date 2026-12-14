@@ -7,7 +7,7 @@ extension WidgetGate {
     static func lockedBy(_ me: AuthUser) -> Bool? {
         guard me.plan != nil else { return nil }
         switch PlanLogic.state(me) {
-        case .free, .lapsed: return true
+        case .free, .lapsed, .paused: return true
         default: return false
         }
     }

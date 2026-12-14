@@ -49,6 +49,9 @@ struct SignedInGate: View {
         Group {
             if state.termsRequired {
                 TermsUpdatedView()
+            } else if state.recordingPaused {
+                // The Pro-only model: recording is paused and the data routes answer 402, so the paused view stands in for every data screen.
+                PausedView()
             } else {
             switch gate {
             case .loading:
@@ -72,6 +75,10 @@ struct SignedInGate: View {
         .onChange(of: state.termsRequired) { _, required in
             if !required { Task { await check() } }
         }
+        // Subscribed while paused: look at the vehicles again, on to the app.
+        .onChange(of: state.recordingPaused) { _, paused in
+            if !paused { Task { await check() } }
+        }
         // Back from the web after connecting: look again.
         .onChange(of: scenePhase) { _, new in
             if new == .active, gate == .noTruck || state.termsRequired { Task { await check() } }
@@ -84,7 +91,7 @@ struct SignedInGate: View {
     /// the owner's answer lands. The automatic checks never ask Rivian.
     private func check(askRivian: Bool = false, tapped: Bool = false) async {
         await state.recheckTerms()
-        if state.termsRequired { return }
+        if state.termsRequired || state.recordingPaused { return }
         var ownerAsked = false
         var refused: String?
         if askRivian {

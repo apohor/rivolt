@@ -59,6 +59,7 @@ final class AppState {
     private(set) var phase: Phase = .bootstrapping {
         didSet {
             if case .loggedIn = phase {} else { termsRequired = false }
+            if phase == .loggedOut { recordingPaused = false; lastMe = nil }
             DisplayUnits.demo = phase == .demo
         }
     }
@@ -68,6 +69,11 @@ final class AppState {
     private var awaitingDeletion = false
     /// True while the server says the current Terms must be accepted before it answers data routes (accepted in the app, TermsUpdatedView).
     private(set) var termsRequired = false
+    /// True while the account's recording is paused (the Pro-only model: `plan_phase` "paused" on `me`, or a data route's 402 `reason: paused`):
+    /// the paused view stands in for the data screens. Never set by a server that does not send the phase.
+    private(set) var recordingPaused = false
+    /// The last `me` read for the signed-in account (not the demo's), for views that show the plan without a read of their own.
+    private(set) var lastMe: AuthUser?
     /// The version of the Terms to accept (a date, like "2026-10-23"), when the server said.
     private(set) var termsVersion: String?
     /// The version this account accepted before, while a newer one must be accepted (nil for a new account): "updated" wording.
@@ -144,6 +150,8 @@ final class AppState {
         // A data route's 403 raises the gate at once, then `me` says which version and whether one was accepted before (the screen's words and its
         // Continue need them).
         Task { await signedIn.setTermsRequiredHandler { [weak self] in Task { @MainActor in self?.termsRequired = true; await self?.recheckTerms() } } }
+        // A data route's 402 `reason: paused` (the Pro-only model) shows the paused view at once; `me` lifts it after a purchase.
+        Task { await signedIn.setRecordingPausedHandler { [weak self] in Task { @MainActor in self?.notePaused() } } }
     }
 
     var isDemo: Bool { phase == .demo }
@@ -546,8 +554,17 @@ final class AppState {
     func readMe() async throws -> AuthUser {
         let me = try await client.me()
         plannerProOnly = me.plannerProOnly == true
+        // Only an answer that carries the plan fields says anything about pausing (a failed entitlement lookup sends none: leave it as it was).
+        if !isDemo { lastMe = me }
+        if !isDemo, me.plan != nil || me.planPhase != nil || me.recordingPaused != nil { recordingPaused = PlanLogic.isPaused(me) }
         if !isDemo, WidgetGate.record(me) { reloadWidgets() }
         return me
+    }
+
+    /// A data route answered 402 `reason: paused`: show the paused view (it reads `me` itself, for the plan and the way to subscribe).
+    func notePaused() {
+        guard case .loggedIn = phase else { return }
+        recordingPaused = true
     }
 
     /// What happens when the plan the widgets read changes; tests replace it.
