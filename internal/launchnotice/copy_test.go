@@ -72,9 +72,13 @@ func TestLaunchCopyIsPlanV6(t *testing.T) {
 		if strings.Contains(body, "90 days") {
 			t.Errorf("%s email still says 90 days", name)
 		}
-		if !strings.Contains(body, "small Now widget") || !strings.Contains(body, "charging Live Activity") {
-			t.Errorf("%s email lacks the v6 widgets", name)
-		}
+	}
+	// The founding-end email follows the Pro-only rules (grace, then recording pauses), so it lists no free-tier features.
+	if !strings.Contains(launch, "small Now widget") || !strings.Contains(launch, "charging Live Activity") {
+		t.Error("launch email lacks the v6 widgets")
+	}
+	if strings.Contains(free, "small Now widget") || strings.Contains(free, "stay free") {
+		t.Error("the founding email lists free-tier features")
 	}
 	if !strings.Contains(launch, "12 months") {
 		t.Error("the launch email lacks the free window")

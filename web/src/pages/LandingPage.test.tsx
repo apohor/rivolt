@@ -25,6 +25,10 @@ function onHost(hostname: string, fn: () => void) {
   }
 }
 
+// The approved wording of the first pricing card, word for word.
+const TRIAL_CARD =
+  "The demo is free: a sample truck with generated data, no account and no Rivian sign-in. Add your own truck and Rivolt Pro is yours for 30 days, with no card; the 30 days start when you connect it. Then a 7-day grace period, and recording pauses until you subscribe. Nothing is deleted, and exporting everything Rivolt holds and deleting your account are free, always."
+
 describe("LandingPage", () => {
   afterEach(() => cleanup());
 
@@ -107,23 +111,23 @@ describe("LandingPage", () => {
     // Exact approved pricing and plan phrases from the Pro launch copy. Removed
     // longest first, so no broad pattern can hide an unapproved claim.
     const approved = [
-      "Free and Pro",
-      "Free to start",
+      "Demo, trial and Pro",
+      "Demo and 30-day trial",
+      TRIAL_CARD,
+      "30 days of Pro on your truck, no card; then Rivolt Pro is",
+      "The demo is free.",
       "What is free, what Pro costs, what happens if you stop",
       "Self-hosting is complete and free.",
       "$3.99 a month or $34.99 a year",
-      "the last 3 months (12 for accounts created before 12:00 pm Central on November 25, 2026)",
     ].sort((a, b) => b.length - a.length);
-    // The Free plan tile heading is the one bare "Free" allowed on the page.
-    const freeHeadings = screen.getAllByRole("heading", { name: "Free" });
-    expect(freeHeadings).toHaveLength(1);
-    const unapproved = approved
-      .reduce((t, phrase) => t.split(phrase).join(""), text)
-      .replace(freeHeadings[0].textContent ?? "", "");
+    // No free recording tier is offered to new visitors: no bare "Free" plan heading.
+    expect(screen.queryByRole("heading", { name: "Free" })).toBeNull();
+    const unapproved = approved.reduce((t, phrase) => t.split(phrase).join(""), text);
     expect(unapproved).not.toMatch(/real-?time|battery-friendly/i);
     expect(unapproved).not.toMatch(/rivian'?s app (doesn|does not|shows|has no)/i);
     expect(unapproved).not.toMatch(/free|beta|trial|\/mo\b|per month/i);
     expect(text).toMatch(/not affiliated with, endorsed by or sponsored by Rivian/);
+    expect(text).toContain("30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free.");
     // The only dollar figure is the sample trip's charging cost.
     expect(unapproved.match(/\$\d+(\.\d+)?/g)?.every((m) => m === "$13.64")).toBe(true);
   });

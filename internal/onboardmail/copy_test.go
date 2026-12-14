@@ -99,3 +99,22 @@ func TestWelcomeIOSAppLine(t *testing.T) {
 		}
 	}
 }
+
+// The footer states the plan for new accounts: a 30-day Pro trial with no card, then Pro at the one price; no free tier is promised.
+func TestFooterStatesTheTrialNotAFreeTier(t *testing.T) {
+	for name, c := range map[string]Content{
+		"welcome": Welcome(testLinks),
+		"nudge":   Nudge("no_vehicle", 1, testLinks),
+		"no data": Nudge("no_data", 2, testLinks),
+	} {
+		if !strings.Contains(c.Text, "New accounts get 30 days of Rivolt Pro on their own truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year.") {
+			t.Errorf("%s: no trial line:\n%s", name, c.Text)
+		}
+		if !strings.Contains(c.Text, "The full export of your data is always free.") {
+			t.Errorf("%s: no export line", name)
+		}
+		if strings.Contains(strings.ToLower(c.Text), "free tier") || strings.Contains(strings.ToLower(c.Text), "free to start") {
+			t.Errorf("%s: promises a free tier:\n%s", name, c.Text)
+		}
+	}
+}

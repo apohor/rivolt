@@ -55,9 +55,13 @@ Buttons: "What changes" (→ /support#free-and-pro) · "Read the Terms" (→ /te
 
 Sign-up page line (replaces "Free during the beta"): "Free to start; Rivolt Pro is $3.99 a month or $34.99 a year. Nothing is charged unless you subscribe." (Owner decision: no Pro trial. New accounts start on the free tier.)
 
+Superseded by the Pro-only model (docs/PRO_ONLY_MODEL.md): new accounts get a 30-day Pro trial on their own truck, no card, and the line is "30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free."
+
 Paywall (web, Settings → Account → Plan; the Apple one follows Apple's 3.1.2 wording): see §10.
 
 ## 4. End-of-year notice (email and in-app, at least 30 days before November 17, 2027; a dated task)
+
+Superseded in part by the Pro-only model (docs/PRO_ONLY_MODEL.md section 7): in the free variant, the "What changes", "What does not change" and "Or do nothing" paragraphs and the in-app body now say that on that date the trial rules apply without a second trial (a 7-day grace period, then recording pauses until you subscribe), nothing is deleted and the export stays free; no free tier is promised. `internal/launchnotice/dated.go` holds the current text. The subscribed variant is unchanged.
 
 Two variants, decided by whether a paid subscription outlasts the founding year. Both carry the Plan card link, the export link (the §11 "how to export first" promise) and the Terms · Privacy footer of the billing emails. No hard line wraps in the email bodies.
 
@@ -165,7 +169,7 @@ Plan choices (two options, nothing pre-selected):
 
 
 Web consent line, directly above the checkout button, with an unticked box: "I understand that Rivolt Pro renews automatically at $34.99 a year [or $3.99 a month] until I cancel, that the first charge is {first_charge}, and that I can cancel in one step from Settings → Account → Plan. 14-day refund on any payment, no questions. Terms · Privacy"
-No trial (owner decision). iPhone line under the plans: "Renews automatically until cancelled. Cancel at least 24 hours before the end of any period in Settings → Apple ID → Subscriptions. Payment is charged to your Apple ID."
+No trial (owner decision; superseded by the Pro-only model, docs/PRO_ONLY_MODEL.md: new accounts get a 30-day Pro trial, server-side, with no App Store trial). iPhone line under the plans: "Renews automatically until cancelled. Cancel at least 24 hours before the end of any period in Settings → Apple ID → Subscriptions. Payment is charged to your Apple ID."
 Rule for {first_charge} (lead's decision, DA's rule): an account still inside its free founding year that subscribes starts billing when that free period ends, so no free days are lost. The phrase is generated from the actual Stripe Checkout session, "on {period_end}" when the session carries a billing start date, "today" otherwise; never hard-coded, with a test that the line and the session agree.
 Checkout button: "Subscribe: $34.99 a year, renews yearly" / "Subscribe: $3.99 a month, renews monthly"
 Under the button: "Payment through Stripe. Rivolt never sees your card. Stop paying and nothing is deleted. Web purchases need a US billing address for now."
@@ -182,7 +186,7 @@ Payment-failed banner (7-day grace, web only): "A payment for Rivolt Pro failed.
 
 Settings plan card states (title, line, action):
 - Free: "Free" · "Recording, alerts, the last {N} months and the full export, always." · "See Pro"
-- Free, just signed up: same card; no trial state exists (owner decision, no Pro trial).
+- Free, just signed up: same card; no trial state exists (owner decision, no Pro trial). Superseded by the Pro-only model (docs/PRO_ONLY_MODEL.md sections 5 and 6): a new account shows the trial, grace and paused states.
 - Pro via Apple: "Rivolt Pro, renews {date}" · "Billed through Apple." · "Manage subscription"
 - Pro via Stripe: "Rivolt Pro, renews {date}" · "Billed through Stripe, $34.99 a year [or $3.99 a month]." · "Manage subscription"
 - Pro, cancelled but still paid up: "Rivolt Pro until {date}" · "Cancelled; Pro stays on until then. Nothing is deleted after." · "Resubscribe"

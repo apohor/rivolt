@@ -125,7 +125,7 @@ func RenderFoundingEmail(p FoundingParams) string {
 // RenderFoundingInApp is the in-app notice for the founding-year end.
 func RenderFoundingInApp(p FoundingParams) InApp {
 	end := long(p.End)
-	body := "Your free year of Rivolt Pro ends on " + end + ". Nothing is charged and nothing is deleted; the full export stays free."
+	body := "Your free year of Rivolt Pro ends on " + end + ". Then a 7-day grace period starts, and recording pauses until you subscribe from the Plan card. Nothing is charged and nothing is deleted; the full export stays free."
 	links := []Link{{Label: "What changes", Href: "/support#free-and-pro"}, {Label: "Plan", Href: "/settings#plan"}, {Label: "Export", Href: "/settings#export"}}
 	if p.Subscribed {
 		body = "Your free founding year ends on " + end + ". Your subscription continues"
@@ -141,12 +141,14 @@ func RenderFoundingInApp(p FoundingParams) InApp {
 	return InApp{Title: "Your free year of Rivolt Pro ends on " + end, Body: body, Links: links}
 }
 
-// foundingBody is the free account's email after the opening: one paragraph per line.
-const foundingBody = "What changes on that date: Activity, Money and Truck show the free tier's history window; the planner plans single-day trips; three saved trips stay editable and the rest stay read-only; one vehicle is shown at a time; trends and range near a temperature are not shown; other iPhone widgets show the free state; the small Now widget and the charging Live Activity stay free.\n\n" +
-	"What does not change: every drive and charge keeps being recorded on every connected vehicle, every alert keeps working, and the full export of everything, including history older than that window, stays free.\n\n" +
+// foundingBody is the free account's email after the opening: one paragraph per line. On the founding end the account follows the
+// Pro-only rules (docs/PRO_ONLY_MODEL.md section 1) without a second trial: a grace period, then recording pauses until it subscribes.
+// It promises no free tier.
+const foundingBody = "What changes on that date: the rules for the end of a new account's 30-day Pro trial apply to your account, without a second trial: a 7-day grace period, then recording of your truck pauses until you subscribe.\n\n" +
+	"What does not change: nothing is deleted. Your history stays stored, the full export of everything stays free, and if you subscribe, recording resumes and everything shows again.\n\n" +
 	"Export everything first if you like: " + ExportURL + "\n\n" +
 	"To keep Pro, subscribe from your Plan card on the web (sign in first) or in the iPhone app, $3.99 a month or $34.99 a year: " + PlanURL + "\n" +
-	"Or do nothing: nothing is deleted either way.\n"
+	"Or do nothing: recording pauses after the grace period, and nothing is deleted either way.\n"
 
 // Mailer sends one message.
 type Mailer interface {

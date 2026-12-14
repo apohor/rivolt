@@ -32,10 +32,13 @@ func linkOrName(l Links) string {
 	return l.App
 }
 
+// footer closes every onboarding email. These go to accounts that have not connected a truck yet, so the plan line is the one for new
+// accounts (docs/PRO_ONLY_MODEL.md): a 30-day Pro trial on their own truck, no card, then Pro. It names no date and no free tier.
 func footer(l Links) string {
 	return "\n--\nYou can stop these emails here: " + l.Unsubscribe + "\n" +
 		"(or in Settings, under Notifications). Delete your account any time from Settings.\n" +
-		"Rivolt has a free tier and a Pro tier; the full export of your data is always free. Not affiliated with Rivian.\n"
+		"New accounts get 30 days of Rivolt Pro on their own truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. " +
+		"The full export of your data is always free. Not affiliated with Rivian.\n"
 }
 
 // Welcome is the day-0 email.

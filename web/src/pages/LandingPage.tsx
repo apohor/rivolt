@@ -31,6 +31,10 @@ const DEMO_URL = "https://demo.rivolt.dev";
 // opens that same plan, cost included, in the demo planner.
 const SAMPLE_TRIP = "/demo/trips/plan?preset=7041ba4f-947f-50d3-882d-e5f5f9d08b82";
 
+// The first pricing card: what a new visitor gets without paying. There is no free recording tier for new accounts.
+const TRIAL_CARD =
+  "The demo is free: a sample truck with generated data, no account and no Rivian sign-in. Add your own truck and Rivolt Pro is yours for 30 days, with no card; the 30 days start when you connect it. Then a 7-day grace period, and recording pauses until you subscribe. Nothing is deleted, and exporting everything Rivolt holds and deleting your account are free, always."
+
 function Arrow() {
   return (
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -177,7 +181,7 @@ export default function LandingPage() {
               {v2 ? (
                 <>
                   <p className="fine">
-                    Add my truck: create a free account, then sign in to Rivian. About two minutes; your truck shows up right away.
+                    Add my truck: create an account, then sign in to Rivian. About two minutes; your truck shows up right away.
                     {demo && " Try a sample truck: generated data, no account, no Rivian sign-in."}
                   </p>
                   <p className="fine">
@@ -191,11 +195,11 @@ export default function LandingPage() {
             <HeroTrip />
             <p className="fine">
               {v2 ? (
-                <>Free tier to start; Pro tier is $3.99 a month or $34.99 a year. Sign up with Apple, Google, GitHub or your email.</>
+                <>30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free. Sign up with Apple, Google, GitHub or your email.</>
               ) : (
                 <>
                   {demo ? "The demo uses a generated sample truck: no sign-in, no Rivian account. " : ""}
-                  Free to start; Rivolt Pro is $3.99 a month or $34.99 a year. Sign up with Apple, Google or GitHub; no invite needed while there is room.
+                  30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free. Sign up with Apple, Google or GitHub; no invite needed while there is room.
                 </>
               )}
             </p>
@@ -265,23 +269,23 @@ export default function LandingPage() {
             <h2 id="pricing-heading">
               {v2 ? (
                 <>
-                  Free tier and <em>Pro tier</em>
+                  Demo, trial and <em>Pro tier</em>
                 </>
               ) : (
                 <>
-                  Free and <em>Pro</em>
+                  Demo, trial and <em>Pro</em>
                 </>
               )}
             </h2>
           </div>
           <div className="grid gap-6 md:grid-cols-2">
             <Claim
-              title={v2 ? "Free tier" : "Free"}
-              body="Every drive and charge recorded and kept until you delete it. Now, Activity, Money and Truck for the last 3 months (12 for accounts created before 12:00 pm Central on November 25, 2026), the monthly statement with a CSV for each month it shows, trip share links, all share cards, the small Now widget and the charging Live Activity, imports, every alert, and the full export of everything, always. One vehicle shown at a time."
+              title="Demo and 30-day trial"
+              body={TRIAL_CARD}
             />
             <Claim
               title={v2 ? "Pro tier: $3.99 a month or $34.99 a year" : "Rivolt Pro: $3.99 a month or $34.99 a year"}
-              body="Unlimited history and trends, range near a temperature, the trip planner (accounts that signed up before it became Pro keep a single-day plan and three saved trips), multi-day plans with hotel and campground overnights, re-plan from where the truck is, plan-vs-actual, unlimited saved trips, every vehicle, and every iPhone widget except the small Now widget. Stop paying and nothing is deleted."
+              body="Every drive and charge of your truck recorded, unlimited history and trends, range near a temperature, the trip planner (accounts that signed up before it became Pro keep a single-day plan and three saved trips), multi-day plans with hotel and campground overnights, re-plan from where the truck is, plan-vs-actual, unlimited saved trips, every vehicle, and every iPhone widget except the small Now widget. Stop paying and nothing is deleted."
             >
               <Link to="/support" className="mt-3 inline-block text-sm text-emerald-300 hover:underline">
                 What is free, what Pro costs, what happens if you stop
