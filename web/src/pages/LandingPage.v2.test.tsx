@@ -40,6 +40,8 @@ describe("LandingPage with signup_v2", () => {
     expect(screen.getByRole("heading", { name: "Pro tier: $3.99 a month or $34.99 a year" })).toBeTruthy();
     const text = container.textContent ?? "";
     expect(text).not.toMatch(/beta|forever|early access|Rivolt Pro:|Free and Pro/i);
+    expect(text).toContain("30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free.");
+    expect(text).not.toMatch(/free tier to start/i);
   });
 
   it("without the demo, shows only Add my truck", () => {

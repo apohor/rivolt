@@ -108,7 +108,8 @@ describe("LandingPage", () => {
     // longest first, so no broad pattern can hide an unapproved claim.
     const approved = [
       "Free and Pro",
-      "Free to start",
+      "30 days of Pro on your truck, no card; then Rivolt Pro is",
+      "The demo is free.",
       "What is free, what Pro costs, what happens if you stop",
       "Self-hosting is complete and free.",
       "$3.99 a month or $34.99 a year",
@@ -124,6 +125,7 @@ describe("LandingPage", () => {
     expect(unapproved).not.toMatch(/rivian'?s app (doesn|does not|shows|has no)/i);
     expect(unapproved).not.toMatch(/free|beta|trial|\/mo\b|per month/i);
     expect(text).toMatch(/not affiliated with, endorsed by or sponsored by Rivian/);
+    expect(text).toContain("30 days of Pro on your truck, no card; then Rivolt Pro is $3.99 a month or $34.99 a year. The demo is free.");
     // The only dollar figure is the sample trip's charging cost.
     expect(unapproved.match(/\$\d+(\.\d+)?/g)?.every((m) => m === "$13.64")).toBe(true);
   });

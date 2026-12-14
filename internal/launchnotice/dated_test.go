@@ -261,13 +261,37 @@ func TestSubscribedFoundingEmailIsShortAndMakesNoOffer(t *testing.T) {
 // The free variant keeps the opening and the three paragraphs of what changes, what does not, and how to keep Pro.
 func TestFreeFoundingEmailKeepsItsBody(t *testing.T) {
 	body := RenderFoundingEmail(FoundingParams{End: "2027-11-15"})
-	for _, want := range []string{"Your account has had Rivolt Pro at no charge", "What changes on that date", "What does not change", "$3.99 a month or $34.99 a year", "Or do nothing: nothing is deleted either way."} {
+	for _, want := range []string{"Your account has had Rivolt Pro at no charge", "What changes on that date", "What does not change", "$3.99 a month or $34.99 a year", "Or do nothing: recording pauses after the grace period, and nothing is deleted either way."} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 	if FoundingSubject(FoundingParams{End: "2027-11-15"}) != "Your free year of Rivolt Pro ends on November 15, 2027" {
 		t.Error("the free subject changed")
+	}
+}
+
+// The free variant states the Pro-only rules at the founding end: no second trial, a 7-day grace period, then recording pauses until the
+// account subscribes; nothing is deleted and the export stays free. It promises no free tier, in the email or in the app.
+func TestFreeFoundingNoticeStatesGraceThenPause(t *testing.T) {
+	for name, p := range map[string]FoundingParams{"free": {End: "2027-11-15"}, "free ext": {End: "2027-11-15", ExtendedFrom: "2027-11-01"}} {
+		body := RenderFoundingEmail(p)
+		for _, want := range []string{"without a second trial", "a 7-day grace period, then recording of your truck pauses until you subscribe", "nothing is deleted", "the full export of everything stays free", "recording resumes"} {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s email: missing %q", name, want)
+			}
+		}
+		in := RenderFoundingInApp(p)
+		for _, want := range []string{"November 15, 2027", "7-day grace period", "recording pauses until you subscribe from the Plan card", "nothing is deleted", "the full export stays free"} {
+			if !strings.Contains(in.Body+in.Title, want) {
+				t.Errorf("%s in-app: missing %q in %q", name, want, in.Body)
+			}
+		}
+		for _, text := range []string{body, in.Body, in.Title, RenderFoundingEmailHTML(p)} {
+			if l := strings.ToLower(text); strings.Contains(l, "free tier") || strings.Contains(l, "free window") || strings.Contains(l, "history window") {
+				t.Errorf("%s: promises a free tier: %q", name, text)
+			}
+		}
 	}
 }
 

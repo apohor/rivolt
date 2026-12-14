@@ -3,7 +3,7 @@
 [![build](https://github.com/apohor/rivolt/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/apohor/rivolt/actions/workflows/build.yml) [![release](https://img.shields.io/github/v/release/apohor/rivolt)](https://github.com/apohor/rivolt/releases/latest) [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 > Open-source tracker for Rivian owners: what your Rivian actually
-> costs. Free tier and Pro tier; self-hosting is complete and free. Charging cost from what Rivian billed, your rate, or a labelled estimate, trips, efficiency and lease miles.
+> costs. A free demo, a 30-day Pro trial for new accounts, then Rivolt Pro; self-hosting is complete and free. Charging cost from what Rivian billed, your rate, or a labelled estimate, trips, efficiency and lease miles.
 
 **[Try the demo](https://demo.rivolt.dev)** (sample truck, no sign-in)
  · **[Use it at rivolt.dev](https://rivolt.dev)** (sign in with Apple, Google or GitHub)
@@ -34,11 +34,12 @@ affiliated with, endorsed by or sponsored by Rivian.
 ## Free, Pro and self-hosting
 
 The hosted service at rivolt.dev has
-a **free tier** and a **Pro tier**, at $3.99 a month or $34.99 a year. Subscribe on
+a free demo and a **Pro tier**, at $3.99 a month or $34.99 a year; new accounts
+start with a 30-day Pro trial, and accounts already on the **free tier** keep it. Subscribe on
 the web or in the iPhone app. Nothing is tracked to sell
 it; counts come from the billing table only.
 
-- **Free:** every drive and charge on every connected vehicle recorded and
+- **Free tier (accounts that already have it):** every drive and charge on every connected vehicle recorded and
   kept until you delete it; Now, Activity, Money and Truck for the last 3
   months (12 for accounts created before 12:00 pm Central on November 25, 2026); the monthly statement and its email, with a CSV for each of the three
   months it shows; trip planning is Pro (accounts that signed up before it became Pro keep
@@ -50,11 +51,19 @@ it; counts come from the billing table only.
   plans with hotel and campground overnights, re-plan from where the truck is,
   plan-vs-actual, unlimited saved trips, every vehicle shown, and every iPhone widget
   except the small Now widget.
+- **New accounts** get 30 days of Pro on their own truck, with no card; the
+  30 days start when the truck is connected. Then a 7-day grace period, then
+  recording pauses until the account subscribes. Nothing is deleted, and
+  subscribing resumes recording and shows everything again. The demo is free.
+- **Accounts on the free tier before the switch to this model** keep the free
+  tier above.
 - **Accounts that existed at launch** have Pro free for a year, with no card
-  and nothing charged; new accounts start on the free tier.
-- **Lapse deletes nothing:** cancel and the account goes back to the free
-  tier; older history stays stored, stays in the export, and reappears if you
-  subscribe again. Cancelling is one step, with no retention flow.
+  and nothing charged; when it ends, the trial rules apply without a second
+  trial: a 7-day grace period, then recording pauses until they subscribe.
+- **Lapse deletes nothing:** cancel and an account that keeps the free tier
+  goes back to it; any other account's recording pauses. Older history stays
+  stored, stays in the export, and reappears if you subscribe again.
+  Cancelling is one step, with no retention flow.
 - **No Pro feature asks Rivian for more:** polling and the Rivian request
   budget are the same for every account.
 - **Self-hosting is complete and free:** with billing off (the default) every
