@@ -93,4 +93,17 @@ describe("Refund and cancel on the Plan card (web Pro)", () => {
     expect(container.querySelector("[data-plan-refund]")).toBeNull();
     expect(fn.mock.calls.some(([u]) => String(u).includes("/api/billing/refund"))).toBe(false);
   });
+
+  it("under the Pro-only model says what follows for both groups of accounts, and still that nothing is deleted", async () => {
+    const { container } = show({ "/api/auth/me": { body: { ...stripe, plan_phase: "pro" } }, "/api/billing/refund": { body: offer } });
+    fireEvent.click(await screen.findByRole("button", { name: REFUND.action }));
+    expect(container.textContent).toContain("Your subscription ends right away.");
+    expect(container.textContent).toContain("If your account has the free tier, it goes back to it; otherwise recording continues for 7 days, then pauses.");
+    expect(container.textContent).not.toContain("Pro ends right away and the account goes back to the free tier");
+    expect(container.textContent).toContain("Nothing is deleted.");
+    expect(container.textContent).toContain("end your subscription now?");
+    expect(REFUND.done("$34.99", true)).toBe(
+      "Refunded $34.99 to your payment method. Your subscription has ended. If your account has the free tier, it goes back to it; otherwise recording continues for 7 days, then pauses. Nothing was deleted.",
+    );
+  });
 });

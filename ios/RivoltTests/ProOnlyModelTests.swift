@@ -134,6 +134,13 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertEqual(ProCopy.trialGraceBanner(founding), "Your free year has ended. Recording stops on November 24, 2027 unless you subscribe. Nothing is deleted.")
         XCTAssertEqual(ProCopy.trialGraceBanner(.grace(endsDay: nil, from: "grant")), "Your Pro has ended. Recording stops at the end of the week unless you subscribe. Nothing is deleted.")
         XCTAssertNil(ProCopy.trialBanner(grace))
+        // After a subscription ends (stripe or apple), the account gets the same grace, and the words say the subscription ended.
+        for source in ["stripe", "apple"] {
+            let paid = PlanLogic.state(try user(#"{"username":"a","plan":"pro","plan_source":"\#(source)","billing_enabled":true,"plan_phase":"grace","plan_trial_grace_ends":"2026-12-18T18:00:00Z"}"#))
+            XCTAssertEqual(paid, .grace(endsDay: "2026-12-18", from: "paid"), source)
+            XCTAssertEqual(ProCopy.trialGraceBanner(paid), "Your subscription has ended. Recording stops on December 18, 2026 unless you subscribe. Nothing is deleted.", source)
+            XCTAssertEqual(ProCopy.card(paid)?.title, "Your subscription has ended", source)
+        }
     }
 
     func testThePausedWords() throws {

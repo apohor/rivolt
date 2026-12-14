@@ -408,6 +408,13 @@ func TestCheckoutRefusals(t *testing.T) {
 			t.Errorf("a %s account was refused: %v", src, err)
 		}
 	}
+	// So may an account in the grace after its subscription ended (the grace names that subscription as its source).
+	for _, src := range []string{entitlements.SourceStripe, entitlements.SourceApple} {
+		ended := fakePlans{billing: true, state: entitlements.State{Pro: true, Source: src, Phase: entitlements.PhaseGrace}}
+		if _, err := newService(f, ended, launchDay).Checkout(ctx, uid, "year"); err != nil {
+			t.Errorf("an account in the grace after its %s subscription was refused: %v", src, err)
+		}
+	}
 }
 
 // Stripe failing or refusing is an error to the handler; the key never leaks into it.

@@ -73,7 +73,7 @@ export function PlanCard() {
             <button type="button" className={btn} onClick={() => setOpen(true)}>{copy.action}</button>
           </>
         )}
-        {state.kind === "pro" && state.source === "stripe" && <RefundBlock onDone={setRefunded} />}
+        {state.kind === "pro" && state.source === "stripe" && <RefundBlock onDone={setRefunded} model={!!me.data?.plan_phase} />}
       </div>
       {open && <ProSheet from="settings" state={state} onClose={() => setOpen(false)} />}
     </Card>
