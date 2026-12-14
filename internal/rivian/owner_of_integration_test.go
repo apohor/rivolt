@@ -172,3 +172,43 @@ func TestOwnerOf_PrefersAllowedOverPaused(t *testing.T) {
 		t.Fatalf("gate on: owner %s %v, want the allowed account %s", got, err, allowed)
 	}
 }
+
+// A paused account is not a shared-truck holder: it is not recorded as a follower, and a stream on its session is handed to a member who is
+// allowed. With no gate both are holders, as before.
+func TestSharedHolders_ExcludePausedAccounts(t *testing.T) {
+	pool := ownerTestPool(t)
+	ctx := context.Background()
+	const vin = "01-holders-paused"
+	fresh := time.Now().Add(-1 * time.Hour)
+	paused := addOwner(ctx, t, pool, "sh-paused", vin, false, false, &fresh)
+	allowed := addOwner(ctx, t, pool, "sh-allowed", vin, false, false, &fresh)
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET created_at = now() - interval '50 days' WHERE id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE vehicles SET created_at = now() - interval '50 days' WHERE user_id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	holders := func() map[uuid.UUID]bool {
+		hs, err := newOwnerRegistry(pool).sharedHolders(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[uuid.UUID]bool{}
+		for _, h := range hs {
+			if h.vehicle == vin {
+				out[h.user] = true
+			}
+		}
+		return out
+	}
+	recordgate.Set("")
+	if h := holders(); !h[paused] || !h[allowed] {
+		t.Fatalf("no gate: holders %v, want both", h)
+	}
+	p := entitlements.Policy{From: time.Now().Add(-100 * 24 * time.Hour), Trial: 30 * 24 * time.Hour, Grace: 7 * 24 * time.Hour}
+	recordgate.Set(entitlements.RecordingAllowedSQL(p, "now()", uuid.Nil, recordgate.Alias))
+	t.Cleanup(func() { recordgate.Set("") })
+	if h := holders(); h[paused] || !h[allowed] {
+		t.Fatalf("gate on: holders %v, want only the allowed account", h)
+	}
+}

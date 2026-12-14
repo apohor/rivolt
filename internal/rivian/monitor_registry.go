@@ -1056,12 +1056,14 @@ func (r *MonitorRegistry) sharedHolders(ctx context.Context) ([]sharedHolder, er
 	if r.pool == nil {
 		return nil, errors.New("no db pool")
 	}
-	const q = `
+	// With the Pro-only model on, a paused account is not a holder: it is not recorded as a follower, and a stream running on its session is
+	// handed to a member who is allowed (internal/recordgate; docs/PRO_ONLY_MODEL.md section 4).
+	q := `
 		SELECT v.rivian_vehicle_id, v.user_id
 		  FROM vehicles v
-		  JOIN users u ON u.id = v.user_id
+		  JOIN users u ON u.id = v.user_id` + recordgate.Join("v.user_id") + `
 		  JOIN user_secrets s ON s.user_id = v.user_id AND s.name = 'rivian.session'
-		 WHERE NOT u.disabled AND NOT u.needs_reauth
+		 WHERE NOT u.disabled AND NOT u.needs_reauth` + recordgate.And() + `
 		   AND v.rivian_vehicle_id IN (
 		       SELECT rivian_vehicle_id FROM vehicles
 		        WHERE rivian_vehicle_id <> '' AND rivian_vehicle_id NOT LIKE 'electrafi-%'

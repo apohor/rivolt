@@ -65,6 +65,10 @@ func accessCases(S time.Time) []accessCase {
 		{"founding revoked before S: grandfathered free", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(-3 * dayD)}}, before, time.Time{}, S.Add(dayD), PhaseFree, time.Time{}},
 		{"grant on a new account ends into grace", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(truck.Add(40 * dayD))}}, after, truck, truck.Add(41 * dayD), PhaseGrace, truck.Add(47 * dayD)},
 		{"grant on a grandfathered account ends into free", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(S.Add(5 * dayD))}}, before, time.Time{}, S.Add(6 * dayD), PhaseFree, time.Time{}},
+		{"paid past due inside its grace keeps a new account recording after the trial", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(trialEnd.Add(-2 * dayD))}}, after, truck, trialEnd.Add(3 * dayD), PhasePro, time.Time{}},
+		{"paid past due beyond its grace, after the trial grace: paused", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(trialEnd.Add(-20 * dayD))}}, after, truck, trialEnd.Add(8 * dayD), PhasePaused, time.Time{}},
+		{"an ended subscription row with a future end grants nothing: paused after grace", []Row{{Source: SourceStripe, Status: StatusEnded, PeriodEnd: ptr(trialEnd.Add(90 * dayD)), UpdatedAt: trialEnd.Add(-dayD)}}, after, truck, trialEnd.Add(8 * dayD), PhasePaused, time.Time{}},
+		{"two trucks: the first one starts the trial", nil, after, truck, trialEnd.Add(-dayD), PhaseTrial, time.Time{}},
 		{"founding who subscribed keeps going", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(500 * dayD))}, before, time.Time{}, S.Add(400 * dayD), PhasePro, time.Time{}},
 		{"founding revoked early: grace from the revoke", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(10 * dayD)}}, before, time.Time{}, S.Add(12 * dayD), PhaseGrace, S.Add(17 * dayD)},
 	}
@@ -115,3 +119,11 @@ func TestWithTrialLeavesOtherAccountsAlone(t *testing.T) {
 }
 
 func ptr(t time.Time) *time.Time { return &t }
+
+// The switch instant is held to the microsecond, the precision Postgres keeps, so the Go and SQL sides cannot disagree on the instant itself.
+func TestParsePolicyTruncatesToMicroseconds(t *testing.T) {
+	p, err := ParsePolicy("2026-12-20T16:00:00.123456789Z", "", "")
+	if err != nil || p.From.Nanosecond() != 123456000 {
+		t.Fatalf("%v %v", p.From, err)
+	}
+}
