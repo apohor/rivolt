@@ -2149,6 +2149,8 @@ export const backend = {
     api.post<TripShareCreated>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/share`, body),
   tripShareList: (savedTripID: string) =>
     api.get<{ links: TripShareLink[] }>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/shares`),
+  // Every live link of the account, with no saved-trip id: the list a paused account turns links off from.
+  tripShareLive: () => api.get<{ links: TripShareLink[] }>("/api/trips/shares"),
   // The data for the receipt image of a saved trip (areas only, rounded near the ends); the route sketch is sent only when asked for.
   tripReceipt: (savedTripID: string, body: { sketch: boolean; metric: boolean }) =>
     api.post<TripReceipt>(`/api/trips/saved/${encodeURIComponent(savedTripID)}/receipt`, body),

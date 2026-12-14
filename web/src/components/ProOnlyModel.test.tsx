@@ -115,13 +115,47 @@ describe("PlanCard and PlanNotice", () => {
   });
 });
 
+describe("PausedView shared links", () => {
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
+  const link = { id: "11111111-1111-4111-8111-111111111111", saved_trip_id: "22222222-2222-4222-8222-222222222222", title: "Weekend trip", created_at: "2026-12-01T00:00:00Z", expires_at: null, revoked_at: null };
+  const renderPaused = () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <PausedView state={{ kind: "paused", endedOn: null }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  };
+  it("lists the live links and turns one off", async () => {
+    const fetch = stubFetchRoutes({ "/api/trips/shares": { body: { links: [link] } } });
+    renderPaused();
+    expect(await screen.findByText("Weekend trip")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Turn off" }));
+    await screen.findByText("Weekend trip");
+    expect(fetch.mock.calls.some(([u, init]) => String(u) === `/api/trips/shares/${link.id}` && (init as RequestInit | undefined)?.method === "DELETE")).toBe(true);
+  });
+  it("shows nothing when there are no links", async () => {
+    const { container } = (stubFetchRoutes({ "/api/trips/shares": { body: { links: [] } } }), renderPaused());
+    await new Promise((r) => setTimeout(r, 50));
+    expect(container.querySelector("[data-shared-links]")).toBeNull();
+  });
+});
+
 describe("PausedView", () => {
   afterEach(cleanup);
   it("is never blank: what happened, subscribe, the demo and the export", () => {
+    stubFetchRoutes({ "/api/trips/shares": { body: { links: [] } } });
     render(
-      <MemoryRouter>
-        <PausedView state={{ kind: "paused", endedOn: null }} />
-      </MemoryRouter>,
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <PausedView state={{ kind: "paused", endedOn: null }} />
+        </MemoryRouter>
+      </QueryClientProvider>,
     );
     expect(screen.getByRole("heading", { name: "Recording is paused" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Subscribe" })).toBeInTheDocument();

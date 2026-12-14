@@ -1,4 +1,6 @@
 import { useState } from "react";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { backend } from "../lib/api";
 import { Link } from "react-router-dom";
 import type { PlanState } from "../lib/plan";
 import { pausedBanner } from "../lib/proCopy";
@@ -7,6 +9,36 @@ import { ProSheet, ProSheetPreload } from "./ProSheetLazy";
 // Shown in place of an account's own pages while its recording is paused (Pro-only model, docs/PRO_ONLY_MODEL.md sections 3 and 5): the trial
 // and its grace are over and nothing is paid. Never blank and never an error: it says what happened, that nothing is deleted, and the two ways
 // forward (subscribe, or look at the demo). Export and deletion stay open from Settings.
+// The account's live public trip links, with a way to turn each off: always available, like export and deletion. Nothing shows when there are none
+// (or where trip links are off: the list answers 404).
+function SharedLinks() {
+  const qc = useQueryClient();
+  const q = useQuery({ queryKey: ["trip-shares", "live"], queryFn: () => backend.tripShareLive(), retry: false });
+  const revoke = useMutation({
+    mutationFn: (id: string) => backend.tripShareRevoke(id),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["trip-shares", "live"] }),
+  });
+  const links = q.data?.links ?? [];
+  if (links.length === 0) return null;
+  return (
+    <div data-shared-links className="space-y-2 pt-3">
+      <h2 className="text-sm font-medium text-neutral-200">Shared links</h2>
+      <p className="text-xs text-neutral-400">These public links to your trips are still on. Turn off any you no longer want to share.</p>
+      <ul className="space-y-1">
+        {links.map((l) => (
+          <li key={l.id} className="flex items-center justify-between gap-2 text-sm text-neutral-300">
+            <span className="truncate">{l.title || "Trip"}</span>
+            <button type="button" className="shrink-0 underline underline-offset-2 disabled:opacity-50" disabled={revoke.isPending} onClick={() => revoke.mutate(l.id)}>
+              Turn off
+            </button>
+          </li>
+        ))}
+      </ul>
+      {revoke.isError && <p role="alert" className="text-xs text-red-300">Couldn't turn that link off. Try again.</p>}
+    </div>
+  );
+}
+
 export function PausedView({ state }: { state: Extract<PlanState, { kind: "paused" }> }) {
   const [open, setOpen] = useState(false);
   return (
@@ -22,6 +54,7 @@ export function PausedView({ state }: { state: Extract<PlanState, { kind: "pause
         <Link to="/demo" className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500">See the demo</Link>
         <Link to="/settings#export" className="rounded-md border border-neutral-700 px-3 py-1.5 text-sm text-neutral-200 hover:border-neutral-500">Export everything</Link>
       </div>
+      <SharedLinks />
       {open && <ProSheet from="lapse_banner" state={state} onClose={() => setOpen(false)} />}
     </section>
   );
