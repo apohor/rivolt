@@ -6,6 +6,7 @@ import { TrendsCard } from "./TrendsCard";
 import { ColdRangeCard } from "./ColdRangeCard";
 import { BatteryCapacityCard } from "./BatteryCapacityCard";
 import { TruckSummary } from "./TruckSummary";
+import { useColdRange } from "./AmbientTempLine";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 import required from "../../../ios/RivoltTests/Fixtures/err_pro_required.json";
 
@@ -14,6 +15,11 @@ import required from "../../../ios/RivoltTests/Fixtures/err_pro_required.json";
 
 const free = { authenticated: true, user_id: "u1", billing_enabled: true, plan: "free", plan_source: "none" };
 const pro = { authenticated: true, user_id: "u1", billing_enabled: true, plan: "pro", plan_source: "stripe" };
+
+function NowColdRange() {
+  useColdRange("v1", 12.4);
+  return null;
+}
 
 function renderCards() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -24,6 +30,7 @@ function renderCards() {
         <BatteryCapacityCard vehicleID="v1" />
         <TrendsCard vehicleID="v1" />
         <ColdRangeCard vehicleID="v1" />
+        <NowColdRange />
       </MemoryRouter>
     </QueryClientProvider>,
   );
