@@ -299,6 +299,15 @@ type PlanFields struct {
 	// PlannerProOnly is true on a free account for which trip planning is Pro (created at or after RIVOLT_PLANNER_PRO_FROM): its plan, what-if,
 	// advice, multi-day and saved-trip writes answer 402 pro_required. Absent otherwise (an older server never sends it: clients treat that as open).
 	PlannerProOnly bool `json:"planner_pro_only,omitempty"`
+	// PlanPhase is the account's phase under the Pro-only model (docs/PRO_ONLY_MODEL.md): trial, grace, paused, pro or free (grandfathered).
+	// Absent while the model is off (RIVOLT_PRO_ONLY_FROM unset), so an older client and a server with the model off see no change. In trial,
+	// plan_trial_ends null means the trial has not started: it starts when the first truck is connected.
+	PlanPhase string `json:"plan_phase,omitempty"`
+	// PlanTrialGraceEnds is when the grace after the trial (or the founding year) runs out; set only in the grace phase, when the account is
+	// still Pro (plan_source names the trial or founding row that ended).
+	PlanTrialGraceEnds *time.Time `json:"plan_trial_grace_ends,omitempty"`
+	// RecordingPaused is true in the paused phase: the account's truck is not recorded until it subscribes. Absent otherwise.
+	RecordingPaused bool `json:"recording_paused,omitempty"`
 }
 
 // planFor builds the plan fields for an account; nil when the lookup failed.
@@ -322,6 +331,7 @@ func planFor(ctx context.Context, e *entitlements.Service, uid uuid.UUID) *PlanF
 // cutoff; zero: unknown) at now.
 func planFromState(st entitlements.State, billing bool, created, now time.Time) *PlanFields {
 	pf := &PlanFields{Plan: "free", BillingEnabled: billing, PlanPeriodEnd: st.PeriodEnd, PlanTrialEnds: st.TrialEnds, PlanCancelsAt: st.CancelsAt, PlanGraceEnds: st.GraceEnds, PlanEndedAt: st.EndedAt}
+	pf.PlanPhase, pf.PlanTrialGraceEnds, pf.RecordingPaused = st.Phase, st.TrialGraceEnds, st.Phase == entitlements.PhasePaused
 	if !st.Pro {
 		win := histwin.Free(now, created)
 		from := win.Since.Format("2006-01-02")

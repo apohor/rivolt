@@ -10,6 +10,7 @@ package entitlements
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -74,6 +75,10 @@ type State struct {
 	// it was ("Your Pro ended on ..."). Nil/empty for an account that never had Pro, and always for a Pro account.
 	EndedAt     *time.Time
 	EndedSource string
+	// Phase is the account's phase under the Pro-only model (Policy; the Phase* constants), empty while the model is off. Set by Service.State.
+	Phase string
+	// TrialGraceEnds is when the grace after a trial or founding year runs out, only in PhaseGrace (the account is Pro until then).
+	TrialGraceEnds *time.Time
 }
 
 // rank orders the sources a client is told about when several grant Pro.
@@ -241,6 +246,8 @@ type Service struct {
 	stripeManage atomic.Bool
 	// plannerFrom is RIVOLT_PLANNER_PRO_FROM: trip planning is Pro for an account created at or after it. Zero: planning is not gated.
 	plannerFrom time.Time
+	// policy is the Pro-only model (RIVOLT_PRO_ONLY_FROM and the trial and grace lengths). The zero value is off.
+	policy Policy
 }
 
 type cached struct {
@@ -264,7 +271,9 @@ type Config struct {
 	// PlannerProFrom makes trip planning Pro for accounts created at or after it (RIVOLT_PLANNER_PRO_FROM); an account created before it keeps
 	// the free single-day planner and 3 saved trips. The zero value is no gate.
 	PlannerProFrom time.Time
-	Log            *slog.Logger
+	// Policy is the Pro-only model's settings (ParsePolicy); the zero value is off and changes nothing.
+	Policy Policy
+	Log    *slog.Logger
 	// StripeManage is true when Stripe is configured: only then does a billing-off server look at the rows to tell which accounts still
 	// hold a Stripe subscription (ManageSubscription). Every self-hosted install that sells nothing leaves it false and reads no row.
 	StripeManage bool
@@ -281,6 +290,7 @@ func New(db *sql.DB, cfg Config) *Service {
 		cache: map[uuid.UUID]cached{}, maxCache: 4096}
 	s.stripeManage.Store(cfg.StripeManage)
 	s.plannerFrom = cfg.PlannerProFrom.UTC()
+	s.policy = cfg.Policy
 	if s.ttl <= 0 {
 		s.ttl = DefaultTTL
 	}
@@ -317,12 +327,23 @@ func (s *Service) State(ctx context.Context, uid uuid.UUID) (State, error) {
 	if s.demo != uuid.Nil && uid == s.demo {
 		return State{Pro: true, Source: SourceDemo}, nil
 	}
-	rows, err := s.rows(ctx, uid)
+	rows, created, err := s.load(ctx, uid)
 	if err != nil {
 		s.lookupFailed(err)
 		return State{}, err
 	}
-	return Compute(rows, s.now()), nil
+	st := Compute(rows, s.now())
+	if s.policy.On() {
+		// Grace keeps Pro: Compute is a pure function of the rows (it also feeds TrialEnds, FreeUntil and Stripe's trial_end), so the grace is
+		// applied here, once, and every gate reads it through Pro.
+		acc := s.policy.AccessFor(rows, created, s.now())
+		st.Phase = acc.Phase
+		if acc.Phase == PhaseGrace {
+			st.Pro, st.Source, st.PeriodEnd, st.TrialGraceEnds = true, acc.GraceSource, acc.GraceEnds, acc.GraceEnds
+			st.EndedAt, st.EndedSource = nil, ""
+		}
+	}
+	return st, nil
 }
 
 // Pro is whether the account is Pro now. It fails OPEN: if the rows cannot be read, the account counts as Pro, because the cost of that
@@ -456,8 +477,22 @@ func (s *Service) load(ctx context.Context, uid uuid.UUID) (Rowset, time.Time, e
 	// The account's age decides which window length applies (against the cutoff). A missing row or a failed read leaves it zero.
 	var created time.Time
 	var ct sql.NullTime
-	if err := s.db.QueryRowContext(ctx, `SELECT created_at FROM users WHERE id = $1`, uid).Scan(&ct); err == nil && ct.Valid {
+	cerr := s.db.QueryRowContext(ctx, `SELECT created_at FROM users WHERE id = $1`, uid).Scan(&ct)
+	if cerr == nil && ct.Valid {
 		created = ct.Time
+	}
+	// With the Pro-only model on, the creation time decides whether the account has a trial or is grandfathered, so a failed read is an error
+	// (callers fail open: Pro) and not a zero time that would read as an old free account. A missing row is a zero time, as before.
+	if s.policy.On() && cerr != nil && !errors.Is(cerr, sql.ErrNoRows) {
+		return nil, time.Time{}, cerr
+	}
+	// The Pro-only model's trial starts at the account's first real truck; read only for an account the model gives a trial to.
+	if s.policy.On() && !created.IsZero() && !created.Before(s.policy.From) {
+		var first sql.NullTime
+		if err := s.db.QueryRowContext(ctx, `SELECT min(created_at) FROM vehicles WHERE user_id = $1 AND rivian_vehicle_id <> '' AND rivian_vehicle_id NOT LIKE 'electrafi-%'`, uid).Scan(&first); err != nil {
+			return nil, time.Time{}, err
+		}
+		out = Rowset(s.policy.WithTrial(out, created, first.Time))
 	}
 	s.mu.Lock()
 	if len(s.cache) >= s.maxCache {

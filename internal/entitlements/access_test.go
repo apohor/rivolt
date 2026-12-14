@@ -1,0 +1,109 @@
+package entitlements
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+const dayD = 24 * time.Hour
+
+func TestParsePolicy(t *testing.T) {
+	p, err := ParsePolicy("", "", "")
+	if err != nil || p.On() || p.Trial != 30*dayD || p.Grace != 7*dayD {
+		t.Fatalf("unset: %+v %v, want off with 30 and 7 days", p, err)
+	}
+	p, err = ParsePolicy("2026-12-20T10:00:00-06:00", "14", "3")
+	if err != nil || !p.On() || p.From != time.Date(2026, 12, 20, 16, 0, 0, 0, time.UTC) || p.Trial != 14*dayD || p.Grace != 3*dayD {
+		t.Fatalf("set: %+v %v", p, err)
+	}
+	for _, c := range [][3]string{{"tomorrow", "", ""}, {"", "0", ""}, {"", "91", ""}, {"", "", "x"}, {"", "", "-1"}} {
+		if _, err := ParsePolicy(c[0], c[1], c[2]); err == nil || !strings.Contains(err.Error(), "RIVOLT_") {
+			t.Errorf("%v: err = %v, want a refusal naming the setting", c, err)
+		}
+	}
+}
+
+// Every group in every phase, at the clock's edges. S is the switch; the trial and grace are 30 and 7 days.
+func TestAccessFor(t *testing.T) {
+	S := t0
+	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	before, after := S.Add(-dayD), S.Add(dayD)
+	truck := after.Add(2 * dayD) // first truck
+	trialEnd := truck.Add(30 * dayD)
+	founding := func(end time.Time) Row { return Row{Source: SourceFounding, Status: StatusActive, PeriodEnd: &end} }
+	stripe := func(end time.Time) Row { return Row{Source: SourceStripe, Status: StatusActive, PeriodEnd: &end} }
+	for _, c := range []struct {
+		name    string
+		rows    []Row
+		created time.Time
+		truck   time.Time
+		now     time.Time
+		phase   string
+		graceTo time.Time
+	}{
+		{"model off is no phase", nil, after, truck, trialEnd, "", time.Time{}},
+		{"grandfathered free", nil, before, time.Time{}, trialEnd.Add(100 * dayD), PhaseFree, time.Time{}},
+		{"grandfathered subscriber", []Row{stripe(trialEnd.Add(dayD))}, before, time.Time{}, trialEnd, PhasePro, time.Time{}},
+		{"grandfathered who cancelled returns to free", []Row{stripe(trialEnd.Add(-dayD))}, before, time.Time{}, trialEnd, PhaseFree, time.Time{}},
+		{"unknown creation time counts as grandfathered", nil, time.Time{}, time.Time{}, trialEnd.Add(99 * dayD), PhaseFree, time.Time{}},
+		{"new account, no truck yet: trial with no end", nil, after, time.Time{}, after.Add(200 * dayD), PhaseTrial, time.Time{}},
+		{"new account on its first truck", nil, after, truck, truck.Add(dayD), PhaseTrial, time.Time{}},
+		{"trial: last second", nil, after, truck, trialEnd.Add(-time.Second), PhaseTrial, time.Time{}},
+		{"trial: the end instant is grace", nil, after, truck, trialEnd, PhaseGrace, trialEnd.Add(7 * dayD)},
+		{"grace: last second", nil, after, truck, trialEnd.Add(7*dayD - time.Second), PhaseGrace, trialEnd.Add(7 * dayD)},
+		{"grace over: paused", nil, after, truck, trialEnd.Add(7 * dayD), PhasePaused, time.Time{}},
+		{"created exactly at S gets the trial", nil, S, truck, truck.Add(dayD), PhaseTrial, time.Time{}},
+		{"subscribed during the trial", []Row{stripe(trialEnd.Add(60 * dayD))}, after, truck, trialEnd.Add(dayD), PhasePro, time.Time{}},
+		{"subscription lapsed after the trial and grace: paused", []Row{stripe(trialEnd.Add(20 * dayD))}, after, truck, trialEnd.Add(21 * dayD), PhasePaused, time.Time{}},
+		{"a grant outlasts the trial", []Row{{Source: SourceGrant, Status: StatusActive}}, after, truck, trialEnd.Add(100 * dayD), PhasePro, time.Time{}},
+		{"founding running", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(299 * dayD), PhasePro, time.Time{}},
+		{"founding end: grace, no second trial", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(300 * dayD), PhaseGrace, S.Add(307 * dayD)},
+		{"founding grace over: paused", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(307 * dayD), PhasePaused, time.Time{}},
+		{"founding that ended before S took nothing at S: grandfathered free", []Row{{Source: SourceFounding, Status: StatusActive, PeriodEnd: ptr(S.Add(-10 * dayD))}}, before, time.Time{}, S.Add(dayD), PhaseFree, time.Time{}},
+		{"founding revoked before S: grandfathered free", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(-3 * dayD)}}, before, time.Time{}, S.Add(dayD), PhaseFree, time.Time{}},
+		{"grant on a new account ends into grace", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(truck.Add(40 * dayD))}}, after, truck, truck.Add(41 * dayD), PhaseGrace, truck.Add(47 * dayD)},
+		{"grant on a grandfathered account ends into free", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(S.Add(5 * dayD))}}, before, time.Time{}, S.Add(6 * dayD), PhaseFree, time.Time{}},
+		{"founding who subscribed keeps going", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(500 * dayD))}, before, time.Time{}, S.Add(400 * dayD), PhasePro, time.Time{}},
+		{"founding revoked early: grace from the revoke", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(10 * dayD)}}, before, time.Time{}, S.Add(12 * dayD), PhaseGrace, S.Add(17 * dayD)},
+	} {
+		pol := p
+		if c.name == "model off is no phase" {
+			pol = Policy{}
+		}
+		rows := pol.WithTrial(c.rows, c.created, c.truck)
+		got := pol.AccessFor(rows, c.created, c.now)
+		if got.Phase != c.phase {
+			t.Errorf("%s: phase %q, want %q", c.name, got.Phase, c.phase)
+			continue
+		}
+		if c.graceTo.IsZero() != (got.GraceEnds == nil) || (got.GraceEnds != nil && !got.GraceEnds.Equal(c.graceTo)) {
+			t.Errorf("%s: grace ends %v, want %v", c.name, got.GraceEnds, c.graceTo)
+		}
+	}
+}
+
+func TestWithTrialLeavesOtherAccountsAlone(t *testing.T) {
+	p := Policy{From: t0, Trial: 30 * dayD, Grace: 7 * dayD}
+	if rows := p.WithTrial(nil, t0.Add(-time.Second), t0); len(rows) != 0 {
+		t.Errorf("an account created before S got a trial: %+v", rows)
+	}
+	if rows := (Policy{}).WithTrial(nil, t0.Add(dayD), t0); len(rows) != 0 {
+		t.Errorf("the model off added a trial: %+v", rows)
+	}
+	end := t0.Add(5 * dayD)
+	real := []Row{{Source: SourceTrial, Status: StatusActive, PeriodEnd: &end}}
+	if rows := p.WithTrial(real, t0.Add(dayD), t0.Add(dayD)); len(rows) != 1 || !rows[0].PeriodEnd.Equal(end) {
+		t.Errorf("a real trial row was replaced: %+v", rows)
+	}
+	// The synthetic row feeds checkout: a running trial's end is what billing waits for, and one with no truck yet has none.
+	rows := p.WithTrial(nil, t0.Add(dayD), t0.Add(2*dayD))
+	if e, ok := ActiveFreeEnd(rows, t0.Add(3*dayD)); !ok || !e.Equal(t0.Add(32*dayD)) {
+		t.Errorf("free end = %v %v, want day 32", e, ok)
+	}
+	if _, ok := ActiveFreeEnd(p.WithTrial(nil, t0.Add(dayD), time.Time{}), t0.Add(3*dayD)); ok {
+		t.Error("a trial that has not started has an end")
+	}
+}
+
+func ptr(t time.Time) *time.Time { return &t }

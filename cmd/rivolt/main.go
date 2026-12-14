@@ -684,7 +684,12 @@ func runServer() {
 		logger.Error("refusing to start: " + err.Error())
 		os.Exit(1)
 	}
-	entitlementsSvc := entitlements.New(pgPool, entitlements.Config{PlannerProFrom: plannerProFrom, Billing: rivian.ParseBoolEnv(os.Getenv("RIVOLT_BILLING")), Demo: demo.UserID(), Log: logger, StripeManage: stripePortalConfigured(os.Getenv, publicBaseURL),
+	proOnly, err := entitlements.ParsePolicy(os.Getenv(entitlements.ProOnlyFromEnv), os.Getenv(entitlements.TrialDaysEnv), os.Getenv(entitlements.TrialGraceDaysEnv))
+	if err != nil {
+		logger.Error("refusing to start: " + err.Error())
+		os.Exit(1)
+	}
+	entitlementsSvc := entitlements.New(pgPool, entitlements.Config{PlannerProFrom: plannerProFrom, Policy: proOnly, Billing: rivian.ParseBoolEnv(os.Getenv("RIVOLT_BILLING")), Demo: demo.UserID(), Log: logger, StripeManage: stripePortalConfigured(os.Getenv, publicBaseURL),
 		OnLookupError: func() { appMetrics.EntitlementsLookupErrors.Inc() }})
 	// Stripe's webhook (Pro 7): only when the signing secret is configured; without it the route does not exist. A subscription change
 	// drops the account's cached plan on this pod (the others see it within the cache's TTL).
