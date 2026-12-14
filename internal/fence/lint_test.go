@@ -52,6 +52,7 @@ var notOwnerSide = map[string]string{
 	"launchnotice.PGDated.PrepareFounding": "singleton maintenance job (the hourly dated-notice sweep, replica-safe by a row claim): extends a founding year that is under 30 days from its end and claims the notice email in one transaction; an account's plan is not a vehicle group's owner state",
 	"launchnotice.Store.EnsureAny":         "singleton maintenance job (the hourly dated-notice sweep): the in-app row of a renewal reminder",
 	"launchnotice.Store.ClaimEmailAny":     "singleton maintenance job (the hourly dated-notice sweep): the email claim of a renewal reminder",
+	"billingmail.PGPlan.Claim":             "singleton maintenance job (the hourly dated-notice sweep, replica-safe by a row claim): the email claim of a Pro-only model trial-ending or paused email; an account's plan is not a vehicle group's owner state",
 	"applebill.Handler.apply":              "Apple's signed notification, applied once (a database row) to the entitlement table: a billing event, not a vehicle group's owner state",
 	"applebill.PurgeEvents":                "retention job (the daily sweep of old notification ids)",
 	"applebill.EndSandbox":                 "start-up sweep when the deployment stops accepting Apple Sandbox purchases (App Review is over): ends the review account's Sandbox entitlements, idempotent",
