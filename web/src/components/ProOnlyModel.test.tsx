@@ -7,8 +7,8 @@ import { PlanNotice } from "./PlanNotice";
 import { PausedView } from "./PausedView";
 import freeFixture from "../../../ios/RivoltTests/Fixtures/me_plan_free.json";
 import { stubFetchRoutes } from "../test/fetchRoutes";
-import { planState } from "../lib/plan";
-import { pausedBanner, trialBanner, trialGraceBanner, firstCharge } from "../lib/proCopy";
+import { planDate, planState } from "../lib/plan";
+import { pausedBanner, planCardCopy, trialBanner, trialGraceBanner, firstCharge } from "../lib/proCopy";
 
 // The Pro-only model's states (docs/PRO_ONLY_MODEL.md sections 5 and 6): trial, grace, paused, and the grandfathered free account, which is
 // unchanged. The fields are the server's additive ones on /api/auth/me.
@@ -35,6 +35,8 @@ describe("planState under the Pro-only model", () => {
     expect(planState(trial(null))).toMatchObject({ kind: "trial", endsOn: null });
     expect(planState(grace("trial"))).toMatchObject({ kind: "grace", from: "trial" });
     expect(planState(grace("founding"))).toMatchObject({ kind: "grace", from: "founding" });
+    expect(planState(grace("stripe"))).toMatchObject({ kind: "grace", from: "paid" });
+    expect(planState(grace("apple"))).toMatchObject({ kind: "grace", from: "paid" });
     expect(planState(paused)).toMatchObject({ kind: "paused" });
     expect(planState(grandfathered)).toMatchObject({ kind: "free" });
   });
@@ -53,6 +55,12 @@ describe("the banners", () => {
   it("names the grace end and what ended, and that nothing is deleted", () => {
     expect(trialGraceBanner(planState(grace("trial")))).toMatch(/^Your trial has ended\. Recording stops on .+ unless you subscribe\. Nothing is deleted\.$/);
     expect(trialGraceBanner(planState(grace("founding")))).toMatch(/^Your free year has ended\./);
+    // After a subscription ends (cancelled, an Apple expiry, or a failed payment past its own grace) the account gets the same grace.
+    for (const src of ["stripe", "apple"]) {
+      const g = { ...grace(src), plan_trial_grace_ends: "2027-01-12T03:00:00Z" };
+      expect(trialGraceBanner(planState(g))).toBe(`Your subscription has ended. Recording stops on ${planDate("2027-01-12")} unless you subscribe. Nothing is deleted.`);
+      expect(planCardCopy(planState(g))?.title).toBe("Your subscription has ended");
+    }
   });
   it("says recording is paused and that history is kept", () => {
     expect(pausedBanner(planState(paused))).toBe("Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.");

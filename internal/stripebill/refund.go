@@ -131,7 +131,8 @@ func (s *Service) RefundOffer(ctx context.Context, uid uuid.UUID) (RefundOffer, 
 
 // SelfRefund refunds the account's newest payment in full, ends its Pro at once and records it. At most one per account, ever: the row
 // reserved in billing_self_refunds before Stripe is called is the limit, and a repeat (a double tap, a retry after a lost answer) finds it
-// and sends the same Idempotency-Key, so it returns the same refund. Pro ends in the same transaction that marks the row done; the
+// and sends the same Idempotency-Key, so it returns the same refund. The subscription row ends in the same transaction that marks the row done (under the Pro-only model a non-grandfathered account then gets
+// the grace, like any ended subscription); the
 // charge.refunded webhook that follows runs the same steps again and changes nothing.
 func (s *Service) SelfRefund(ctx context.Context, uid uuid.UUID) (RefundOffer, error) {
 	cust, err := s.customerOf(ctx, uid)

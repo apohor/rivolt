@@ -324,6 +324,44 @@ func TestAppSessionMayRevokeOneDeviceOnly(t *testing.T) {
 	}
 }
 
+// The paused view may turn one trip link off by id, and nothing else under /api/trips/shares: exactly DELETE /api/trips/shares/{uuid}.
+// Creating a link, the list path, a non-UUID, another spelling and another method are not this (GET of the list is a read and passes anyway).
+func TestAppSessionMayTurnOffOneTripLinkOnly(t *testing.T) {
+	id := uuid.NewString()
+	for _, c := range []struct {
+		method, path string
+		want         bool
+	}{
+		{"DELETE", "/api/trips/shares/" + id, true},
+		{"DELETE", "/api/trips/shares/" + id + "/", false},
+		{"DELETE", "/api/trips/shares/" + strings.ToUpper(id), false},
+		{"DELETE", "/api/trips/shares/", false},
+		{"DELETE", "/api/trips/shares", false},
+		{"DELETE", "/api/trips/shares/not-a-uuid", false},
+		{"DELETE", "/api/trips/shares/" + id + "/x", false},
+		{"DELETE", "/api/trips/shares/../saved/" + id, false},
+		{"DELETE", "/api/trips/sharesx/" + id, false},
+		{"DELETE", "/api/trips/saved/" + id, false}, // deleting a saved trip stays web-only
+		{"POST", "/api/trips/shares/" + id, false},
+		{"PUT", "/api/trips/shares/" + id, false},
+		{"PATCH", "/api/trips/shares/" + id, false},
+		{"POST", "/api/trips/saved/" + id + "/shares", false}, // creating a public link stays web-only
+	} {
+		if got := appWriteAllowed(c.method, c.path); got != c.want {
+			t.Errorf("%s %s: allowed=%v, want %v", c.method, c.path, got, c.want)
+		}
+	}
+	ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) })
+	h := asSession(appWriteAllowlistMW(ok), sessions.KindApp)
+	for path, want := range map[string]int{"/api/trips/shares/" + id: 204, "/api/trips/shares/" + id + "/": 403} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest("DELETE", "https://rivolt.dev"+path, nil))
+		if rec.Code != want {
+			t.Errorf("app DELETE %s = %d, want %d", path, rec.Code, want)
+		}
+	}
+}
+
 // Through the real router with the sessions API mounted: an app session's DELETE of a device id reaches the handler and
 // revokes only its own user's session (another user's id reads as 404, nothing revoked), revoke-others is refused by the
 // list before the handler, and a viewing-as admin is refused by the handler.

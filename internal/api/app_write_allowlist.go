@@ -124,6 +124,23 @@ func appSavedTripPath(method, p string) bool {
 	return false
 }
 
+// tripSharesPrefix is where one public trip link is turned off: DELETE /api/trips/shares/{id}.
+const tripSharesPrefix = "/api/trips/shares/"
+
+// appTripShareRevokePath reports whether p is exactly /api/trips/shares/{id} with {id} a canonical (lower-case, hyphenated) UUID. The
+// paused view on the iPhone lists the account's live trip links and turns one off (the Pro-only model: a paused account must still be able
+// to stop sharing). Revoking only ever narrows what is public: it sets revoked_at once, on the caller's own link (another user's id is a
+// 404, tripshare.Store.Revoke), deletes nothing, and the trip itself stays. The worst a leaked token can do is turn the owner's links off,
+// which they can share again on the web. Limited like the web's share writes (shareWrite in api.go).
+func appTripShareRevokePath(p string) bool {
+	id, ok := strings.CutPrefix(p, tripSharesPrefix)
+	if !ok {
+		return false
+	}
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id
+}
+
 // vehicleProfileSuffix ends PUT /api/vehicles/{id}/profile: the truck's tire, wheel and load profile, which only feeds the
 // efficiency and planner calculations.
 const (
@@ -153,11 +170,12 @@ func appVehicleProfilePath(p string) bool {
 	return id != "." && id != ".."
 }
 
-// appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, a vehicle's profile, and a
-// saved trip by its id.
+// appWriteAllowed is the whole list: the exact routes in appWrites, signing one device out by its id, turning one trip link off by its
+// id, a vehicle's profile, and a saved trip by its id.
 func appWriteAllowed(method, p string) bool {
 	return appWrites[method+" "+p] ||
 		(method == http.MethodDelete && appSessionRevokePath(p)) ||
+		(method == http.MethodDelete && appTripShareRevokePath(p)) ||
 		(method == http.MethodPut && appVehicleProfilePath(p)) ||
 		appSavedTripPath(method, p)
 }

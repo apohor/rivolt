@@ -41,6 +41,9 @@ function utcDay(iso: string | null | undefined): string | null {
   return t && Number.isFinite(t.getTime()) ? t.toISOString().slice(0, 10) : null;
 }
 
+// What ended before a grace: the trial, the founding year, a grant, or a subscription (stripe or apple: "paid").
+export type GraceFrom = "trial" | "founding" | "grant" | "paid";
+
 export type PlanState =
   | { kind: "off" } // billing is off: everything is on, nothing mentions a plan
   | { kind: "free"; months?: number } // never had Pro; months: how far back the free window reaches, from the server (absent: unknown)
@@ -48,10 +51,11 @@ export type PlanState =
   | { kind: "pro"; source: "apple" | "stripe" | "founding" | "grant"; periodEnd: string | null; cancelsAt?: string | null; graceEnds?: string | null }
   | { kind: "lapsed"; endedOn: string | null; endedSource: string | null; months?: number } // had Pro or a trial, now on the free window
   // The Pro-only model (docs/PRO_ONLY_MODEL.md). trial: endsOn null means the 30 days have not started (they start when the first truck is
-  // connected). grace: the trial or the founding year ended; Pro stays on until endsOn, then recording pauses. paused: nothing is recorded
-  // until the account subscribes; the demo views and the paywall are shown. A grandfathered free account is "free" as before.
+  // connected). grace: the trial, the founding year, a grant or a subscription ("paid": stripe or apple) ended; Pro stays on until endsOn,
+  // then recording pauses. paused: nothing is recorded until the account subscribes; the demo views and the paywall are shown. A grandfathered
+  // free account is "free" as before.
   | { kind: "trial"; endsOn: string | null; endsDay?: string | null } // endsOn: the instant (countdown); endsDay: its UTC date (shown)
-  | { kind: "grace"; endsOn: string | null; from: "trial" | "founding" | "grant" }
+  | { kind: "grace"; endsOn: string | null; from: GraceFrom }
   | { kind: "paused"; endedOn: string | null };
 
 // Whether the account has Pro features on today: a paid or granted plan, a trial, or the grace after one. Paused and free accounts do not.
@@ -68,7 +72,8 @@ export function planState(me: PlanFields | null | undefined): PlanState {
   if (me.plan_phase === "trial") return { kind: "trial", endsOn: me.plan_trial_ends ?? null, endsDay: utcDay(me.plan_trial_ends) };
   if (me.plan_phase === "grace") {
     const s = me.plan_source;
-    return { kind: "grace", endsOn: utcDay(me.plan_trial_grace_ends), from: s === "founding" || s === "grant" ? s : "trial" };
+    const from: GraceFrom = s === "founding" || s === "grant" ? s : s === "stripe" || s === "apple" ? "paid" : "trial";
+    return { kind: "grace", endsOn: utcDay(me.plan_trial_grace_ends), from };
   }
   if (me.plan_phase === "paused" || me.recording_paused === true) return { kind: "paused", endedOn: shown(me, me.plan_ended_at, me.plan_ended_date) };
   if (me.plan === "pro") {

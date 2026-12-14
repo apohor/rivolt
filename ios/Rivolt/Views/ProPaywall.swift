@@ -15,8 +15,8 @@ enum PlanState: Equatable {
     /// The 30-day trial: `endsOn` is the instant (nil: not started, it starts when the first truck is connected), `endsDay` its UTC calendar
     /// date ("YYYY-MM-DD"), which is what is shown and counted down, as on the web.
     case trial(endsOn: Date?, endsDay: String?)
-    /// The trial (or the founding year, or a grant) has ended and Pro stays on until `endsDay` (UTC date); then recording pauses. `from` is
-    /// "trial", "founding" or "grant".
+    /// The trial (or the founding year, a grant or a subscription) has ended and Pro stays on until `endsDay` (UTC date); then recording
+    /// pauses. `from` is "trial", "founding", "grant" or "paid" (a stripe or apple subscription ended).
     case grace(endsDay: String?, from: String)
     /// Recording is paused: nothing is recorded and the account's own data is not shown until it subscribes. Nothing is deleted.
     case paused(endedOn: Date?)
@@ -92,7 +92,7 @@ enum PlanLogic {
             return .trial(endsOn: me.planTrialEnds, endsDay: utcDay(me.planTrialEnds))
         case "grace":
             let s = me.planSource ?? ""
-            return .grace(endsDay: utcDay(me.planTrialGraceEnds), from: s == "founding" || s == "grant" ? s : "trial")
+            return .grace(endsDay: utcDay(me.planTrialGraceEnds), from: s == "founding" || s == "grant" ? s : s == "stripe" || s == "apple" ? "paid" : "trial")
         default:
             if isPaused(me) { return .paused(endedOn: shown(me, instant: me.planEndedAt, date: me.planEndedDate)) }
         }
@@ -293,12 +293,14 @@ enum ProCopy {
     static let trialNotStarted = "Your 30 days start when you connect your Rivian vehicle. No card is needed and nothing is charged."
     static let pausedTitle = "Recording is paused"
     static let pausedLine = "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again."
+    /// The paused view's body, under its "Recording is paused" title (so the title is not said twice).
+    static let pausedBody = "Your history is kept. Subscribe and recording resumes and everything shows again."
     static let pausedNotBackfilled = "Time while recording was paused is not backfilled. Your export and account deletion stay free any time."
     /// A 402 on connecting a truck (`reason: connect`): a paused account connects again once it subscribes.
     static let connectNeedsPro = "Connecting a truck is part of Rivolt Pro. Subscribe and Rivolt records it again; nothing you recorded was deleted."
 
     static func graceTitle(_ from: String) -> String {
-        from == "founding" ? "Your free year has ended" : from == "grant" ? "Your Pro has ended" : "Your trial has ended"
+        from == "founding" ? "Your free year has ended" : from == "grant" ? "Your Pro has ended" : from == "paid" ? "Your subscription has ended" : "Your trial has ended"
     }
 
     /// The trial banner: only in the last 7 days (by UTC date), "ends today" on the last one. nil: no banner.

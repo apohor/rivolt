@@ -134,11 +134,21 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertEqual(ProCopy.trialGraceBanner(founding), "Your free year has ended. Recording stops on November 24, 2027 unless you subscribe. Nothing is deleted.")
         XCTAssertEqual(ProCopy.trialGraceBanner(.grace(endsDay: nil, from: "grant")), "Your Pro has ended. Recording stops at the end of the week unless you subscribe. Nothing is deleted.")
         XCTAssertNil(ProCopy.trialBanner(grace))
+        // After a subscription ends (stripe or apple), the account gets the same grace, and the words say the subscription ended.
+        for source in ["stripe", "apple"] {
+            let paid = PlanLogic.state(try user(#"{"username":"a","plan":"pro","plan_source":"\#(source)","billing_enabled":true,"plan_phase":"grace","plan_trial_grace_ends":"2026-12-18T18:00:00Z"}"#))
+            XCTAssertEqual(paid, .grace(endsDay: "2026-12-18", from: "paid"), source)
+            XCTAssertEqual(ProCopy.trialGraceBanner(paid), "Your subscription has ended. Recording stops on December 18, 2026 unless you subscribe. Nothing is deleted.", source)
+            XCTAssertEqual(ProCopy.card(paid)?.title, "Your subscription has ended", source)
+        }
     }
 
     func testThePausedWords() throws {
         let paused = PlanLogic.state(try me("me_plan_phase_paused"))
         XCTAssertEqual(ProCopy.pausedLine, "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.")
+        // The paused view's body sits under the "Recording is paused" title: it does not say it again.
+        XCTAssertEqual(ProCopy.pausedBody, "Your history is kept. Subscribe and recording resumes and everything shows again.")
+        XCTAssertFalse(ProCopy.pausedBody.contains(ProCopy.pausedTitle))
         let card = try XCTUnwrap(ProCopy.card(paused))
         XCTAssertEqual(card.title, "Recording is paused")
         XCTAssertTrue(card.line.contains("Your history is kept."))
@@ -180,6 +190,11 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertEqual(SharedLinksLogic.label(links[1]), "Trip", "a link with no title")
         XCTAssertNil(links[0].expiresAt)
         XCTAssertEqual(SharedLinksLogic.url(server: URL(string: "https://rivolt.test")!)?.absoluteString, "https://rivolt.test/")
+        // After a turn-off the server's list shows; if it could not be read again, the old list without that link.
+        let after = try Fixture.decode(Answer.self, "trip_shares_live_after_off").links
+        XCTAssertEqual(SharedLinksLogic.after(turningOff: links[0].id, old: links, reread: after), after)
+        XCTAssertEqual(SharedLinksLogic.after(turningOff: links[0].id, old: links, reread: nil)?.map(\.id), [links[1].id])
+        XCTAssertNil(SharedLinksLogic.after(turningOff: "x", old: nil, reread: nil))
     }
 }
 
@@ -244,6 +259,16 @@ final class ProOnlyClientTests: XCTestCase {
         PausedStub.answers["GET /api/trips/shares"] = (404, "")
         let none = try await api.liveTripShares()
         XCTAssertNil(none)
+    }
+
+    func testALinkIsTurnedOffByItsID() async throws {
+        let api = client()
+        let id = "00000000-0000-4000-8000-0000000000a1"
+        PausedStub.answers["DELETE /api/trips/shares/\(id)"] = (204, "")
+        try await api.revokeTripShare(id: id)
+        XCTAssertEqual(PausedStub.seen.last, "DELETE /api/trips/shares/\(id)")
+        // Already off, or not this account's: a 404, which the paused view treats as done and reads the list again.
+        do { try await api.revokeTripShare(id: "00000000-0000-4000-8000-0000000000ff"); XCTFail("a 404 is an error here") } catch APIError.server(404, _, _) {}
     }
 }
 

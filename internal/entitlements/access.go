@@ -18,7 +18,8 @@ const (
 	ProOnlyFromEnv = "RIVOLT_PRO_ONLY_FROM"
 	// TrialDaysEnv is the trial's length in whole days, 1 to MaxPolicyDays; unset means DefaultTrialDays.
 	TrialDaysEnv = "RIVOLT_TRIAL_DAYS"
-	// TrialGraceDaysEnv is the grace after the trial or the founding year, in whole days, 1 to MaxPolicyDays; unset means DefaultTrialGraceDays.
+	// TrialGraceDaysEnv is the grace after the trial, the founding year, a grant or a subscription ends, in whole days, 1 to MaxPolicyDays;
+	// unset means DefaultTrialGraceDays.
 	TrialGraceDaysEnv = "RIVOLT_TRIAL_GRACE_DAYS"
 
 	DefaultTrialDays      = 30
@@ -29,7 +30,7 @@ const (
 // Phases of an account under the model. Empty: the model is off.
 const (
 	PhaseTrial  = "trial"  // the trial is running (it has not started until the first truck is connected)
-	PhaseGrace  = "grace"  // the trial or the founding year ended less than the grace ago: still Pro, with a banner
+	PhaseGrace  = "grace"  // the trial, the founding year, a grant or a subscription ended less than the grace ago: still Pro, with a banner
 	PhasePaused = "paused" // grace is over and nothing grants Pro: recording is paused, data is kept
 	PhasePro    = "pro"    // Pro by anything else (a subscription, founding, a grant)
 	PhaseFree   = "free"   // grandfathered: created before the switch and never founding; the free tier as it was
@@ -100,7 +101,7 @@ type Access struct {
 	Phase string
 	// GraceEnds is when the grace runs out, set only in PhaseGrace.
 	GraceEnds *time.Time
-	// GraceSource is the source whose end the grace follows (trial, founding or grant), set only in PhaseGrace.
+	// GraceSource is the source whose end the grace follows (trial, founding, grant, stripe or apple), set only in PhaseGrace.
 	GraceSource string
 }
 
@@ -142,11 +143,12 @@ func (p Policy) AccessFor(rows []Row, created time.Time, now time.Time) Access {
 		}
 		return Access{Phase: PhasePro}
 	}
-	// Not Pro: the grace follows the latest end of a trial, founding or grant row (a revoked row counts from when it stopped).
+	// Not Pro: the grace follows the latest end of any row (a revoked row counts from when it stopped). A subscription's end counts too, as
+	// the Terms say: a cancelled one from its period end, one whose payment failed from the end of its payment grace.
 	var end *time.Time
 	var src string
 	for i := range rows {
-		if s := rows[i].Source; s != SourceTrial && s != SourceFounding && s != SourceGrant {
+		if !startsGrace(rows[i].Source) {
 			continue
 		}
 		if at := stoppedAt(rows[i], now); at != nil && (end == nil || at.After(*end)) {
@@ -161,9 +163,9 @@ func (p Policy) AccessFor(rows []Row, created time.Time, now time.Time) Access {
 	return Access{Phase: PhasePaused}
 }
 
-// PausedSince is when a paused account stopped being Pro, its grace included: the latest moment any row stopped granting (a trial, founding
-// or grant row's end plus the grace; a paid row's own stop, which already carries the paid grace). false when the account is not paused at
-// now, or no row says when (the paused email then has no date to state and is not sent). rows must include the synthetic trial.
+// PausedSince is when a paused account stopped being Pro, its grace included: the latest moment any row stopped granting, plus the grace (a
+// past-due paid row's stop already carries its payment grace, and the grace follows that). false when the account is not paused at now, or
+// no row says when (the paused email then has no date to state and is not sent). rows must include the synthetic trial.
 func (p Policy) PausedSince(rows []Row, created time.Time, now time.Time) (time.Time, bool) {
 	if p.AccessFor(rows, created, now).Phase != PhasePaused {
 		return time.Time{}, false
@@ -175,7 +177,7 @@ func (p Policy) PausedSince(rows []Row, created time.Time, now time.Time) (time.
 			continue
 		}
 		t := *at
-		if s := rows[i].Source; s == SourceTrial || s == SourceFounding || s == SourceGrant {
+		if startsGrace(rows[i].Source) {
 			t = t.Add(p.Grace)
 		}
 		if t.After(since) {
@@ -186,4 +188,14 @@ func (p Policy) PausedSince(rows []Row, created time.Time, now time.Time) (time.
 		return time.Time{}, false
 	}
 	return since, true
+}
+
+// startsGrace reports whether a row of this source starts the grace when it stops: every stored source (the five the entitlements table
+// allows), so a non-grandfathered account always gets the grace before recording pauses.
+func startsGrace(source string) bool {
+	switch source {
+	case SourceTrial, SourceFounding, SourceGrant, SourceStripe, SourceApple:
+		return true
+	}
+	return false
 }

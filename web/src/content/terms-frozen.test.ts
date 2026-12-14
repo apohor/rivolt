@@ -5,6 +5,7 @@ import frozen1117 from "./terms-2026-11-17.md?raw";
 import frozen1121 from "./terms-2026-11-21.md?raw";
 import frozen1122 from "./terms-2026-11-22.md?raw";
 import frozen1125 from "./terms-2026-11-25.md?raw";
+import frozen1127 from "./terms-2026-11-27.md?raw";
 
 // terms-2026-10-23.md is the exact text accounts created before the new Terms accepted, served at /terms/2026-10-23. It must NEVER change
 // when /terms does (existing accounts stay on these Terms until the new ones take effect for them). If this fails, restore the file from
@@ -61,5 +62,16 @@ describe("the November 25, 2026 Terms are frozen", () => {
 
   it("is the Terms of that date", () => {
     expect(frozen1125).toMatch(/^# Rivolt Terms of Service\n\nLast updated: November 25, 2026\n/);
+  });
+});
+
+// terms-2026-11-27.md is the Terms as published from November 27, 2026 (the free tier for every new account), served at /terms/2026-11-27.
+describe("the November 27, 2026 Terms are frozen", () => {
+  it("has the exact text, byte for byte", () => {
+    expect(createHash("sha256").update(frozen1127).digest("hex")).toBe("d344f2a248491f13a8be45abb35d13a4f006b21eb59f6250d2b8d1d061b23918");
+  });
+
+  it("is the Terms of that date", () => {
+    expect(frozen1127).toMatch(/^# Rivolt Terms of Service\n\nLast updated: November 27, 2026\n/);
   });
 });
