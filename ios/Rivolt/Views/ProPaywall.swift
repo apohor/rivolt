@@ -184,7 +184,7 @@ enum ProCopy {
         "Re-plan from where the truck is, and plan-vs-actual after the trip",
         "Every vehicle shown (free: 1)",
         "iPhone: every widget except the small Now widget (the charging Live Activity is free)",
-        "Always free, on every plan: every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
+        "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
     ] }
     /// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free. A grandfathered
     /// free account keeps the list above.

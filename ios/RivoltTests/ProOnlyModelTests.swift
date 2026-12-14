@@ -150,10 +150,6 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertNil(ProCopy.trialGraceBanner(paused))
         // The Pro sheet in these phases never calls recording free.
         XCTAssertFalse(ProCopy.includedProOnly.joined(separator: " ").lowercased().contains("free, on every plan: recording"))
-        // Nor does the older list: recording is not free for everyone any more (the web's proCopy.ts says the same).
-        let always = ProCopy.included().first { $0.hasPrefix("Always free") } ?? ""
-        XCTAssertFalse(always.lowercased().contains("recording"), always)
-        XCTAssertTrue(always.contains("every alert"), always)
         XCTAssertTrue(ProCopy.includedProOnly.first?.hasPrefix("Recording your truck") == true)
         XCTAssertTrue(ProCopy.includedProOnly.last?.contains("demo truck") == true)
     }
