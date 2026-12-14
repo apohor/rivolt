@@ -171,6 +171,8 @@ type Deps struct {
 	tripShare *tripShareAPI // set by New when TripShare is on
 	// Entitlements answers the Pro plan (internal/entitlements): the plan fields of GET /api/auth/me. Nil: no plan fields.
 	Entitlements *entitlements.Service
+	// PausedPhase replaces the entitlements phase lookup of the paused gates (tests). Nil: the phase comes from Entitlements.
+	PausedPhase func(ctx context.Context, uid uuid.UUID) string
 	// PackHealth is the per-vehicle derived-pack-capacity store.
 	// Not a factory because samples are scoped by vehicle_id, not
 	// user_id; the handler authorizes via the vehicleScoped
@@ -1027,6 +1029,7 @@ func New(d Deps) http.Handler {
 			if d.AuthEnforced {
 				r.Use(requireUserMW)
 				r.Use(requireTermsMW(termsLookupFor(d)))
+				r.Use(pausedReadGateMW(d.phaseOf()))
 			}
 			// Per-user Rivian sessions are hydrated at boot via the
 			// AccountRegistry sweep in main.go (see runServer's call
@@ -1371,11 +1374,11 @@ func New(d Deps) http.Handler {
 				r.Get("/", handleRivianStatus(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger, func() bool {
 					return d.Flags != nil && d.Flags.KillSwitch().Paused
 				}))
-				r.Post("/login", handleRivianLogin(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
-				r.Post("/mfa", handleRivianMFA(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
+				r.With(connectGateMW(d.phaseOf())).Post("/login", handleRivianLogin(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
+				r.With(connectGateMW(d.phaseOf())).Post("/mfa", handleRivianMFA(d.Accounts, d.Secrets, d.Monitors, d.Email, d.DB, d.Metrics, d.Logger))
 				// Each tap asks Rivian for the account's vehicles: 6 a minute per user, for the web and the phone alike (the app may call it,
 				// app_write_allowlist.go).
-				r.With(ls.user("rivian-refresh-vehicles", 6).Middleware).Post("/refresh-vehicles", handleRivianRefreshVehicles(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger))
+				r.With(connectGateMW(d.phaseOf()), ls.user("rivian-refresh-vehicles", 6).Middleware).Post("/refresh-vehicles", handleRivianRefreshVehicles(d.Accounts, d.Secrets, d.DB, d.Metrics, d.Logger))
 				r.Post("/logout", handleRivianLogout(d.Accounts, d.Secrets, d.Monitors))
 			})
 
@@ -1974,6 +1977,7 @@ func New(d Deps) http.Handler {
 			if d.AuthEnforced {
 				r.Use(requireUserMW)
 				r.Use(requireTermsMW(termsLookupFor(d)))
+				r.Use(pausedReadGateMW(d.phaseOf())) // the AI routes read a drive or a trip of the account: own data
 			}
 			r.Use(middleware.Timeout(longRouteDeadline))
 			r.Use(maxBodyBytes(maxJSONBody))
