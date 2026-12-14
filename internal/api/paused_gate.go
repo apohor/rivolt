@@ -25,6 +25,8 @@ var pausedGatedSegments = map[string]bool{
 	"live-destination": true, "live-drive": true, "live-session": true, "milestones": true, "r2-arrival": true, "samples": true,
 	"first-screen": true, "sleep-activity": true, "state": true, "statement-email": true, "trips": true, "vehicles": true, "weekly-recap": true,
 	"year-in-rivolt": true,
+	// The operator's debug probes (RIVOLT_ADMIN_DEBUG_PROBES, preview and local only): they call Rivian, which a paused account does not.
+	"battery-temp": true, "parallax-raw": true, "supported-features": true, "charging-schema": true, "charging-field": true, "charging-frames": true,
 }
 
 // pausedOpenSegments are the routes a paused account keeps: sign-in and account, the plan and billing, settings, export and deletion, the
@@ -41,6 +43,10 @@ var pausedOpenSegments = map[string]bool{
 func pausedGated(method, path string) bool {
 	// A DELETE is deletion; an unsubscribe link carries its own signed token and must work for everyone.
 	if method == http.MethodDelete || strings.HasSuffix(path, "/unsubscribe") {
+		return false
+	}
+	// People must always be able to see and turn off the public links to their own data: list the links of a saved trip (revoking is a DELETE).
+	if method == http.MethodGet && strings.HasPrefix(path, "/api/trips/saved/") && strings.HasSuffix(path, "/shares") {
 		return false
 	}
 	seg := strings.TrimPrefix(path, "/api/")
