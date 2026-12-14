@@ -8,7 +8,7 @@ import { ProSheet, ProSheetPreload } from "../components/ProSheetLazy";
 import { proLimitOf } from "../lib/proLimit";
 import { planState } from "../lib/plan";
 import { csvIsPro } from "../lib/moneyWindow";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { track } from "../lib/track";
@@ -240,6 +240,8 @@ function Statement({
   confirmCharges: Charge[];
 }) {
   const coachOn = useDesignPreview("savings_coach");
+  // True while the home rate is only the setup's state-average default: spend priced from it is an estimate.
+  const homeRateEstimated = useContext(HomeRateEstimatedContext);
   const cur = m.currency;
   // Where the server bills, a free account's statement shows this month and the server's window of months before it; the CSV of an older month is Pro.
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
@@ -417,6 +419,13 @@ function Statement({
             Includes{" "}
             <span className="underline decoration-dotted underline-offset-4">{Math.round(estShare * 100)}% estimated</span>{" "}
             from charging-network rates.
+          </p>
+        )}
+
+        {homeRateEstimated && (m.spend.by_source.home_rate ?? 0) > 0 && (
+          <p data-home-rate-estimate className="mt-0.5 text-xs text-neutral-500">
+            Includes {formatMoney(m.spend.by_source.home_rate ?? 0, cur)} estimated from the state-average home electricity rate.{" "}
+            <Link to="/settings?tab=charging#cost" className="underline underline-offset-2 hover:text-neutral-300">Set your own in Settings</Link>.
           </p>
         )}
 
