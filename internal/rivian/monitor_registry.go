@@ -14,6 +14,7 @@ import (
 	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/fence"
 	"github.com/apohor/rivolt/internal/fleetbucket"
+	"github.com/apohor/rivolt/internal/recordgate"
 	"github.com/apohor/rivolt/internal/samples"
 	"github.com/apohor/rivolt/internal/settings"
 )
@@ -945,15 +946,21 @@ func (r *MonitorRegistry) ownerOf(rivianVehicleID string) (uuid.UUID, error) {
 	if r.pool == nil {
 		return uuid.Nil, errors.New("no db pool")
 	}
-	const q = `
+	// With the Pro-only model on, an account allowed to record comes before a paused one, so a paused member never owns the stream on their
+	// own session while another member is allowed (internal/recordgate).
+	allowedFirst := ""
+	if g := recordgate.Expr(); g != "" {
+		allowedFirst = "(" + g + ") DESC,           -- allowed to record first\n\t\t\t"
+	}
+	q := `
 		SELECT v.user_id
 		FROM vehicles v
-		JOIN users u ON u.id = v.user_id
+		JOIN users u ON u.id = v.user_id` + recordgate.Join("v.user_id") + `
 		LEFT JOIN user_secrets s
 		  ON s.user_id = v.user_id AND s.name = 'rivian.session'
 		WHERE v.rivian_vehicle_id = $1
 		ORDER BY
-			u.disabled ASC,                    -- enabled accounts first
+			` + allowedFirst + `u.disabled ASC,                    -- enabled accounts first
 			(u.needs_reauth = FALSE) DESC,     -- healthy sessions first
 			(s.user_id IS NOT NULL) DESC,      -- must have a stored session to stream
 			s.updated_at DESC NULLS LAST,      -- freshest re-auth wins
@@ -1049,12 +1056,14 @@ func (r *MonitorRegistry) sharedHolders(ctx context.Context) ([]sharedHolder, er
 	if r.pool == nil {
 		return nil, errors.New("no db pool")
 	}
-	const q = `
+	// With the Pro-only model on, a paused account is not a holder: it is not recorded as a follower, and a stream running on its session is
+	// handed to a member who is allowed (internal/recordgate; docs/PRO_ONLY_MODEL.md section 4).
+	q := `
 		SELECT v.rivian_vehicle_id, v.user_id
 		  FROM vehicles v
-		  JOIN users u ON u.id = v.user_id
+		  JOIN users u ON u.id = v.user_id` + recordgate.Join("v.user_id") + `
 		  JOIN user_secrets s ON s.user_id = v.user_id AND s.name = 'rivian.session'
-		 WHERE NOT u.disabled AND NOT u.needs_reauth
+		 WHERE NOT u.disabled AND NOT u.needs_reauth` + recordgate.And() + `
 		   AND v.rivian_vehicle_id IN (
 		       SELECT rivian_vehicle_id FROM vehicles
 		        WHERE rivian_vehicle_id <> '' AND rivian_vehicle_id NOT LIKE 'electrafi-%'

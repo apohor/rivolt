@@ -24,24 +24,25 @@ func TestParsePolicy(t *testing.T) {
 	}
 }
 
-// Every group in every phase, at the clock's edges. S is the switch; the trial and grace are 30 and 7 days.
-func TestAccessFor(t *testing.T) {
-	S := t0
-	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+// accessCase is one account's situation; the unit test and the SQL parity test (integration) both run every case.
+type accessCase struct {
+	name    string
+	rows    []Row
+	created time.Time
+	truck   time.Time
+	now     time.Time
+	phase   string
+	graceTo time.Time
+}
+
+// accessCases are the cases for a policy switching at S with a 30-day trial and a 7-day grace.
+func accessCases(S time.Time) []accessCase {
 	before, after := S.Add(-dayD), S.Add(dayD)
 	truck := after.Add(2 * dayD) // first truck
 	trialEnd := truck.Add(30 * dayD)
 	founding := func(end time.Time) Row { return Row{Source: SourceFounding, Status: StatusActive, PeriodEnd: &end} }
 	stripe := func(end time.Time) Row { return Row{Source: SourceStripe, Status: StatusActive, PeriodEnd: &end} }
-	for _, c := range []struct {
-		name    string
-		rows    []Row
-		created time.Time
-		truck   time.Time
-		now     time.Time
-		phase   string
-		graceTo time.Time
-	}{
+	return []accessCase{
 		{"model off is no phase", nil, after, truck, trialEnd, "", time.Time{}},
 		{"grandfathered free", nil, before, time.Time{}, trialEnd.Add(100 * dayD), PhaseFree, time.Time{}},
 		{"grandfathered subscriber", []Row{stripe(trialEnd.Add(dayD))}, before, time.Time{}, trialEnd, PhasePro, time.Time{}},
@@ -64,9 +65,20 @@ func TestAccessFor(t *testing.T) {
 		{"founding revoked before S: grandfathered free", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(-3 * dayD)}}, before, time.Time{}, S.Add(dayD), PhaseFree, time.Time{}},
 		{"grant on a new account ends into grace", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(truck.Add(40 * dayD))}}, after, truck, truck.Add(41 * dayD), PhaseGrace, truck.Add(47 * dayD)},
 		{"grant on a grandfathered account ends into free", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(S.Add(5 * dayD))}}, before, time.Time{}, S.Add(6 * dayD), PhaseFree, time.Time{}},
+		{"paid past due inside its grace keeps a new account recording after the trial", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(trialEnd.Add(-2 * dayD))}}, after, truck, trialEnd.Add(3 * dayD), PhasePro, time.Time{}},
+		{"paid past due beyond its grace, after the trial grace: paused", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(trialEnd.Add(-20 * dayD))}}, after, truck, trialEnd.Add(8 * dayD), PhasePaused, time.Time{}},
+		{"an ended subscription row with a future end grants nothing: paused after grace", []Row{{Source: SourceStripe, Status: StatusEnded, PeriodEnd: ptr(trialEnd.Add(90 * dayD)), UpdatedAt: trialEnd.Add(-dayD)}}, after, truck, trialEnd.Add(8 * dayD), PhasePaused, time.Time{}},
+		{"two trucks: the first one starts the trial", nil, after, truck, trialEnd.Add(-dayD), PhaseTrial, time.Time{}},
 		{"founding who subscribed keeps going", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(500 * dayD))}, before, time.Time{}, S.Add(400 * dayD), PhasePro, time.Time{}},
 		{"founding revoked early: grace from the revoke", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(10 * dayD)}}, before, time.Time{}, S.Add(12 * dayD), PhaseGrace, S.Add(17 * dayD)},
-	} {
+	}
+}
+
+// Every group in every phase, at the clock's edges.
+func TestAccessFor(t *testing.T) {
+	S := t0
+	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	for _, c := range accessCases(S) {
 		pol := p
 		if c.name == "model off is no phase" {
 			pol = Policy{}
@@ -107,3 +119,11 @@ func TestWithTrialLeavesOtherAccountsAlone(t *testing.T) {
 }
 
 func ptr(t time.Time) *time.Time { return &t }
+
+// The switch instant is held to the microsecond, the precision Postgres keeps, so the Go and SQL sides cannot disagree on the instant itself.
+func TestParsePolicyTruncatesToMicroseconds(t *testing.T) {
+	p, err := ParsePolicy("2026-12-20T16:00:00.123456789Z", "", "")
+	if err != nil || p.From.Nanosecond() != 123456000 {
+		t.Fatalf("%v %v", p.From, err)
+	}
+}

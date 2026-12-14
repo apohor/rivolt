@@ -53,7 +53,7 @@ func ParsePolicy(from, trialDays, graceDays string) (Policy, error) {
 		if err != nil {
 			return Policy{}, fmt.Errorf("%s: %q is not an RFC 3339 time", ProOnlyFromEnv, raw)
 		}
-		p.From = at.UTC()
+		p.From = at.UTC().Truncate(time.Microsecond) // Postgres keeps microseconds; a finer instant would make the SQL and Go sides disagree
 	}
 	for _, f := range []struct {
 		env, raw string
