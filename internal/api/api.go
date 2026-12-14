@@ -1933,6 +1933,7 @@ func New(d Deps) http.Handler {
 				shareWrite := ls.user("trip-share-write", 10)
 				r.With(shareWrite.Middleware, maxBodyBytes(4096)).Post("/trips/saved/{id}/share", withUser(ts.create))
 				r.Get("/trips/saved/{id}/shares", withUser(ts.list))
+				r.Get("/trips/shares", withUser(ts.listLive))
 				r.With(shareWrite.Middleware).Delete("/trips/shares/{id}", withUser(ts.revoke))
 			}
 			r.Get("/trips/saved", withUser(func(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
