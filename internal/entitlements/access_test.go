@@ -56,7 +56,20 @@ func accessCases(S time.Time) []accessCase {
 		{"grace over: paused", nil, after, truck, trialEnd.Add(7 * dayD), PhasePaused, time.Time{}},
 		{"created exactly at S gets the trial", nil, S, truck, truck.Add(dayD), PhaseTrial, time.Time{}},
 		{"subscribed during the trial", []Row{stripe(trialEnd.Add(60 * dayD))}, after, truck, trialEnd.Add(dayD), PhasePro, time.Time{}},
-		{"subscription lapsed after the trial and grace: paused", []Row{stripe(trialEnd.Add(20 * dayD))}, after, truck, trialEnd.Add(21 * dayD), PhasePaused, time.Time{}},
+		{"subscription lapsed after the trial: grace from its end", []Row{stripe(trialEnd.Add(20 * dayD))}, after, truck, trialEnd.Add(21 * dayD), PhaseGrace, trialEnd.Add(27 * dayD)},
+		{"subscription lapsed: grace over, paused", []Row{stripe(trialEnd.Add(20 * dayD))}, after, truck, trialEnd.Add(27 * dayD), PhasePaused, time.Time{}},
+		{"stripe cancelled at period end: grace, last second", []Row{{Source: SourceStripe, Status: StatusActive, CancelAtPeriodEnd: true, PeriodEnd: ptr(trialEnd.Add(40 * dayD))}}, after, truck, trialEnd.Add(47*dayD - time.Second), PhaseGrace, trialEnd.Add(47 * dayD)},
+		{"stripe cancelled at period end: paused after the grace", []Row{{Source: SourceStripe, Status: StatusActive, CancelAtPeriodEnd: true, PeriodEnd: ptr(trialEnd.Add(40 * dayD))}}, after, truck, trialEnd.Add(47 * dayD), PhasePaused, time.Time{}},
+		{"stripe subscription ended (deleted): grace from its period end", []Row{{Source: SourceStripe, Status: StatusEnded, PeriodEnd: ptr(trialEnd.Add(40 * dayD)), UpdatedAt: trialEnd.Add(40 * dayD)}}, after, truck, trialEnd.Add(41 * dayD), PhaseGrace, trialEnd.Add(47 * dayD)},
+		{"apple expiry: grace", []Row{{Source: SourceApple, Status: StatusActive, PeriodEnd: ptr(trialEnd.Add(40 * dayD))}}, after, truck, trialEnd.Add(40 * dayD), PhaseGrace, trialEnd.Add(47 * dayD)},
+		{"apple expiry: paused after the grace", []Row{{Source: SourceApple, Status: StatusEnded, PeriodEnd: ptr(trialEnd.Add(40 * dayD)), UpdatedAt: trialEnd.Add(40 * dayD)}}, after, truck, trialEnd.Add(47 * dayD), PhasePaused, time.Time{}},
+		{"payment failed, its payment grace over: the grace follows it", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(trialEnd.Add(40 * dayD))}}, after, truck, trialEnd.Add(48 * dayD), PhaseGrace, trialEnd.Add(54 * dayD)},
+		{"payment failed: paused after both graces", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(trialEnd.Add(40 * dayD))}}, after, truck, trialEnd.Add(54 * dayD), PhasePaused, time.Time{}},
+		{"founding who subscribed and cancelled: grace from the subscription's end", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(400 * dayD))}, before, time.Time{}, S.Add(403 * dayD), PhaseGrace, S.Add(407 * dayD)},
+		{"founding who subscribed and cancelled: paused after the grace", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(400 * dayD))}, before, time.Time{}, S.Add(407 * dayD), PhasePaused, time.Time{}},
+		{"grandfathered subscriber cancelled: free at once, no grace", []Row{{Source: SourceStripe, Status: StatusActive, CancelAtPeriodEnd: true, PeriodEnd: ptr(S.Add(40 * dayD))}}, before, time.Time{}, S.Add(40 * dayD), PhaseFree, time.Time{}},
+		{"grandfathered apple expiry: free", []Row{{Source: SourceApple, Status: StatusEnded, PeriodEnd: ptr(S.Add(40 * dayD)), UpdatedAt: S.Add(40 * dayD)}}, before, time.Time{}, S.Add(41 * dayD), PhaseFree, time.Time{}},
+		{"grandfathered payment failure beyond its grace: free", []Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: ptr(S.Add(40 * dayD))}}, before, time.Time{}, S.Add(48 * dayD), PhaseFree, time.Time{}},
 		{"a grant outlasts the trial", []Row{{Source: SourceGrant, Status: StatusActive}}, after, truck, trialEnd.Add(100 * dayD), PhasePro, time.Time{}},
 		{"founding running", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(299 * dayD), PhasePro, time.Time{}},
 		{"founding end: grace, no second trial", []Row{founding(S.Add(300 * dayD))}, before, time.Time{}, S.Add(300 * dayD), PhaseGrace, S.Add(307 * dayD)},
@@ -92,6 +105,26 @@ func TestAccessFor(t *testing.T) {
 		if c.graceTo.IsZero() != (got.GraceEnds == nil) || (got.GraceEnds != nil && !got.GraceEnds.Equal(c.graceTo)) {
 			t.Errorf("%s: grace ends %v, want %v", c.name, got.GraceEnds, c.graceTo)
 		}
+	}
+}
+
+// The grace after a subscription names it, so the banner can say the subscription ended (not the trial).
+func TestGraceSourceIsTheRowThatEndedLast(t *testing.T) {
+	p := Policy{From: t0, Trial: 30 * dayD, Grace: 7 * dayD}
+	created, truck := t0.Add(dayD), t0.Add(2*dayD)
+	trialEnd := truck.Add(30 * dayD)
+	end := trialEnd.Add(40 * dayD)
+	for _, src := range []string{SourceStripe, SourceApple} {
+		rows := p.WithTrial([]Row{{Source: src, Status: StatusActive, PeriodEnd: &end}}, created, truck)
+		if got := p.AccessFor(rows, created, end.Add(dayD)); got.Phase != PhaseGrace || got.GraceSource != src {
+			t.Errorf("%s ended: %+v, want grace from %s", src, got, src)
+		}
+	}
+	// A subscription that ended inside the trial: the trial ends later, so the grace is the trial's.
+	early := truck.Add(5 * dayD)
+	rows := p.WithTrial([]Row{{Source: SourceStripe, Status: StatusActive, PeriodEnd: &early}}, created, truck)
+	if got := p.AccessFor(rows, created, trialEnd.Add(dayD)); got.Phase != PhaseGrace || got.GraceSource != SourceTrial {
+		t.Errorf("stripe ended in the trial: %+v, want grace from the trial", got)
 	}
 }
 
@@ -151,16 +184,24 @@ func TestPausedSince(t *testing.T) {
 	if since, ok := p.PausedSince(p.WithTrial(nil, created, truck), created, trialEnd.Add(20*dayD)); !ok || !since.Equal(trialEnd.Add(7*dayD)) {
 		t.Errorf("trial ran out: %v %v, want the end of its grace", since, ok)
 	}
-	// A subscription that lapses after the trial's grace pauses the account on its own end.
+	// A subscription that lapses after the trial's grace pauses the account at its own end plus the grace, not before.
 	lapse := trialEnd.Add(30 * dayD)
 	rows := p.WithTrial([]Row{{Source: SourceStripe, Status: StatusActive, PeriodEnd: &lapse}}, created, truck)
-	if since, ok := p.PausedSince(rows, created, lapse.Add(dayD)); !ok || !since.Equal(lapse) {
-		t.Errorf("lapsed subscription: %v %v, want %v", since, ok, lapse)
+	if _, ok := p.PausedSince(rows, created, lapse.Add(dayD)); ok {
+		t.Error("lapsed subscription paused inside its grace")
 	}
-	// A past-due one pauses at the end of its payment grace.
+	if since, ok := p.PausedSince(rows, created, lapse.Add(8*dayD)); !ok || !since.Equal(lapse.Add(7*dayD)) {
+		t.Errorf("lapsed subscription: %v %v, want %v", since, ok, lapse.Add(7*dayD))
+	}
+	// A past-due one pauses at the end of its payment grace plus the grace.
 	rows = p.WithTrial([]Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: &lapse}}, created, truck)
-	if since, ok := p.PausedSince(rows, created, lapse.Add(10*dayD)); !ok || !since.Equal(lapse.Add(Grace)) {
-		t.Errorf("past due: %v %v, want %v", since, ok, lapse.Add(Grace))
+	if since, ok := p.PausedSince(rows, created, lapse.Add(20*dayD)); !ok || !since.Equal(lapse.Add(Grace+7*dayD)) {
+		t.Errorf("past due: %v %v, want %v", since, ok, lapse.Add(Grace+7*dayD))
+	}
+	// An Apple subscription that expired the same way.
+	rows = p.WithTrial([]Row{{Source: SourceApple, Status: StatusEnded, PeriodEnd: &lapse, UpdatedAt: lapse}}, created, truck)
+	if since, ok := p.PausedSince(rows, created, lapse.Add(9*dayD)); !ok || !since.Equal(lapse.Add(7*dayD)) {
+		t.Errorf("apple expired: %v %v, want %v", since, ok, lapse.Add(7*dayD))
 	}
 	// A founding account pauses at its end plus the grace.
 	fEnd := S.Add(300 * dayD)

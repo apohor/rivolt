@@ -21,7 +21,8 @@ import (
 //   - grandfathered: created before the switch and no founding row still granting at the switch;
 //   - Pro: any row granting now, or the synthetic trial (created at or after the switch, no real trial row: it has no end until the first
 //     real truck, then runs the trial length from that truck's row);
-//   - grace: any trial, founding or grant row (the synthetic trial included) that stopped less than the grace ago.
+//   - grace: any row (the synthetic trial included; a paid row from its own stop, its payment grace included) that stopped less than the
+//     grace ago.
 func RecordingAllowedSQL(p Policy, now string, demo uuid.UUID, user string) string {
 	if !p.On() {
 		return "TRUE"
@@ -49,7 +50,7 @@ func RecordingAllowedSQL(p Policy, now string, demo uuid.UUID, user string) stri
 	  OR (%[2]s.created_at < %[3]s AND NOT EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = %[2]s.id AND e.source = 'founding'
 	        AND (%[4]s IS NULL OR %[4]s > %[3]s)))
 	  OR EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = %[2]s.id AND %[5]s)
-	  OR EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = %[2]s.id AND e.source IN ('trial', 'founding', 'grant')
+	  OR EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = %[2]s.id AND e.source IN ('trial', 'founding', 'grant', 'stripe', 'apple')
 	        AND %[6]s IS NOT NULL AND %[7]s < %[6]s + %[8]s)
 	  OR (%[2]s.created_at >= %[3]s AND NOT EXISTS (SELECT 1 FROM entitlements e WHERE e.user_id = %[2]s.id AND e.source = 'trial')
 	        AND (%[9]s IS NULL OR %[7]s < %[9]s + %[10]s + %[8]s)))`,

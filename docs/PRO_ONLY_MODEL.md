@@ -22,7 +22,7 @@ Settings (read at start, same shape as `RIVOLT_FREE_HISTORY_CUTOFF` in `internal
 |---|---|---|
 | `RIVOLT_PRO_ONLY_FROM` | RFC 3339 switch instant. Unset: today's behaviour everywhere. | unset |
 | `RIVOLT_TRIAL_DAYS` | trial length | 30 |
-| `RIVOLT_TRIAL_GRACE_DAYS` | grace after the trial (and after a founding end) | 7 |
+| `RIVOLT_TRIAL_GRACE_DAYS` | grace after the trial (and after a founding, grant or subscription end) | 7 |
 
 A bad value refuses to start, like the other cutoffs. Lengths are whole days, 1 to 90.
 
@@ -33,9 +33,9 @@ Groups, from `users.created_at`, the account's `entitlements` rows and the switc
 - **Founding**: has a `founding` row. Pro until its end (2027-11-17 or the redated end). After that it follows the new rules but gets no second trial: grace for `TrialGraceDays` from the founding end, then paused. **Confirm:** that "follow the new rules" means grace then pause rather than a fresh 30-day trial. Recommend grace then pause; the founding year was the trial.
 - **Paid** (Stripe or Apple row granting), **grant** (operator grant) and billing-off installs: Pro as today, unaffected. A grant ends into the group the account belongs to (grandfathered if it was created before S, otherwise grace then paused). A founding row that had already stopped before S took nothing at S: that account is grandfathered.
 
-Phases for a non-grandfathered account: `pro` (any granting row, trial included), `grace` (the trial or founding row has ended, now < end + grace, no other grant), `paused` (after that). `grandfathered` and `billing_off` keep today's states. `entitlements.Service` gets `Access(ctx, uid) Access{Phase, TrialEnds, GraceEnds}`.
+Phases for a non-grandfathered account: `pro` (any granting row, trial included), `grace` (the row that stopped last has ended, now < end + grace, no other grant), `paused` (after that). The row can be a trial, founding, grant, Stripe or Apple row, as the Terms' "If Pro ends" bullet says: a cancelled or expired subscription gets the grace from its period end, and one whose payment failed gets it after its own 7-day payment grace, so recording never pauses the moment a subscription stops. `grandfathered` and `billing_off` keep today's states. `entitlements.Service` gets `Access(ctx, uid) Access{Phase, TrialEnds, GraceEnds}`.
 
-**Recommend:** during grace the account stays fully Pro (as a paid past-due subscription does today) and sees the banner; recording and every Pro feature stop together at the end of grace. This avoids a third, half-Pro view. `Compute` is a pure function of rows and stays as it is, because it also feeds `TrialEnds`, `FreeUntil` and Stripe's `trial_end` (checkout bills from the end of free Pro through `FreeUntil`, so buying during grace bills at once, which is right). Grace is applied one level up: `Service.State` returns `Pro: true`, keeping the source of the row that ended (`trial`, `founding` or `grant`), when `Access` says `grace`, and every gate already goes through `Service.Pro`. The SQL predicate in section 4 implements the same phases, and the parity test pins both to one table of cases (including the clock edges, which both read as `now() < end`).
+**Recommend:** during grace the account stays fully Pro (as a paid past-due subscription does today) and sees the banner; recording and every Pro feature stop together at the end of grace. This avoids a third, half-Pro view. `Compute` is a pure function of rows and stays as it is, because it also feeds `TrialEnds`, `FreeUntil` and Stripe's `trial_end` (checkout bills from the end of free Pro through `FreeUntil`, so buying during grace bills at once, which is right). Grace is applied one level up: `Service.State` returns `Pro: true`, keeping the source of the row that ended (`trial`, `founding`, `grant`, `stripe` or `apple`), when `Access` says `grace`, and every gate already goes through `Service.Pro`. The SQL predicate in section 4 implements the same phases, and the parity test pins both to one table of cases (including the clock edges, which both read as `now() < end`).
 
 Changing `TrialDays` while trials run moves their end. Do not change it after S without an owner decision; the release notes say so.
 
@@ -78,7 +78,7 @@ Phase fields on `/api/auth/me` (additive, so old clients ignore them): `plan_pha
 |---|---|---|
 | Trial, more than 7 days left | Plan card only, no banner | "Rivolt Pro trial: N days left. No card needed." |
 | Trial, 7 days or fewer | Banner, web and iPhone | "Your Pro trial ends in N days. Subscribe to keep recording your truck." |
-| Grace | Banner, not dismissible | "Your trial has ended. Recording stops on DATE unless you subscribe. Nothing is deleted." |
+| Grace | Banner, not dismissible | "Your trial has ended. Recording stops on DATE unless you subscribe. Nothing is deleted." (after a subscription: "Your subscription has ended. ...") |
 | Paused | Demo view with paywall, banner | "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again." |
 | Founding, after founding end | Same banners as trial end, from the founding end | as above, naming the founding year |
 

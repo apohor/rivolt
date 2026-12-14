@@ -2,7 +2,7 @@
 // lands this is LAUNCH-BLOCKING to re-verify against the merged text). Prices are the plan's. The iPhone twin is ProCopy in
 // ios/Rivolt/Views/ProPaywall.swift.
 
-import { daysLeft, planDate, type PlanState } from "./plan";
+import { daysLeft, planDate, type GraceFrom, type PlanState } from "./plan";
 
 export type Interval = "month" | "year";
 
@@ -153,8 +153,8 @@ export function planCardCopy(state: PlanState): { title: string; line: string; a
   }
 }
 
-function graceTitle(from: "trial" | "founding" | "grant"): string {
-  return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : "Your trial has ended";
+function graceTitle(from: GraceFrom): string {
+  return from === "founding" ? "Your free year has ended" : from === "grant" ? "Your Pro has ended" : from === "paid" ? "Your subscription has ended" : "Your trial has ended";
 }
 
 // Calendar days (UTC dates, as shown) from now to the trial's last day: 0 on the day it ends. The countdown is by date so the banner agrees with the date shown.
@@ -177,8 +177,7 @@ export function trialBanner(state: PlanState, now: Date = new Date()): string | 
 export function trialGraceBanner(state: PlanState): string | null {
   if (state.kind !== "grace") return null;
   const when = planDate(state.endsOn);
-  const what = state.from === "founding" ? "Your free year has ended" : state.from === "grant" ? "Your Pro has ended" : "Your trial has ended";
-  return `${what}. Recording stops${when ? ` on ${when}` : " at the end of the week"} unless you subscribe. Nothing is deleted.`;
+  return `${graceTitle(state.from)}. Recording stops${when ? ` on ${when}` : " at the end of the week"} unless you subscribe. Nothing is deleted.`;
 }
 
 export function pausedBanner(state: PlanState): string | null {

@@ -135,7 +135,8 @@ func (s *Service) BuildCheckout(ctx context.Context, uid uuid.UUID, interval str
 	if err != nil {
 		return out, err
 	}
-	if st.Pro && (st.Source == entitlements.SourceStripe || st.Source == entitlements.SourceApple) {
+	// The grace after a subscription ended names that subscription as its source, but nothing is paid then: subscribing is what it is for.
+	if st.Pro && st.Phase != entitlements.PhaseGrace && (st.Source == entitlements.SourceStripe || st.Source == entitlements.SourceApple) {
 		return out, ErrAlreadySubscribed
 	}
 	price, err := s.Client.Price(ctx, priceID)

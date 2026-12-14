@@ -77,7 +77,8 @@ type State struct {
 	EndedSource string
 	// Phase is the account's phase under the Pro-only model (Policy; the Phase* constants), empty while the model is off. Set by Service.State.
 	Phase string
-	// TrialGraceEnds is when the grace after a trial or founding year runs out, only in PhaseGrace (the account is Pro until then).
+	// TrialGraceEnds is when the grace after a trial, founding year, grant or subscription runs out, only in PhaseGrace (the account is Pro
+	// until then; Source is then the row the grace follows).
 	TrialGraceEnds *time.Time
 }
 

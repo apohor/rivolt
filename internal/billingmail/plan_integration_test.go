@@ -65,6 +65,10 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 	ent(payer, "stripe", now.Add(300*day))
 	lapsed := mk("lapsed", now.Add(-200*day), now.Add(-150*day), true) // grandfathered, subscribed, lapsed 2 days ago: free tier, never paused
 	ent(lapsed, "stripe", now.Add(-2*day))
+	paidGrace := mk("paidgrace", now.Add(-60*day), now.Add(-55*day), true) // new account, subscription ended 2 days ago: in its grace
+	ent(paidGrace, "stripe", now.Add(-2*day))
+	paidOver := mk("paidover", now.Add(-60*day), now.Add(-55*day), true) // new account, subscription ended 8 days ago: grace ran out a day ago
+	ent(paidOver, "stripe", now.Add(-8*day))
 
 	store := PGPlan{DB: pool}
 	ids := func(rs []Recipient) map[uuid.UUID]bool {
@@ -87,7 +91,7 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = ids(pc)
-	if !got[paused] || !got[longPaused] || !got[foundingOver] || got[trialing] || got[grandfathered] || got[lapsed] || got[founding] || got[payer] || got[unverified] {
+	if !got[paused] || !got[longPaused] || !got[foundingOver] || !got[paidOver] || got[paidGrace] || got[trialing] || got[grandfathered] || got[lapsed] || got[founding] || got[payer] || got[unverified] {
 		t.Errorf("paused candidates %v", got)
 	}
 
@@ -112,6 +116,7 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 		"trialing@plan.example.test":     "Your Rivolt Pro trial ends on",
 		"paused@plan.example.test":       "Recording is paused",
 		"foundingover@plan.example.test": "Recording is paused",
+		"paidover@plan.example.test":     "Recording is paused",
 	}
 	if len(mail.sent) != len(want) {
 		t.Errorf("two replicas sent %d messages, want %d: %+v", len(mail.sent), len(want), mail.sent)
@@ -122,17 +127,17 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 		}
 	}
 	// Grandfathered free accounts never pause, so they get neither email; a founding account in its free year gets none either.
-	for _, to := range []string{"grandfathered@plan.example.test", "lapsed@plan.example.test", "founding@plan.example.test", "payer@plan.example.test"} {
+	for _, to := range []string{"grandfathered@plan.example.test", "lapsed@plan.example.test", "founding@plan.example.test", "payer@plan.example.test", "paidgrace@plan.example.test"} {
 		if ms := mail.to(to); len(ms) != 0 {
 			t.Errorf("%s got %+v", to, ms)
 		}
 	}
 	var sent int
-	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM account_notices WHERE kind IN ($1, $2) AND email_sent_at IS NOT NULL AND shows_until <= now()`, KindTrialEnding, KindPaused).Scan(&sent); err != nil || sent != 3 {
-		t.Errorf("%d sent rows (%v), want 3, none shown in the app", sent, err)
+	if err := pool.QueryRowContext(ctx, `SELECT count(*) FROM account_notices WHERE kind IN ($1, $2) AND email_sent_at IS NOT NULL AND shows_until <= now()`, KindTrialEnding, KindPaused).Scan(&sent); err != nil || sent != 4 {
+		t.Errorf("%d sent rows (%v), want 4, none shown in the app", sent, err)
 	}
 	// Once each: a later run sends nothing more.
-	if st, err := job().RunOnce(ctx); err != nil || st.Sent != 0 || len(mail.sent) != 3 {
+	if st, err := job().RunOnce(ctx); err != nil || st.Sent != 0 || len(mail.sent) != 4 {
 		t.Errorf("second run: %+v %v, %d messages", st, err, len(mail.sent))
 	}
 	// The model off reads nothing and sends nothing.

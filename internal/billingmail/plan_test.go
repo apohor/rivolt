@@ -72,7 +72,9 @@ func TestPlanEmailSelection(t *testing.T) {
 		{"paused over 7 days ago: not told late", planPolicy, newAcct, pausedAt.Add(7*day + time.Second), -1, ""},
 		{"subscribed during the trial: neither", planPolicy, account{rows: []entitlements.Row{stripe(trialEnd.Add(300 * day))}, created: created, truck: truck}, trialEnd.Add(-3 * day), -1, ""},
 		{"subscribed, still paying after the trial: neither", planPolicy, account{rows: []entitlements.Row{stripe(trialEnd.Add(300 * day))}, created: created, truck: truck}, pausedAt.Add(day), -1, ""},
-		{"subscription lapsed after the trial: paused on its end", planPolicy, account{rows: []entitlements.Row{stripe(pausedAt.Add(20 * day))}, created: created, truck: truck}, pausedAt.Add(21 * day), -1, pausedAt.Add(20 * day).Format("2006-01-02")},
+		{"subscription lapsed after the trial, in its grace: neither", planPolicy, account{rows: []entitlements.Row{stripe(pausedAt.Add(20 * day))}, created: created, truck: truck}, pausedAt.Add(21 * day), -1, ""},
+		{"subscription lapsed after the trial: paused on its end plus the grace", planPolicy, account{rows: []entitlements.Row{stripe(pausedAt.Add(20 * day))}, created: created, truck: truck}, pausedAt.Add(28 * day), -1, pausedAt.Add(27 * day).Format("2006-01-02")},
+		{"payment failed after the trial: paused after its payment grace and the grace", planPolicy, account{rows: []entitlements.Row{{Source: entitlements.SourceStripe, Status: entitlements.StatusPastDue, PeriodEnd: ptrT(pausedAt.Add(20 * day))}}, created: created, truck: truck}, pausedAt.Add(35 * day), -1, pausedAt.Add(34 * day).Format("2006-01-02")},
 		{"grandfathered free, any time: neither", planPolicy, account{created: planS.Add(-day), truck: planS.Add(-day)}, pausedAt.Add(day), -1, ""},
 		{"grandfathered free at its would-be trial end: neither", planPolicy, account{created: planS.Add(-day), truck: planS.Add(-day)}, planS.Add(26 * day), -1, ""},
 		{"grandfathered who cancelled: neither", planPolicy, account{rows: []entitlements.Row{stripe(planS.Add(10 * day))}, created: planS.Add(-day)}, planS.Add(12 * day), -1, ""},
@@ -463,3 +465,5 @@ func TestPlanJobIsInertWithTheModelOff(t *testing.T) {
 		t.Error("no database (billing counts as off) still reports the model on")
 	}
 }
+
+func ptrT(t time.Time) *time.Time { return &t }
