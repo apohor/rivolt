@@ -395,6 +395,10 @@ final class FixtureURLProtocol: URLProtocol {
     /// live trip links. nil: the usual fixtures answer.
     private func planPhaseAnswer(_ phase: String, method: String, url: URL) -> (Int, Data?)? {
         let c = Array(url.pathComponents.dropFirst())
+        // A paused account that has subscribed (the test created RIVOLT_UITEST_BOUGHT_PRO_FILE): Pro, and the usual fixtures answer the rest.
+        if phase == "paused", Self.boughtPro {
+            return method == "GET" && url.path == "/api/auth/me" ? (200, data(named: "me_plan_subscriber")) : nil
+        }
         if method == "GET", url.path == "/api/auth/me" {
             let file = phase == "grace_founding" ? "me_plan_phase_grace_founding" : "me_plan_phase_\(phase)"
             guard let raw = data(named: file), var j = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else { return nil }

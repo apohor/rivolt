@@ -24,6 +24,7 @@ enum SharedLinksLogic {
 /// tap away in the top bar.
 struct PausedView: View {
     @Environment(AppState.self) private var state
+    @Environment(\.scenePhase) private var scenePhase
     @State private var plan: PlanState = .off
     @State private var showPro = false
     @State private var showExport = false
@@ -61,6 +62,9 @@ struct PausedView: View {
         }
         .refreshable { await load() }
         .task { await load() }
+        // Back from the web or the App Store's subscription screen: read `me` again, so an account that has just subscribed leaves this view.
+        .onChange(of: scenePhase) { _, new in if new == .active { Task { await load() } } }
+        // The paywall reads `me` itself after a purchase (which lifts this view at once); closing it reads again, in case the server was a step behind.
         .sheet(isPresented: $showPro, onDismiss: { Task { await load() } }) { ProPaywallView(plan: plan).followsAppearance() }
         .sheet(isPresented: $showExport) { ExportDataView().followsAppearance() }
         .themePage()
