@@ -99,6 +99,9 @@ func (m *StateMonitor) retryParallaxProbe(ctx context.Context, vehicleID string,
 		m.logger.Info("supported features after retry", "vehicle", vehicleID, "attempt", attempt,
 			"connectivity_parallax", connectivity, "px_state_all", feats[FeatureParallaxVehicleState],
 			"features", strings.Join(names, ","), "parallax_started", eligible)
+		if m.client != nil {
+			m.client.access.setParallax(vehicleID, eligible)
+		}
 		if eligible {
 			gate.set()
 		}

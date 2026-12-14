@@ -261,3 +261,53 @@ func TestRegistryAnswersFromStoreWithoutAMonitor(t *testing.T) {
 		t.Fatal("nil registry refused")
 	}
 }
+
+// A vehicle with no Parallax subscription has one live feed. It is refused after N consecutive FORBIDDEN endings of VehicleState alone, and
+// the other rules still hold for it: any other ending resets the count, a frame clears the mark.
+func TestRefusedWithoutParallaxNeedsOnlyVehicleState(t *testing.T) {
+	var tr accessTracker
+	var mv moves
+	tr.setObserver(mv.add)
+	tr.setParallax("veh-np", false)
+	for i := 0; i < RefusedAttempts-1; i++ {
+		tr.noteEnd("veh-np", opVehicleState, forbidden())
+	}
+	if tr.isRefused("veh-np") {
+		t.Fatalf("refused after %d attempts, want %d", RefusedAttempts-1, RefusedAttempts)
+	}
+	tr.noteEnd("veh-np", opVehicleState, &wsTextError{kind: "ws subscription error", code: "INTERNAL_SERVER_ERROR"})
+	tr.noteEnd("veh-np", opVehicleState, forbidden())
+	if tr.isRefused("veh-np") {
+		t.Fatal("a non-FORBIDDEN ending in between must reset the count")
+	}
+	tr.noteEnd("veh-np", opVehicleState, forbidden())
+	tr.noteEnd("veh-np", opVehicleState, forbidden())
+	if !tr.isRefused("veh-np") {
+		t.Fatal("not refused after N consecutive VehicleState FORBIDDEN with no Parallax subscription")
+	}
+	if got := mv.get(); len(got) != 1 || !got[0] {
+		t.Fatalf("moves = %v, want one enter", got)
+	}
+	tr.noteFrame("veh-np")
+	if tr.isRefused("veh-np") {
+		t.Fatal("a frame must clear it")
+	}
+}
+
+// A vehicle that has a Parallax subscription (or whose probe has not answered) still needs both feeds.
+func TestRefusedWithParallaxStillNeedsBoth(t *testing.T) {
+	var tr accessTracker
+	tr.setParallax("veh-p", true)
+	for i := 0; i < RefusedAttempts+2; i++ {
+		tr.noteEnd("veh-p", opVehicleState, forbidden())
+	}
+	if tr.isRefused("veh-p") {
+		t.Fatal("VehicleState alone refused a vehicle that has Parallax")
+	}
+	// The probe later finds no Parallax: the count already there decides on the next ending.
+	tr.setParallax("veh-p", false)
+	tr.noteEnd("veh-p", opVehicleState, forbidden())
+	if !tr.isRefused("veh-p") {
+		t.Fatal("not refused once the vehicle is known to have no Parallax")
+	}
+}

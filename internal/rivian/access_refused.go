@@ -39,7 +39,27 @@ type accessTracker struct {
 	mu      sync.Mutex
 	counts  map[string]accessCount
 	refused map[string]bool
-	onMove  func(vehicleID string, refused bool)
+	// noPx holds the vehicles this pod knows have no Parallax connectivity (the start probe's answer, or Parallax is off). Their Parallax
+	// ending counts are ignored: only VehicleState decides. (The battery-state subscription still opens for every vehicle and its endings are
+	// counted, but without Parallax connectivity they say nothing about access.)
+	noPx   map[string]bool
+	onMove func(vehicleID string, refused bool)
+}
+
+// setParallax tells the tracker whether a vehicle has Parallax connectivity. Without it the Parallax count is ignored and the vehicle is
+// refused after RefusedAttempts consecutive FORBIDDEN endings of VehicleState alone: its Parallax feeds are not reliable evidence either way, so
+// "both feeds" could never be met and it would never be marked. Unknown (a failed probe) counts as having it, which keeps the both-feeds rule.
+func (t *accessTracker) setParallax(vehicleID string, has bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if has {
+		delete(t.noPx, vehicleID)
+		return
+	}
+	if t.noPx == nil {
+		t.noPx = map[string]bool{}
+	}
+	t.noPx[vehicleID] = true
 }
 
 // setObserver registers fn, called (outside the tracker's lock) each time a vehicle enters or leaves the refused state.
@@ -80,7 +100,7 @@ func (t *accessTracker) noteEnd(vehicleID, op string, err error) {
 		c.px = 0
 	}
 	t.counts[vehicleID] = c
-	enter := c.vs >= RefusedAttempts && c.px >= RefusedAttempts && !t.refused[vehicleID]
+	enter := c.vs >= RefusedAttempts && (c.px >= RefusedAttempts || t.noPx[vehicleID]) && !t.refused[vehicleID]
 	if enter {
 		if t.refused == nil {
 			t.refused = map[string]bool{}
@@ -131,6 +151,7 @@ func (t *accessTracker) forget(vehicleID string) (wasRefused bool) {
 	wasRefused = t.refused[vehicleID]
 	delete(t.counts, vehicleID)
 	delete(t.refused, vehicleID)
+	delete(t.noPx, vehicleID)
 	return wasRefused
 }
 
