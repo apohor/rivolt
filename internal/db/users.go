@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+
+	"github.com/apohor/rivolt/internal/recordgate"
 )
 
 // AdminUserRow is the projection /api/admin/users serves. The
@@ -631,7 +633,8 @@ func ListUsersWithRivianSession(ctx context.Context, db *sql.DB) ([]uuid.UUID, e
 	if db == nil {
 		return nil, nil
 	}
-	const q = `SELECT user_id FROM user_secrets WHERE name = 'rivian.session'`
+	// With the Pro-only model on, a paused account is left out: every job that walks "users with a session" skips it (internal/recordgate).
+	q := `SELECT s.user_id FROM user_secrets s` + recordgate.Join("s.user_id") + ` WHERE s.name = 'rivian.session'` + recordgate.And()
 	rows, err := db.QueryContext(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("list users with rivian session: %w", err)

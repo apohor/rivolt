@@ -21,6 +21,8 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/entitlements"
+	"github.com/apohor/rivolt/internal/recordgate"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
@@ -138,5 +140,35 @@ func TestOwnerOf_NoRowsIsErrNoRows(t *testing.T) {
 	pool := ownerTestPool(t)
 	if _, err := newOwnerRegistry(pool).ownerOf("01-nonexistent"); err != sql.ErrNoRows {
 		t.Fatalf("ownerOf(unknown) err = %v, want sql.ErrNoRows", err)
+	}
+}
+
+// With the Pro-only model on, an owner allowed to record wins over a paused one even when the paused owner has the fresher session, so a paused
+// member never owns the stream on their own session; with no gate the fresher session wins as before.
+func TestOwnerOf_PrefersAllowedOverPaused(t *testing.T) {
+	pool := ownerTestPool(t)
+	ctx := context.Background()
+	const vin = "01-paused-pref"
+	fresh := time.Now().Add(-1 * time.Hour)
+	older := time.Now().Add(-10 * time.Hour)
+	paused := addOwner(ctx, t, pool, "po-paused", vin, false, false, &fresh)
+	allowed := addOwner(ctx, t, pool, "po-allowed", vin, false, false, &older)
+	// The paused account was created 50 days ago, its trial and grace over; the other is new.
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET created_at = now() - interval '50 days' WHERE id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE vehicles SET created_at = now() - interval '50 days' WHERE user_id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+
+	recordgate.Set("")
+	if got, err := newOwnerRegistry(pool).ownerOf(vin); err != nil || got != paused {
+		t.Fatalf("no gate: owner %s %v, want the fresher session %s", got, err, paused)
+	}
+	p := entitlements.Policy{From: time.Now().Add(-100 * 24 * time.Hour), Trial: 30 * 24 * time.Hour, Grace: 7 * 24 * time.Hour}
+	recordgate.Set(entitlements.RecordingAllowedSQL(p, "now()", uuid.Nil, recordgate.Alias))
+	t.Cleanup(func() { recordgate.Set("") })
+	if got, err := newOwnerRegistry(pool).ownerOf(vin); err != nil || got != allowed {
+		t.Fatalf("gate on: owner %s %v, want the allowed account %s", got, err, allowed)
 	}
 }

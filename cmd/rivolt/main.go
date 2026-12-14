@@ -92,6 +92,7 @@ import (
 	"github.com/apohor/rivolt/internal/radar"
 	"github.com/apohor/rivolt/internal/ratelimit"
 	"github.com/apohor/rivolt/internal/receipts"
+	"github.com/apohor/rivolt/internal/recordgate"
 	"github.com/apohor/rivolt/internal/retention"
 	"github.com/apohor/rivolt/internal/rivian"
 	"github.com/apohor/rivolt/internal/rivianexpiry"
@@ -688,6 +689,12 @@ func runServer() {
 	if err != nil {
 		logger.Error("refusing to start: " + err.Error())
 		os.Exit(1)
+	}
+	// The Pro-only model's pause (docs/PRO_ONLY_MODEL.md section 4): with billing on and RIVOLT_PRO_ONLY_FROM set, a paused account's session is
+	// not used. One condition, read by every query that picks sessions or vehicles to stream. Unset: no gate, every query as it was.
+	if proOnly.On() && rivian.ParseBoolEnv(os.Getenv("RIVOLT_BILLING")) {
+		recordgate.Set(entitlements.RecordingAllowedSQL(proOnly, "now()", demo.UserID(), recordgate.Alias))
+		logger.Info("pro-only model on: a paused account is not recorded", "from", proOnly.From, "trial_days", int(proOnly.Trial.Hours()/24), "grace_days", int(proOnly.Grace.Hours()/24))
 	}
 	entitlementsSvc := entitlements.New(pgPool, entitlements.Config{PlannerProFrom: plannerProFrom, Policy: proOnly, Billing: rivian.ParseBoolEnv(os.Getenv("RIVOLT_BILLING")), Demo: demo.UserID(), Log: logger, StripeManage: stripePortalConfigured(os.Getenv, publicBaseURL),
 		OnLookupError: func() { appMetrics.EntitlementsLookupErrors.Inc() }})
@@ -2507,9 +2514,9 @@ func runServer() {
 					// real Rivian VINs, so leasing them only burns
 					// subscription slots on dead WS streams.
 					return leases.QueryStringColumn(qctx, pgPool,
-						`SELECT DISTINCT rivian_vehicle_id FROM vehicles
-						   WHERE rivian_vehicle_id <> ''
-						     AND rivian_vehicle_id NOT LIKE 'electrafi-%'`)
+						`SELECT DISTINCT v.rivian_vehicle_id FROM vehicles v`+recordgate.Join("v.user_id")+`
+						   WHERE v.rivian_vehicle_id <> ''
+						     AND v.rivian_vehicle_id NOT LIKE 'electrafi-%'`+recordgate.And())
 				},
 				func(qctx context.Context) ([]string, error) {
 					return leases.QueryStringColumn(qctx, pgPool,

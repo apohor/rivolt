@@ -24,24 +24,25 @@ func TestParsePolicy(t *testing.T) {
 	}
 }
 
-// Every group in every phase, at the clock's edges. S is the switch; the trial and grace are 30 and 7 days.
-func TestAccessFor(t *testing.T) {
-	S := t0
-	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+// accessCase is one account's situation; the unit test and the SQL parity test (integration) both run every case.
+type accessCase struct {
+	name    string
+	rows    []Row
+	created time.Time
+	truck   time.Time
+	now     time.Time
+	phase   string
+	graceTo time.Time
+}
+
+// accessCases are the cases for a policy switching at S with a 30-day trial and a 7-day grace.
+func accessCases(S time.Time) []accessCase {
 	before, after := S.Add(-dayD), S.Add(dayD)
 	truck := after.Add(2 * dayD) // first truck
 	trialEnd := truck.Add(30 * dayD)
 	founding := func(end time.Time) Row { return Row{Source: SourceFounding, Status: StatusActive, PeriodEnd: &end} }
 	stripe := func(end time.Time) Row { return Row{Source: SourceStripe, Status: StatusActive, PeriodEnd: &end} }
-	for _, c := range []struct {
-		name    string
-		rows    []Row
-		created time.Time
-		truck   time.Time
-		now     time.Time
-		phase   string
-		graceTo time.Time
-	}{
+	return []accessCase{
 		{"model off is no phase", nil, after, truck, trialEnd, "", time.Time{}},
 		{"grandfathered free", nil, before, time.Time{}, trialEnd.Add(100 * dayD), PhaseFree, time.Time{}},
 		{"grandfathered subscriber", []Row{stripe(trialEnd.Add(dayD))}, before, time.Time{}, trialEnd, PhasePro, time.Time{}},
@@ -66,7 +67,14 @@ func TestAccessFor(t *testing.T) {
 		{"grant on a grandfathered account ends into free", []Row{{Source: SourceGrant, Status: StatusActive, PeriodEnd: ptr(S.Add(5 * dayD))}}, before, time.Time{}, S.Add(6 * dayD), PhaseFree, time.Time{}},
 		{"founding who subscribed keeps going", []Row{founding(S.Add(300 * dayD)), stripe(S.Add(500 * dayD))}, before, time.Time{}, S.Add(400 * dayD), PhasePro, time.Time{}},
 		{"founding revoked early: grace from the revoke", []Row{{Source: SourceFounding, Status: StatusEnded, UpdatedAt: S.Add(10 * dayD)}}, before, time.Time{}, S.Add(12 * dayD), PhaseGrace, S.Add(17 * dayD)},
-	} {
+	}
+}
+
+// Every group in every phase, at the clock's edges.
+func TestAccessFor(t *testing.T) {
+	S := t0
+	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	for _, c := range accessCases(S) {
 		pol := p
 		if c.name == "model off is no phase" {
 			pol = Policy{}

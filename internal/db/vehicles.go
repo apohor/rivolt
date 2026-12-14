@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/apohor/rivolt/internal/fence"
+	"github.com/apohor/rivolt/internal/recordgate"
 )
 
 // VehicleResolver translates Rivian gateway vehicle-id strings
@@ -137,14 +138,16 @@ func ListSubscribableVehicleIDs(ctx context.Context, d *sql.DB) ([]string, error
 	if d == nil {
 		return nil, nil
 	}
-	const q = `
+	// With the Pro-only model on (internal/recordgate), a vehicle is subscribable only while one of its owners with a session is allowed to
+	// record: a shared truck stays while any member is, and leaves with the last one (docs/PRO_ONLY_MODEL.md section 4).
+	q := `
 		SELECT DISTINCT v.rivian_vehicle_id
 		FROM vehicles v
 		JOIN user_secrets s
 		  ON s.user_id = v.user_id
-		 AND s.name = 'rivian.session'
+		 AND s.name = 'rivian.session'` + recordgate.Join("v.user_id") + `
 		WHERE v.rivian_vehicle_id <> ''
-		  AND v.rivian_vehicle_id NOT LIKE 'electrafi-%'`
+		  AND v.rivian_vehicle_id NOT LIKE 'electrafi-%'` + recordgate.And()
 	rows, err := d.QueryContext(ctx, q)
 	if err != nil {
 		return nil, fmt.Errorf("list subscribable vehicles: %w", err)

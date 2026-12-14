@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/apohor/rivolt/internal/fence"
+	"github.com/apohor/rivolt/internal/recordgate"
 )
 
 // Leading with the group lease (M2 of the single-owner design). With lead mode on, a pod
@@ -196,13 +197,16 @@ func (s *Store) livePods(ctx context.Context) ([]livePod, error) {
 	return out, rows.Err()
 }
 
-// candidateGroups labels groups that have a stored Rivian session on a member, as an extra CTE
-// after userGroups.
-const candidateGroups = `,
+// candidateGroups labels groups that have a stored Rivian session on a member, as an extra CTE after userGroups. With a recording gate set
+// (internal/recordgate), that member must also be allowed to record: a group whose every member with a session is paused is not a candidate,
+// so no pod holds it and its vehicles are released within one reconcile. With no gate it is exactly the original CTE.
+func candidateGroups() string {
+	return `,
 	cand AS (
 	    SELECT DISTINCT g.gid FROM grp g
-	     WHERE EXISTS (SELECT 1 FROM user_secrets us WHERE us.user_id = g.user_id AND us.name = 'rivian.session')
+	     WHERE EXISTS (SELECT 1 FROM user_secrets us` + recordgate.Join("us.user_id") + ` WHERE us.user_id = g.user_id AND us.name = 'rivian.session'` + recordgate.And() + `)
 	)`
+}
 
 // LeadGroups is one lead-mode pass: register, renew the groups this pod holds, acquire free ones
 // up to the fair share, and report what to shed. Statements per pass: pod register, prune,
@@ -238,13 +242,13 @@ func (s *Store) LeadGroups(ctx context.Context) (GroupLead, error) {
 	isNewest := me.generation == newest || newest == ""
 
 	var total int
-	if err := s.db.QueryRowContext(ctx, userGroups+candidateGroups+`SELECT count(*) FROM cand`).Scan(&total); err != nil {
+	if err := s.db.QueryRowContext(ctx, userGroups+candidateGroups()+`SELECT count(*) FROM cand`).Scan(&total); err != nil {
 		return res, fmt.Errorf("lease candidates: %w", err)
 	}
 	share := fairShare(total, nLive)
 
 	ttl := fmt.Sprintf("%d seconds", int(s.ttl.Seconds()))
-	held, err := s.queryEpochs(ctx, userGroups+candidateGroups+`
+	held, err := s.queryEpochs(ctx, userGroups+candidateGroups()+`
 		UPDATE account_leases SET renewed_at = now(), expires_at = now() + $2::interval
 		 WHERE pod_id = $1 AND expires_at > now() AND group_id::text IN (SELECT gid FROM cand)
 		RETURNING group_id::text, epoch`, s.podID, ttl)
@@ -265,7 +269,7 @@ func (s *Store) LeadGroups(ctx context.Context) (GroupLead, error) {
 				relCap = 0
 			}
 		}
-		got, stolen, wait, err := s.queryEpochsStolen(ctx, userGroups+candidateGroups+`,
+		got, stolen, wait, err := s.queryEpochsStolen(ctx, userGroups+candidateGroups()+`,
 			prev AS (SELECT group_id, (pod_id IS NOT NULL) AS was_held, released_at FROM account_leases),
 			elig AS (
 			SELECT c.gid, (a.group_id IS NULL) AS isnew,
@@ -412,7 +416,7 @@ func (s *Store) AcquireGroups(ctx context.Context, groups []string) (map[string]
 		return map[string]int64{}, nil
 	}
 	ttl := fmt.Sprintf("%d seconds", int(s.ttl.Seconds()))
-	got, stolen, wait, err := s.queryEpochsStolen(ctx, userGroups+candidateGroups+`,
+	got, stolen, wait, err := s.queryEpochsStolen(ctx, userGroups+candidateGroups()+`,
 		prev AS (SELECT group_id, (pod_id IS NOT NULL) AS was_held, released_at FROM account_leases),
 		ins AS (
 		INSERT INTO account_leases (group_id, pod_id, epoch, acquired_at, renewed_at, expires_at)
