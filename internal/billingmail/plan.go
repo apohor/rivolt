@@ -19,7 +19,8 @@ import (
 // The Pro-only model's service emails (docs/PRO_ONLY_MODEL.md, sections 1 and 5): one trial-ending email per account when its trial has
 // TrialEndingDays or fewer left, and one paused email per account when its recording pauses. Only an account the model gives a phase to can
 // get either: a grandfathered free account, a founding account in its free year and a paying account never match, and nothing is sent
-// because the switch was set. With the model off (RIVOLT_PRO_ONLY_FROM unset, or billing off) the job returns before reading anything.
+// because the switch was set (a founding account pauses only after its own year and grace). With the model off (RIVOLT_PRO_ONLY_FROM
+// unset, or billing off) the job returns before reading anything.
 //
 // Like the other billing emails they are service emails: they go out with engagement emails off, to a verified address of an account that
 // is not disabled, and each is a row in account_notices per (account, kind) that is claimed, sent and marked, so N replicas and restarts
@@ -52,20 +53,31 @@ func TrialEndingDue(p entitlements.Policy, rows []entitlements.Row, created, now
 	if !ok {
 		return TrialEndingParams{}, false // the trial has not started (no truck yet): it has no end to announce
 	}
-	left := end.Sub(now)
-	if left <= 0 || left > TrialEndingDays*day {
+	left := CalendarDaysLeft(end, now)
+	if !end.After(now) || left > TrialEndingDays {
 		return TrialEndingParams{}, false
 	}
 	graceEnds := end.Add(p.Grace)
 	return TrialEndingParams{
-		DaysLeft:  int((left + day - 1) / day),
+		DaysLeft:  left,
 		TrialEnds: end.UTC().Format("2006-01-02"),
 		GraceDays: int(p.Grace / day),
 		GraceEnds: graceEnds.UTC().Format("2006-01-02"),
 	}, true
 }
 
+// CalendarDaysLeft is the number of UTC calendar days from now's date to end's date: 0 on the day the trial ends. It is how the web banner
+// counts (trialDays in web/src/lib/proCopy.ts), so the email and the banner state the same number on the same day.
+func CalendarDaysLeft(end, now time.Time) int {
+	e, n := end.UTC(), now.UTC()
+	ed := time.Date(e.Year(), e.Month(), e.Day(), 0, 0, 0, 0, time.UTC)
+	nd := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, time.UTC)
+	return int(ed.Sub(nd).Round(day) / day)
+}
+
 // PausedDue is whether the account is owed the paused email at now: the model says paused, and it paused less than PausedRecentFor ago.
+// A grandfathered account never pauses, so never gets it; a founding account gets it when its free year and grace have run out (its
+// founding-end notice told it first).
 func PausedDue(p entitlements.Policy, rows []entitlements.Row, created, now time.Time) (PausedParams, bool) {
 	if !p.On() {
 		return PausedParams{}, false

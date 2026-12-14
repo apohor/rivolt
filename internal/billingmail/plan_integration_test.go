@@ -63,6 +63,8 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 	ent(foundingOver, "founding", now.Add(-8*day)) // its year and grace ran out a day ago
 	payer := mk("payer", now.Add(-30*day), now.Add(-26*day), true)
 	ent(payer, "stripe", now.Add(300*day))
+	lapsed := mk("lapsed", now.Add(-200*day), now.Add(-150*day), true) // grandfathered, subscribed, lapsed 2 days ago: free tier, never paused
+	ent(lapsed, "stripe", now.Add(-2*day))
 
 	store := PGPlan{DB: pool}
 	ids := func(rs []Recipient) map[uuid.UUID]bool {
@@ -85,7 +87,7 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = ids(pc)
-	if !got[paused] || !got[longPaused] || !got[foundingOver] || got[trialing] || got[grandfathered] || got[founding] || got[payer] || got[unverified] {
+	if !got[paused] || !got[longPaused] || !got[foundingOver] || got[trialing] || got[grandfathered] || got[lapsed] || got[founding] || got[payer] || got[unverified] {
 		t.Errorf("paused candidates %v", got)
 	}
 
@@ -117,6 +119,12 @@ func TestPlanEmailsAgainstPostgres(t *testing.T) {
 	for to, subject := range want {
 		if ms := mail.to(to); len(ms) != 1 || !strings.HasPrefix(ms[0].Subject, subject) {
 			t.Errorf("%s got %+v, want one %q", to, ms, subject)
+		}
+	}
+	// Grandfathered free accounts never pause, so they get neither email; a founding account in its free year gets none either.
+	for _, to := range []string{"grandfathered@plan.example.test", "lapsed@plan.example.test", "founding@plan.example.test", "payer@plan.example.test"} {
+		if ms := mail.to(to); len(ms) != 0 {
+			t.Errorf("%s got %+v", to, ms)
 		}
 	}
 	var sent int

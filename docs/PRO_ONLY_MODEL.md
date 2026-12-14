@@ -84,7 +84,7 @@ Phase fields on `/api/auth/me` (additive, so old clients ignore them): `plan_pha
 
 If cheap: a **first-month summary** at trial end (drives, miles, charges, kWh from the account's own first 30 days) on the grace banner and in the one trial-end email. It reads data that exists; it is the last item of the build, and dropped if it needs a new query path.
 
-Emails: one trial-ending email (7 days before) and one paused email, both service notices through the existing notice and outbox path with a claim row so replicas send once. **No notice or email goes to existing accounts** unless the plan is changed to ask for one (grandfathered and founding accounts get no new mail from the switch itself; the founding-end notice, sent by the existing job at least 30 days before the end, carries the new text).
+Emails: one trial-ending email (7 days before) and one paused email, both service notices through the existing notice and outbox path with a claim row so replicas send once. **Nobody gets mail from the switch itself**: grandfathered free accounts never pause, so they get neither email. The trial-ending email goes only to accounts in the trial. The paused email goes to any account when it pauses, including a founding account once its free year and grace have ended; the founding-end notice, sent by the existing job at least 30 days before the end, already told it and carries the new text.
 
 ## 6. Paywall states
 

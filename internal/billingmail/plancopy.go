@@ -14,7 +14,7 @@ import (
 
 // TrialEndingParams is what the trial-ending email states (stored with its notice row).
 type TrialEndingParams struct {
-	DaysLeft  int    `json:"days_left"`  // whole days left, rounded up: 1 to TrialEndingDays
+	DaysLeft  int    `json:"days_left"`  // UTC calendar days to the trial's end (CalendarDaysLeft): 0 to TrialEndingDays
 	TrialEnds string `json:"trial_ends"` // YYYY-MM-DD
 	GraceDays int    `json:"grace_days"` // the grace after the trial, in days
 	GraceEnds string `json:"grace_ends"` // YYYY-MM-DD: recording pauses after this day unless the account subscribes
@@ -27,6 +27,14 @@ type PausedParams struct {
 
 // subscribeLine is how to subscribe, the same words as the founding-year-end email.
 const subscribeLine = "on your Plan card on the web (sign in first) or in the iPhone app, $3.99 a month or $34.99 a year: " + launchnotice.PlanURL
+
+// endsIn is "in 5 days", "in 1 day" or "today", as the web banner says it.
+func endsIn(n int) string {
+	if n <= 0 {
+		return "today"
+	}
+	return "in " + plural(n, "day")
+}
 
 func plural(n int, one string) string {
 	if n == 1 {
@@ -43,9 +51,9 @@ func TrialEndingSubject(p TrialEndingParams) string {
 // RenderTrialEnding is the trial-ending email: how many days are left, what happens next (the grace, then recording pauses, nothing is
 // deleted, the export stays free) and where to subscribe. Paragraphs are single lines, for the mail client to wrap.
 func RenderTrialEnding(p TrialEndingParams) string {
-	return "Hi,\n\nYour Pro trial ends in " + plural(p.DaysLeft, "day") + ". Subscribe to keep recording your truck.\n\n" +
+	return "Hi,\n\nYour Pro trial ends " + endsIn(p.DaysLeft) + ". Subscribe to keep recording your truck.\n\n" +
 		"Your trial ends on " + longDate(p.TrialEnds) + ". After that, Pro stays on for " + plural(p.GraceDays, "more day") + ", until " + longDate(p.GraceEnds) +
-		". Then recording pauses until you subscribe. Nothing is deleted, and the full export of everything stays free.\n\n" +
+		". Then recording pauses until you subscribe. Your history is kept: nothing is deleted, subscribing resumes recording and everything shows again, and the full export of everything stays free.\n\n" +
 		"Subscribe " + subscribeLine + "\n" +
 		"Export everything any time: " + launchnotice.ExportURL + "\n" +
 		footer
@@ -77,7 +85,7 @@ func renderPlan(kind string, raw json.RawMessage) (subject, text, html string, o
 	switch kind {
 	case KindTrialEnding:
 		var p TrialEndingParams
-		if json.Unmarshal(raw, &p) != nil || p.DaysLeft < 1 || p.TrialEnds == "" || p.GraceEnds == "" || p.GraceDays < 1 {
+		if json.Unmarshal(raw, &p) != nil || p.DaysLeft < 0 || p.TrialEnds == "" || p.GraceEnds == "" || p.GraceDays < 1 {
 			return "", "", "", false
 		}
 		return TrialEndingSubject(p), RenderTrialEnding(p), RenderTrialEndingHTML(p), true

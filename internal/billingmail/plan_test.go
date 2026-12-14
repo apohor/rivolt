@@ -54,38 +54,39 @@ func TestPlanEmailSelection(t *testing.T) {
 		policy    entitlements.Policy
 		acct      account
 		now       time.Time
-		trialDays int    // the trial-ending email's days left; 0: not owed
+		trialDays int    // the trial-ending email's days left (0: today); -1: not owed
 		pausedOn  string // the paused email's date; "": not owed
 	}{
-		{"model off: nothing", entitlements.Policy{}, newAcct, trialEnd.Add(-3 * day), 0, ""},
-		{"model off, long after the trial: nothing", entitlements.Policy{}, newAcct, pausedAt.Add(day), 0, ""},
-		{"trial with 10 days left: not yet", planPolicy, newAcct, trialEnd.Add(-10 * day), 0, ""},
-		{"trial with a second over 7 days left: not yet", planPolicy, newAcct, trialEnd.Add(-7*day - time.Second), 0, ""},
+		{"model off: nothing", entitlements.Policy{}, newAcct, trialEnd.Add(-3 * day), -1, ""},
+		{"model off, long after the trial: nothing", entitlements.Policy{}, newAcct, pausedAt.Add(day), -1, ""},
+		{"trial with 10 days left: not yet", planPolicy, newAcct, trialEnd.Add(-10 * day), -1, ""},
+		{"trial with 8 calendar days left: not yet", planPolicy, newAcct, trialEnd.Add(-8 * day), -1, ""},
+		{"7 calendar days left, a few hours over 7 days: due", planPolicy, newAcct, trialEnd.Add(-7*day - 3*time.Hour), 7, ""},
 		{"trial with exactly 7 days left", planPolicy, newAcct, trialEnd.Add(-7 * day), 7, ""},
-		{"trial with 3.5 days left says 4", planPolicy, newAcct, trialEnd.Add(-84 * time.Hour), 4, ""},
-		{"trial's last second says 1 day", planPolicy, newAcct, trialEnd.Add(-time.Second), 1, ""},
-		{"new account with no truck: the trial has no end to announce", planPolicy, account{created: created}, created.Add(200 * day), 0, ""},
-		{"grace: neither", planPolicy, newAcct, trialEnd.Add(3 * day), 0, ""},
-		{"paused this instant", planPolicy, newAcct, pausedAt, 0, pausedAt.Format("2006-01-02")},
-		{"paused 6 days ago", planPolicy, newAcct, pausedAt.Add(6 * day), 0, pausedAt.Format("2006-01-02")},
-		{"paused over 7 days ago: not told late", planPolicy, newAcct, pausedAt.Add(7*day + time.Second), 0, ""},
-		{"subscribed during the trial: neither", planPolicy, account{rows: []entitlements.Row{stripe(trialEnd.Add(300 * day))}, created: created, truck: truck}, trialEnd.Add(-3 * day), 0, ""},
-		{"subscribed, still paying after the trial: neither", planPolicy, account{rows: []entitlements.Row{stripe(trialEnd.Add(300 * day))}, created: created, truck: truck}, pausedAt.Add(day), 0, ""},
-		{"subscription lapsed after the trial: paused on its end", planPolicy, account{rows: []entitlements.Row{stripe(pausedAt.Add(20 * day))}, created: created, truck: truck}, pausedAt.Add(21 * day), 0, pausedAt.Add(20 * day).Format("2006-01-02")},
-		{"grandfathered free, any time: neither", planPolicy, account{created: planS.Add(-day), truck: planS.Add(-day)}, pausedAt.Add(day), 0, ""},
-		{"grandfathered free at its would-be trial end: neither", planPolicy, account{created: planS.Add(-day), truck: planS.Add(-day)}, planS.Add(26 * day), 0, ""},
-		{"grandfathered who cancelled: neither", planPolicy, account{rows: []entitlements.Row{stripe(planS.Add(10 * day))}, created: planS.Add(-day)}, planS.Add(12 * day), 0, ""},
-		{"founding in its free year: neither", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(300 * day))}, created: planS.Add(-100 * day)}, planS.Add(296 * day), 0, ""},
-		{"founding in its grace after the year: neither", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(300 * day))}, created: planS.Add(-100 * day)}, planS.Add(303 * day), 0, ""},
-		{"founding paused after the year and its grace", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(300 * day))}, created: planS.Add(-100 * day)}, planS.Add(308 * day), 0, planS.Add(307 * day).Format("2006-01-02")},
-		{"founding that stopped before the switch is grandfathered: neither", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(-day))}, created: planS.Add(-400 * day)}, planS.Add(30 * day), 0, ""},
-		{"a running grant: neither", planPolicy, account{rows: []entitlements.Row{{Source: entitlements.SourceGrant, Status: entitlements.StatusActive}}, created: created, truck: truck}, pausedAt.Add(day), 0, ""},
-		{"unknown creation time counts as grandfathered: neither", planPolicy, account{truck: truck}, pausedAt.Add(day), 0, ""},
+		{"trial with 3.5 days left counts calendar days: 3", planPolicy, newAcct, trialEnd.Add(-84 * time.Hour), 3, ""},
+		{"trial's last second, same day: today", planPolicy, newAcct, trialEnd.Add(-time.Second), 0, ""},
+		{"new account with no truck: the trial has no end to announce", planPolicy, account{created: created}, created.Add(200 * day), -1, ""},
+		{"grace: neither", planPolicy, newAcct, trialEnd.Add(3 * day), -1, ""},
+		{"paused this instant", planPolicy, newAcct, pausedAt, -1, pausedAt.Format("2006-01-02")},
+		{"paused 6 days ago", planPolicy, newAcct, pausedAt.Add(6 * day), -1, pausedAt.Format("2006-01-02")},
+		{"paused over 7 days ago: not told late", planPolicy, newAcct, pausedAt.Add(7*day + time.Second), -1, ""},
+		{"subscribed during the trial: neither", planPolicy, account{rows: []entitlements.Row{stripe(trialEnd.Add(300 * day))}, created: created, truck: truck}, trialEnd.Add(-3 * day), -1, ""},
+		{"subscribed, still paying after the trial: neither", planPolicy, account{rows: []entitlements.Row{stripe(trialEnd.Add(300 * day))}, created: created, truck: truck}, pausedAt.Add(day), -1, ""},
+		{"subscription lapsed after the trial: paused on its end", planPolicy, account{rows: []entitlements.Row{stripe(pausedAt.Add(20 * day))}, created: created, truck: truck}, pausedAt.Add(21 * day), -1, pausedAt.Add(20 * day).Format("2006-01-02")},
+		{"grandfathered free, any time: neither", planPolicy, account{created: planS.Add(-day), truck: planS.Add(-day)}, pausedAt.Add(day), -1, ""},
+		{"grandfathered free at its would-be trial end: neither", planPolicy, account{created: planS.Add(-day), truck: planS.Add(-day)}, planS.Add(26 * day), -1, ""},
+		{"grandfathered who cancelled: neither", planPolicy, account{rows: []entitlements.Row{stripe(planS.Add(10 * day))}, created: planS.Add(-day)}, planS.Add(12 * day), -1, ""},
+		{"founding in its free year: neither", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(300 * day))}, created: planS.Add(-100 * day)}, planS.Add(296 * day), -1, ""},
+		{"founding in its grace after the year: neither", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(300 * day))}, created: planS.Add(-100 * day)}, planS.Add(303 * day), -1, ""},
+		{"founding paused after the year and its grace", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(300 * day))}, created: planS.Add(-100 * day)}, planS.Add(308 * day), -1, planS.Add(307 * day).Format("2006-01-02")},
+		{"founding that stopped before the switch is grandfathered: neither", planPolicy, account{rows: []entitlements.Row{founding(planS.Add(-day))}, created: planS.Add(-400 * day)}, planS.Add(30 * day), -1, ""},
+		{"a running grant: neither", planPolicy, account{rows: []entitlements.Row{{Source: entitlements.SourceGrant, Status: entitlements.StatusActive}}, created: created, truck: truck}, pausedAt.Add(day), -1, ""},
+		{"unknown creation time counts as grandfathered: neither", planPolicy, account{truck: truck}, pausedAt.Add(day), -1, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			rows := c.acct.modelRows(c.policy)
 			tp, tok := TrialEndingDue(c.policy, rows, c.acct.created, c.now)
-			if (c.trialDays > 0) != tok || (tok && tp.DaysLeft != c.trialDays) {
+			if (c.trialDays >= 0) != tok || (tok && tp.DaysLeft != c.trialDays) {
 				t.Errorf("trial-ending: %+v %v, want days left %d", tp, tok, c.trialDays)
 			}
 			pp, pok := PausedDue(c.policy, rows, c.acct.created, c.now)
@@ -120,7 +121,7 @@ func TestPlanEmailCopy(t *testing.T) {
 	for _, want := range []string{
 		"Your Pro trial ends in 5 days. Subscribe to keep recording your truck.",
 		"Your trial ends on February 12, 2027. After that, Pro stays on for 7 more days, until February 19, 2027. Then recording pauses until you subscribe.",
-		"Nothing is deleted, and the full export of everything stays free.",
+		"Your history is kept: nothing is deleted, subscribing resumes recording and everything shows again, and the full export of everything stays free.",
 		"$3.99 a month or $34.99 a year: https://rivolt.dev/settings#plan",
 		"Export everything any time: https://rivolt.dev/settings#export",
 	} {
@@ -130,6 +131,9 @@ func TestPlanEmailCopy(t *testing.T) {
 	}
 	if !strings.Contains(ot, "ends in 1 day. ") || !strings.Contains(ot, "for 1 more day, ") {
 		t.Errorf("one day left:\n%s", ot)
+	}
+	if today := RenderTrialEnding(TrialEndingParams{DaysLeft: 0, TrialEnds: "2027-02-12", GraceDays: 7, GraceEnds: "2027-02-19"}); !strings.Contains(today, "Your Pro trial ends today. Subscribe to keep recording your truck.") {
+		t.Errorf("last day:\n%s", today)
 	}
 	for _, want := range []string{
 		"Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.",
@@ -171,7 +175,7 @@ func TestPlanEmailCopy(t *testing.T) {
 		if !emailshell.Branded(h) || !strings.Contains(h, `href="https://rivolt.dev/settings#plan"`) || !strings.Contains(h, `href="https://rivolt.dev/settings#export"`) {
 			t.Errorf("%s HTML is not the shell with live links:\n%s", name, h)
 		}
-		if !strings.Contains(h, "Nothing is deleted") || strings.Contains(h, "{{") {
+		if !strings.Contains(strings.ToLower(h), "nothing is deleted") || strings.Contains(h, "{{") {
 			t.Errorf("%s HTML does not carry the text", name)
 		}
 	}
@@ -192,7 +196,7 @@ func TestPlanEmailCopy(t *testing.T) {
 
 func TestRenderPlanRefusesBadParams(t *testing.T) {
 	for _, c := range []struct{ kind, raw string }{
-		{KindTrialEnding, `not json`}, {KindTrialEnding, `{}`}, {KindTrialEnding, `{"days_left":0,"trial_ends":"2027-01-01","grace_days":7,"grace_ends":"2027-01-08"}`},
+		{KindTrialEnding, `not json`}, {KindTrialEnding, `{}`}, {KindTrialEnding, `{"days_left":-1,"trial_ends":"2027-01-01","grace_days":7,"grace_ends":"2027-01-08"}`},
 		{KindPaused, `{}`}, {"billing_unknown", `{"since":"2027-01-01"}`},
 	} {
 		if _, _, _, ok := renderPlan(c.kind, []byte(c.raw)); ok {
