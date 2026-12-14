@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const PLACEHOLDERS = ["LAUNCH_DATE", "FOUNDING_END_DATE", "TERMS_EFFECTIVE_EXISTING"];
+const PLACEHOLDERS = ["LAUNCH_DATE", "FOUNDING_END_DATE", "TERMS_EFFECTIVE_EXISTING", "SWITCH_DATE"];
 const DIRS = [join(__dirname), join(__dirname, "..", "..", "..", "ios", "store")];
 
 describe("Pro launch placeholders", () => {
