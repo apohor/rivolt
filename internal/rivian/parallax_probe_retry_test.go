@@ -306,3 +306,115 @@ func TestProbeRetryAnswerSetsTheTrackersParallaxKnowledge(t *testing.T) {
 		t.Error("veh-b advertises no Parallax but is not marked as having none")
 	}
 }
+
+// runAccessProbe starts a monitor run for vehicle "veh" against a gateway whose SupportedFeatures answer is features ("" answers an error
+// every time), and returns the monitor, a stop func and the number of SupportedFeatures calls so far.
+func runAccessProbe(t *testing.T, features string) (*StateMonitor, func(), *atomic.Int32) {
+	t.Helper()
+	fastProbeRetry(t)
+	var featCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+			c, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"graphql-transport-ws"}})
+			if err != nil {
+				return
+			}
+			ctx := r.Context()
+			if _, _, err := c.Read(ctx); err != nil {
+				return
+			}
+			_ = c.Write(ctx, websocket.MessageText, []byte(`{"type":"connection_ack"}`))
+			for {
+				if _, _, err := c.Read(ctx); err != nil {
+					return
+				}
+			}
+		}
+		body, _ := io.ReadAll(r.Body)
+		w.Header().Set("Content-Type", "application/json")
+		if strings.Contains(string(body), `"operationName":"SupportedFeatures"`) {
+			featCalls.Add(1)
+			if features == "" {
+				_, _ = io.WriteString(w, `{"errors":[{"message":"boom"}]}`)
+				return
+			}
+			_, _ = io.WriteString(w, features)
+			return
+		}
+		_, _ = io.WriteString(w, `{"data":{}}`)
+	}))
+	t.Cleanup(srv.Close)
+	c := NewLive()
+	c.endpoint = srv.URL + "/gateway"
+	c.wsEndpointOverride = "ws" + strings.TrimPrefix(srv.URL, "http") + "/ws"
+	c.Restore(Session{CSRFToken: "fake-csrf", AppSessionToken: "fake-app", UserSessionToken: "fake-user", AuthenticatedAt: time.Now()})
+	m := NewStateMonitor(c, nil)
+	m.parallaxGPS, m.parallaxDriveDynamics = true, true
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { m.run(ctx, "veh"); close(done) }()
+	return m, func() { cancel(); <-done }, &featCalls
+}
+
+func hasNoParallaxMark(m *StateMonitor) bool {
+	m.client.access.mu.Lock()
+	defer m.client.access.mu.Unlock()
+	return m.client.access.noPx["veh"]
+}
+
+// The start probe tells the access tracker, before the first subscription ends, that a vehicle without Parallax connectivity has no Parallax
+// subscription; three VehicleState FORBIDDEN endings then mark it refused. A vehicle that does have Parallax is not flagged.
+func TestStartProbeTellsTheTrackerWhetherTheVehicleHasParallax(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		features string
+		want     bool
+	}{
+		{"listed without Parallax", `{"data":{"currentUser":{"vehicles":[{"id":"veh","vehicle":{"vehicleState":{"supportedFeatures":[{"name":"VEHICLE_CONNECTIVITY_PARALLAX","status":"UNAVAILABLE"}]}}}]}}}`, true},
+		{"missing from the answer", `{"data":{"currentUser":{"vehicles":[]}}}`, true},
+		{"has Parallax", `{"data":{"currentUser":{"vehicles":[{"id":"veh","vehicle":{"vehicleState":{"supportedFeatures":[{"name":"VEHICLE_CONNECTIVITY_PARALLAX","status":"AVAILABLE"}]}}}]}}}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, stop, calls := runAccessProbe(t, tc.features)
+			defer stop()
+			deadline := time.Now().Add(5 * time.Second)
+			for calls.Load() == 0 && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
+			time.Sleep(300 * time.Millisecond) // the answer is handled
+			if got := hasNoParallaxMark(m); got != tc.want {
+				t.Fatalf("no-Parallax mark = %v, want %v", got, tc.want)
+			}
+			if tc.want {
+				for i := 0; i < RefusedAttempts; i++ {
+					m.client.access.noteEnd("veh", opVehicleState, forbidden())
+				}
+				if !m.client.access.isRefused("veh") {
+					t.Fatal("not refused after N VehicleState FORBIDDEN endings with no Parallax")
+				}
+			}
+		})
+	}
+}
+
+// A probe that fails is unknown, not "no Parallax": the flag stays unset (the both-feeds rule) until the retry answers.
+func TestFailedStartProbeLeavesTheNoParallaxMarkUnset(t *testing.T) {
+	m, stop, calls := runAccessProbe(t, "")
+	defer stop()
+	deadline := time.Now().Add(5 * time.Second)
+	for calls.Load() < 2 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if calls.Load() < 2 {
+		t.Fatalf("probe not retried: %d calls", calls.Load())
+	}
+	if hasNoParallaxMark(m) {
+		t.Fatal("a failed probe marked the vehicle as having no Parallax")
+	}
+	for i := 0; i < RefusedAttempts; i++ {
+		m.client.access.noteEnd("veh", opVehicleState, forbidden())
+	}
+	if m.client.access.isRefused("veh") {
+		t.Fatal("VehicleState alone refused a vehicle whose probe has not answered")
+	}
+}

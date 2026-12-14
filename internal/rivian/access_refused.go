@@ -39,15 +39,16 @@ type accessTracker struct {
 	mu      sync.Mutex
 	counts  map[string]accessCount
 	refused map[string]bool
-	// noPx holds the vehicles this pod knows have no Parallax subscription (the start probe found no Parallax connectivity, or Parallax is off).
-	// Their VehicleState subscription is the only live feed, so it alone decides.
+	// noPx holds the vehicles this pod knows have no Parallax connectivity (the start probe's answer, or Parallax is off). Their Parallax
+	// ending counts are ignored: only VehicleState decides. (The battery-state subscription still opens for every vehicle and its endings are
+	// counted, but without Parallax connectivity they say nothing about access.)
 	noPx   map[string]bool
 	onMove func(vehicleID string, refused bool)
 }
 
-// setParallax tells the tracker whether a vehicle has a Parallax subscription. Without one the vehicle is refused after RefusedAttempts
-// consecutive FORBIDDEN endings of VehicleState alone: it can never reach "both feeds", so it would never be marked. Unknown (a failed probe)
-// counts as having one, which keeps the both-feeds rule.
+// setParallax tells the tracker whether a vehicle has Parallax connectivity. Without it the Parallax count is ignored and the vehicle is
+// refused after RefusedAttempts consecutive FORBIDDEN endings of VehicleState alone: its Parallax feeds are not reliable evidence either way, so
+// "both feeds" could never be met and it would never be marked. Unknown (a failed probe) counts as having it, which keeps the both-feeds rule.
 func (t *accessTracker) setParallax(vehicleID string, has bool) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
