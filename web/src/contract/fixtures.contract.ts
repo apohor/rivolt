@@ -58,6 +58,15 @@ import mePlanBillingOffManage from "../../../ios/RivoltTests/Fixtures/me_plan_bi
 import mePlanFreeBearerBillingOff from "../../../ios/RivoltTests/Fixtures/me_plan_free_bearer_billing_off.json";
 import errOutside from "../../../ios/RivoltTests/Fixtures/err_outside_free_window.json";
 import errProRequired from "../../../ios/RivoltTests/Fixtures/err_pro_required.json";
+import errProRequiredPaused from "../../../ios/RivoltTests/Fixtures/err_pro_required_paused.json";
+import errProRequiredConnect from "../../../ios/RivoltTests/Fixtures/err_pro_required_connect.json";
+import mePhaseTrial from "../../../ios/RivoltTests/Fixtures/me_plan_phase_trial.json";
+import mePhaseTrialUnstarted from "../../../ios/RivoltTests/Fixtures/me_plan_phase_trial_unstarted.json";
+import mePhaseGrace from "../../../ios/RivoltTests/Fixtures/me_plan_phase_grace.json";
+import mePhaseGraceFounding from "../../../ios/RivoltTests/Fixtures/me_plan_phase_grace_founding.json";
+import mePhasePaused from "../../../ios/RivoltTests/Fixtures/me_plan_phase_paused.json";
+import mePhaseFree from "../../../ios/RivoltTests/Fixtures/me_plan_phase_free.json";
+import tripSharesLive from "../../../ios/RivoltTests/Fixtures/trip_shares_live.json";
 import yearNotYet from "../../../ios/RivoltTests/Fixtures/year_in_rivolt_not_yet.json";
 import tripStartParked from "../../../ios/RivoltTests/Fixtures/trip_start_parked.json";
 import tripStartFresh from "../../../ios/RivoltTests/Fixtures/trip_start_fresh.json";
@@ -66,7 +75,7 @@ import type {
   DayActivity, EfficiencyInsights, LiveDrive, PackHealthResponse,
   AccountUnits, AuthUser, Charge, ChargeCluster, ChargingSettings, ColdRange, DrainSnapshot, Drive, HomeLocation,
   LeaseStatus, LeaseTerms, LiveSession, MilestoneItem, NowSnapshot, ParkedSeries, PlanStart, SleepHealth, StatementEmailSettings, TruckTrends, Vehicle,
-  VehicleState, YearInRivolt,
+  TripShareLink, VehicleState, YearInRivolt,
 } from "../lib/api";
 import type { LedgerMonth, LedgerSummary } from "../lib/ledger";
 import type { ProLimitBody } from "../lib/proLimit";
@@ -146,6 +155,16 @@ export const _mePlanBillingOffManage: Wide<AuthUser> = mePlanBillingOffManage;
 export const _mePlanFreeBearerBillingOff: Wide<AuthUser> = mePlanFreeBearerBillingOff;
 export const _errOutsideFreeWindow: Wide<ProLimitBody> = errOutside;
 export const _errProRequired: Wide<ProLimitBody> = errProRequired;
+// The Pro-only model (docs/PRO_ONLY_MODEL.md): a paused account's 402s carry a reason, and /me carries the phase.
+export const _errProRequiredPaused: Wide<ProLimitBody> = errProRequiredPaused;
+export const _errProRequiredConnect: Wide<ProLimitBody> = errProRequiredConnect;
+export const _mePhaseTrial: Wide<AuthUser> = mePhaseTrial;
+export const _mePhaseTrialUnstarted: Wide<AuthUser> = mePhaseTrialUnstarted;
+export const _mePhaseGrace: Wide<AuthUser> = mePhaseGrace;
+export const _mePhaseGraceFounding: Wide<AuthUser> = mePhaseGraceFounding;
+export const _mePhasePaused: Wide<AuthUser> = mePhasePaused;
+export const _mePhaseFree: Wide<AuthUser> = mePhaseFree;
+export const _tripSharesLive: Wide<{ links: TripShareLink[] }> = tripSharesLive;
 
 // Fixtures with no web type to check, each with why. The guard in fixtures.contract.test.ts fails for a fixture that is neither
 // imported above nor listed here, so a new fixture cannot skip this check.

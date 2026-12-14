@@ -63,6 +63,11 @@ actor APIClient {
     private var onTermsRequired: (@Sendable () -> Void)?
     func setTermsRequiredHandler(_ handler: (@Sendable () -> Void)?) { onTermsRequired = handler }
 
+    /// Called when the server answers 402 `pro_required` with `reason: paused` (the Pro-only model): the account's recording is paused and its own
+    /// data routes are closed until it subscribes. The app then shows the paused view in place of the data screens, never an error.
+    private var onRecordingPaused: (@Sendable () -> Void)?
+    func setRecordingPausedHandler(_ handler: (@Sendable () -> Void)?) { onRecordingPaused = handler }
+
     func updateBaseURL(_ url: URL) {
         baseURL = url
     }
@@ -658,6 +663,18 @@ actor APIClient {
         return try await request("GET", path)
     }
 
+    /// Every live public trip link of the account (`GET /api/trips/shares`), open in every plan phase, paused included, so a link can always be
+    /// found and turned off. nil where the server has no trip links (404).
+    func liveTripShares() async throws -> [TripShareLink]? {
+        struct Answer: Decodable { let links: [TripShareLink] }
+        do {
+            let answer: Answer = try await request("GET", "/api/trips/shares")
+            return answer.links
+        } catch APIError.server(404, _, _) {
+            return nil
+        }
+    }
+
     func savedTrips() async throws -> [SavedTrip] {
         try await request("GET", "/api/trips/saved")
     }
@@ -882,6 +899,7 @@ actor APIClient {
                 message = String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)"
             }
             if http.statusCode == 403, message == APIError.termsRequiredMessage { onTermsRequired?() }
+            if http.statusCode == 402, message == "pro_required", json?["reason"] as? String == APIError.pausedReason { onRecordingPaused?() }
             throw APIError.server(status: http.statusCode, message: message, retryAfter: APIError.retryAfterSeconds(http.value(forHTTPHeaderField: "Retry-After")))
         }
         if VehicleScope.isScoped(path) {
@@ -906,6 +924,8 @@ enum APIError: LocalizedError {
 
     /// The `error` the server sends with a 403 while the person must accept updated Terms.
     static let termsRequiredMessage = "terms_required"
+    /// The `reason` of a 402 `pro_required` from a paused account's data route (Fixtures/err_pro_required_paused.json).
+    static let pausedReason = "paused"
 
     /// A failure that passes by itself: no network, a timeout, a 5xx (the maintenance page's 503 during a switchover, a 502
     /// from the load balancer) or a 429. Never a sign that the session has ended. A cancelled request is not one.

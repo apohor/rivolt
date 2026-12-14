@@ -52,7 +52,8 @@ enum PromotedLogic {
     static func hasPro(_ plan: PlanState) -> Bool {
         switch plan {
         case .pro, .cancelled, .paymentFailed: return true
-        case .off, .free, .lapsed: return false
+        // A trial or its grace is not a subscription: buying in the app is offered then (Apple charges at once; the paywall says so).
+        case .off, .free, .lapsed, .trial, .grace, .paused: return false
         }
     }
 
