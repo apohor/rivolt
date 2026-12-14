@@ -50,6 +50,10 @@ func httpStatusForUpstream(err error) int {
 	if errors.Is(err, rivian.ErrNeedsReauth) {
 		return http.StatusUnauthorized
 	}
+	// A paused account (Pro-only model) is refused before anything is sent: the paywall status, not an upstream failure.
+	if errors.Is(err, rivian.ErrRecordingPaused) {
+		return http.StatusPaymentRequired
+	}
 	// Operator kill switch — close to "service unavailable" on the
 	// rivolt side, not "upstream wobble." 503 lets the SPA back off
 	// instead of treating it as a retryable network blip.
@@ -116,6 +120,9 @@ const upstreamRetryAfterSec = 60
 func upstreamErrorBody(err error) (int, map[string]any) {
 	status := httpStatusForUpstream(err)
 	body := map[string]any{"error": err.Error()}
+	if errors.Is(err, rivian.ErrRecordingPaused) {
+		return status, map[string]any{"error": "pro_required", "reason": "paused"}
+	}
 	var ue *rivian.UpstreamError
 	switch {
 	case errors.As(err, &ue):

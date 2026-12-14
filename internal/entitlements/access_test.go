@@ -127,3 +127,44 @@ func TestParsePolicyTruncatesToMicroseconds(t *testing.T) {
 		t.Fatalf("%v %v", p.From, err)
 	}
 }
+
+// PausedSince is set exactly for the paused cases, and says when the grace (or a paid row's own grace) ran out.
+func TestPausedSince(t *testing.T) {
+	S := t0
+	p := Policy{From: S, Trial: 30 * dayD, Grace: 7 * dayD}
+	for _, c := range accessCases(S) {
+		pol := p
+		if c.name == "model off is no phase" {
+			pol = Policy{}
+		}
+		rows := pol.WithTrial(c.rows, c.created, c.truck)
+		since, ok := pol.PausedSince(rows, c.created, c.now)
+		if ok != (c.phase == PhasePaused) {
+			t.Errorf("%s: paused since %v %v, phase %q", c.name, since, ok, c.phase)
+		}
+		if ok && (since.After(c.now) || since.IsZero()) {
+			t.Errorf("%s: paused since %v, after now %v", c.name, since, c.now)
+		}
+	}
+	created, truck := S.Add(dayD), S.Add(3*dayD)
+	trialEnd := truck.Add(30 * dayD)
+	if since, ok := p.PausedSince(p.WithTrial(nil, created, truck), created, trialEnd.Add(20*dayD)); !ok || !since.Equal(trialEnd.Add(7*dayD)) {
+		t.Errorf("trial ran out: %v %v, want the end of its grace", since, ok)
+	}
+	// A subscription that lapses after the trial's grace pauses the account on its own end.
+	lapse := trialEnd.Add(30 * dayD)
+	rows := p.WithTrial([]Row{{Source: SourceStripe, Status: StatusActive, PeriodEnd: &lapse}}, created, truck)
+	if since, ok := p.PausedSince(rows, created, lapse.Add(dayD)); !ok || !since.Equal(lapse) {
+		t.Errorf("lapsed subscription: %v %v, want %v", since, ok, lapse)
+	}
+	// A past-due one pauses at the end of its payment grace.
+	rows = p.WithTrial([]Row{{Source: SourceStripe, Status: StatusPastDue, PeriodEnd: &lapse}}, created, truck)
+	if since, ok := p.PausedSince(rows, created, lapse.Add(10*dayD)); !ok || !since.Equal(lapse.Add(Grace)) {
+		t.Errorf("past due: %v %v, want %v", since, ok, lapse.Add(Grace))
+	}
+	// A founding account pauses at its end plus the grace.
+	fEnd := S.Add(300 * dayD)
+	if since, ok := p.PausedSince([]Row{{Source: SourceFounding, Status: StatusActive, PeriodEnd: &fEnd}}, S.Add(-dayD), fEnd.Add(10*dayD)); !ok || !since.Equal(fEnd.Add(7*dayD)) {
+		t.Errorf("founding: %v %v", since, ok)
+	}
+}

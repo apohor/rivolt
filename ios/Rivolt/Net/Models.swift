@@ -41,6 +41,13 @@ struct AuthUser: Decodable, Equatable {
     var historyFrom: String? = nil
     /// True when all trip planning is Pro for this account (made after the planner cutoff); absent otherwise.
     var plannerProOnly: Bool? = nil
+    /// The Pro-only model's phase (docs/PRO_ONLY_MODEL.md): "trial", "grace", "paused", "pro" or "free" (grandfathered). Absent on a server that
+    /// does not run the model, and then nothing in the app changes. In "trial", `planTrialEnds` nil means the 30 days have not started yet.
+    var planPhase: String? = nil
+    /// When the grace after the trial (or the founding year) runs out: recording stops then unless the account subscribes. Only in "grace".
+    var planTrialGraceEnds: Date? = nil
+    /// True in "paused": the truck is not recorded and the account's own data routes answer 402 until it subscribes. Absent otherwise.
+    var recordingPaused: Bool? = nil
     /// The Terms the server wants accepted; absent on a server without the gate.
     var terms: Terms? = nil
 

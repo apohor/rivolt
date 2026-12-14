@@ -421,6 +421,25 @@ func (s *Service) FreeUntil(ctx context.Context, uid uuid.UUID) (time.Time, bool
 	return end, ok, nil
 }
 
+// ModelPolicy is the Pro-only model's settings as they apply on this install: the zero Policy (off) when billing is off, because then no
+// account has a phase.
+func (s *Service) ModelPolicy() Policy {
+	if s == nil || !s.billing {
+		return Policy{}
+	}
+	return s.policy
+}
+
+// Account is the account's rows as the model reads them (the synthetic trial included) and its creation time, from the same cache as State.
+// The error is the lookup's; there is no fail-open answer here, so a caller that sends something on the result skips the account instead.
+func (s *Service) Account(ctx context.Context, uid uuid.UUID) ([]Row, time.Time, error) {
+	if s == nil || !s.billing {
+		return nil, time.Time{}, errors.New("entitlements: billing is off")
+	}
+	rows, created, err := s.load(ctx, uid)
+	return rows, created, err
+}
+
 // Invalidate drops the cached rows of one account on this replica (call it after writing one).
 func (s *Service) Invalidate(uid uuid.UUID) {
 	if s == nil {

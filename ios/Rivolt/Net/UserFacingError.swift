@@ -7,6 +7,8 @@ enum UserFacingError {
         switch error {
         case APIError.rivianReauth: return "Rivian needs to be reconnected. Do that in Rivolt on the web, then try again."
         case APIError.server(403, let message, _) where message == APIError.termsRequiredMessage: return "Accept the updated Terms to continue."
+        // A Pro limit (a paused account's data routes, reason paused, or one of the free tier's): plain words, never "error 402".
+        case APIError.server(402, "pro_required", _): return ProLimit.proRequired.text()
         case APIError.server(let status, _, _): return server(status)
         case APIError.decoding, is DecodingError: return "The server's answer wasn't what the app expected. Update the app, or try again in a moment."
         case APIError.badURL: return "The server address isn't valid."

@@ -20,6 +20,9 @@ enum UITestLaunch {
     /// A new account that has not accepted the Terms ("new"), or one that accepted an older version ("updated"): me says required and every data
     /// route answers 403 terms_required until the app's accept call, which is then recorded for the rest of the launch.
     static let termsVariable = "RIVOLT_UITEST_TERMS"
+    /// The Pro-only model (docs/PRO_ONLY_MODEL.md): "trial" (5 days left, so the banner shows), "trial_unstarted", "grace", "grace_founding" (4 days
+    /// left) or "paused" (every own-data route answers 402 pro_required, reason paused, as the server's paused gate does; the live trip links list answers).
+    static let planPhaseVariable = "RIVOLT_UITEST_PLAN_PHASE"
 
     /// The directories to answer from, or nil on a normal launch.
     static var directories: [URL]? {
@@ -383,6 +386,40 @@ final class FixtureURLProtocol: URLProtocol {
         return nil
     }
 
+    /// The first path segments under /api that the server's paused gate answers 402 (internal/api/paused_gate.go, pausedGatedSegments).
+    static let pausedGated: Set<String> = ["activity", "charge-split", "charges", "chart-points", "drives", "insights", "ledger", "live-destination", "live-drive",
+                                           "live-session", "milestones", "r2-arrival", "samples", "first-screen", "sleep-activity", "state", "statement-email",
+                                           "trips", "vehicles", "weekly-recap", "year-in-rivolt"]
+
+    /// With RIVOLT_UITEST_PLAN_PHASE: `me` in that phase, its dates placed against the launch so the banners show, and for "paused" the 402s and the
+    /// live trip links. nil: the usual fixtures answer.
+    private func planPhaseAnswer(_ phase: String, method: String, url: URL) -> (Int, Data?)? {
+        let c = Array(url.pathComponents.dropFirst())
+        // A paused account that has subscribed (the test created RIVOLT_UITEST_BOUGHT_PRO_FILE): Pro, and the usual fixtures answer the rest.
+        if phase == "paused", Self.boughtPro {
+            return method == "GET" && url.path == "/api/auth/me" ? (200, data(named: "me_plan_subscriber")) : nil
+        }
+        if method == "GET", url.path == "/api/auth/me" {
+            let file = phase == "grace_founding" ? "me_plan_phase_grace_founding" : "me_plan_phase_\(phase)"
+            guard let raw = data(named: file), var j = (try? JSONSerialization.jsonObject(with: raw)) as? [String: Any] else { return nil }
+            let iso = ISO8601DateFormatter()
+            let day: (Date) -> String = { d in String(iso.string(from: d).prefix(10)) }
+            if phase == "trial" {
+                let end = Date().addingTimeInterval(5 * 86_400)
+                j["plan_trial_ends"] = iso.string(from: end); j["plan_period_end"] = iso.string(from: end)
+                j["plan_trial_ends_date"] = day(end); j["plan_period_end_date"] = day(end)
+            } else if phase.hasPrefix("grace") {
+                let end = Date().addingTimeInterval(4 * 86_400)
+                j["plan_trial_grace_ends"] = iso.string(from: end); j["plan_period_end"] = iso.string(from: end); j["plan_period_end_date"] = day(end)
+            }
+            return (200, try? JSONSerialization.data(withJSONObject: j))
+        }
+        guard phase == "paused", c.first == "api", c.count > 1 else { return nil }
+        if method == "GET", c[1] == "trips", c.count > 2, c[2] == "shares" { return (200, data(named: "trip_shares_live")) }
+        if method != "DELETE", Self.pausedGated.contains(c[1]) { return (402, data(named: "err_pro_required_paused")) }
+        return nil
+    }
+
     override func startLoading() {
         guard let url = request.url else { return }
         let method = request.httpMethod ?? "GET"
@@ -408,6 +445,9 @@ final class FixtureURLProtocol: URLProtocol {
         } else if ProcessInfo.processInfo.environment[UITestLaunch.termsVariable] != nil, !Self.termsAccepted, Self.termsGated(url) {
             failed = 403
             answer = Data(#"{"error":"terms_required","current":"2026-10-23"}"#.utf8)
+        } else if let phase = ProcessInfo.processInfo.environment[UITestLaunch.planPhaseVariable], let (status, body) = planPhaseAnswer(phase, method: method, url: url) {
+            failed = status == 200 ? nil : status
+            answer = body
         } else if ProcessInfo.processInfo.environment[UITestLaunch.billingVariable] != nil, method == "GET", url.path == "/api/auth/me" {
             answer = data(named: "me_plan_free")
         } else if let state = ProcessInfo.processInfo.environment[UITestLaunch.noTruckVariable], method == "GET", url.path == "/api/vehicles" || url.lastPathComponent == "discovery" {

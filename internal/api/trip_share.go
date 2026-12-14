@@ -210,6 +210,17 @@ func (a *tripShareAPI) list(uid uuid.UUID, w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, map[string]any{"links": links})
 }
 
+// listLive serves GET /api/trips/shares: every live link of the account, so a link can be found and turned off without the saved trip's id.
+// It stays open for a paused account (internal/api/paused_gate.go).
+func (a *tripShareAPI) listLive(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
+	links, err := a.store.ListLive(r.Context(), uid)
+	if err != nil {
+		a.fail(w, "list", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"links": links})
+}
+
 func (a *tripShareAPI) revoke(uid uuid.UUID, w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
