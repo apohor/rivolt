@@ -1843,6 +1843,11 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 	if eligibleParallaxGPS {
 		pxGate.set()
 	}
+	// A vehicle the probe says has no Parallax connectivity (or with Parallax off) has only the VehicleState feed (access_refused.go). A failed
+	// probe is unknown, not "none": the retry settles it.
+	if m.client != nil {
+		m.client.access.setParallax(vehicleID, eligibleParallaxGPS || pxStatus == "probe_error")
+	}
 	source := "vehicle_state"
 	if eligibleParallaxGPS {
 		source = "parallax gnss primary + vehicle_state detail-fill"

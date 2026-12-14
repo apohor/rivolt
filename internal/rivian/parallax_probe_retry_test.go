@@ -286,3 +286,23 @@ func TestParallaxRetryCountsPendingUntilItEnds(t *testing.T) {
 		t.Errorf("pending after the monitor stopped = %d, want 0", got)
 	}
 }
+
+// The retry's answer tells the access tracker whether the vehicle has a Parallax subscription: a refused truck without one is marked on
+// VehicleState alone (access_refused.go).
+func TestProbeRetryAnswerSetsTheTrackersParallaxKnowledge(t *testing.T) {
+	fastProbeRetry(t)
+	var hits atomic.Int32
+	m := featuresPod(t, &hits, 0, nil, false)
+	m.client.access.setParallax("veh-a", false) // as if the start probe had not yet answered for a Parallax truck
+	m.client.access.setParallax("veh-b", true)
+	m.retryParallaxProbe(context.Background(), "veh-a", newParallaxGate())
+	m.retryParallaxProbe(context.Background(), "veh-b", newParallaxGate())
+	m.client.access.mu.Lock()
+	defer m.client.access.mu.Unlock()
+	if m.client.access.noPx["veh-a"] {
+		t.Error("veh-a advertises Parallax but is still marked as having none")
+	}
+	if !m.client.access.noPx["veh-b"] {
+		t.Error("veh-b advertises no Parallax but is not marked as having none")
+	}
+}
