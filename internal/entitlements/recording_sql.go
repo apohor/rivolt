@@ -35,7 +35,7 @@ func RecordingAllowedSQL(p Policy, now string, demo uuid.UUID, user string) stri
 		return fmt.Sprintf(`(CASE e.status
 		    WHEN 'active' THEN CASE WHEN e.current_period_end IS NOT NULL AND %[1]s >= e.current_period_end THEN e.current_period_end END
 		    WHEN 'past_due' THEN CASE WHEN e.current_period_end IS NOT NULL AND %[1]s >= e.current_period_end + %[2]s THEN e.current_period_end + %[2]s END
-		    WHEN 'ended' THEN CASE WHEN e.current_period_end IS NOT NULL AND %[1]s >= e.current_period_end THEN e.current_period_end ELSE e.updated_at END
+		    WHEN 'ended' THEN LEAST(e.current_period_end, e.updated_at)
 		  END)`, t, paidGrace)
 	}
 	// grants is grantEnd's "grants right now" for the row e.

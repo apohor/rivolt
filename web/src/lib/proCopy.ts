@@ -53,13 +53,23 @@ export function money(cents: number, currency: string): string {
     return `${(cents / 100).toFixed(2)} ${currency.toUpperCase()}`;
   }
 }
+// model: the server runs the Pro-only model (it sends plan_phase). The card cannot tell the two groups apart, so the line is true for both:
+// an account that has the free tier goes back to it, any other one gets the 7-day grace and then recording pauses (the Terms, "If Pro ends").
+const AFTER_REFUND = "If your account has the free tier, it goes back to it; otherwise recording continues for 7 days, then pauses.";
 export const REFUND = {
   action: "Refund and cancel",
-  offer: (amount: string, until: string) => `You can refund your latest payment of ${amount} until ${until}. Pro ends right away and the account goes back to the free tier. Nothing is deleted.`,
-  confirm: (amount: string) => `Refund ${amount} and end Pro now? This can be done once per account.`,
+  offer: (amount: string, until: string, model = false) =>
+    model
+      ? `You can refund your latest payment of ${amount} until ${until}. Your subscription ends right away. ${AFTER_REFUND} Nothing is deleted.`
+      : `You can refund your latest payment of ${amount} until ${until}. Pro ends right away and the account goes back to the free tier. Nothing is deleted.`,
+  confirm: (amount: string, model = false) =>
+    model ? `Refund ${amount} and end your subscription now? This can be done once per account.` : `Refund ${amount} and end Pro now? This can be done once per account.`,
   yes: "Yes, refund and cancel",
   keep: "Keep Pro",
-  done: (amount: string) => `Refunded ${amount} to your payment method. Pro has ended and the account is on the free tier. Nothing was deleted.`,
+  done: (amount: string, model = false) =>
+    model
+      ? `Refunded ${amount} to your payment method. Your subscription has ended. ${AFTER_REFUND} Nothing was deleted.`
+      : `Refunded ${amount} to your payment method. Pro has ended and the account is on the free tier. Nothing was deleted.`,
   gone: "A refund is no longer available for this account.",
   failed: "We couldn't refund right now. Try again, or email support@rivolt.dev.",
 } as const;

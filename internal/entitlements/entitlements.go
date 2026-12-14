@@ -149,8 +149,9 @@ func Compute(rows []Row, now time.Time) State {
 	return st
 }
 
-// stoppedAt is when a row stopped granting Pro, if it has: a row past its end (grace included), or an ended row at its period end if that
-// has passed, else when it was last updated. Nil for a row that still grants or never could.
+// stoppedAt is when a row stopped granting Pro, if it has: a row past its end (grace included), or an ended row at the earlier of its period
+// end and when it was last updated (a refunded or revoked subscription stopped when it was ended, not later when its unused period runs
+// out: reading it there would start a second grace). Nil for a row that still grants or never could.
 func stoppedAt(r Row, now time.Time) *time.Time {
 	switch r.Status {
 	case StatusActive:
@@ -164,12 +165,15 @@ func stoppedAt(r Row, now time.Time) *time.Time {
 			}
 		}
 	case StatusEnded:
-		if r.PeriodEnd != nil && !now.Before(*r.PeriodEnd) {
-			return r.PeriodEnd
-		}
 		if !r.UpdatedAt.IsZero() {
 			u := r.UpdatedAt
+			if r.PeriodEnd != nil && r.PeriodEnd.Before(u) {
+				u = *r.PeriodEnd
+			}
 			return &u
+		}
+		if r.PeriodEnd != nil && !now.Before(*r.PeriodEnd) {
+			return r.PeriodEnd
 		}
 	}
 	return nil
