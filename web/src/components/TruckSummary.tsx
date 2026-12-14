@@ -3,6 +3,7 @@ import { retryUnlessLimit } from "../lib/proLimit";
 import { backend } from "../lib/api";
 import { usePreferences } from "../lib/preferences";
 import { summaryParts } from "../lib/truckSummary";
+import { useFreePlan } from "../lib/useFreePlan";
 
 // TruckSummary: the line at the top of Truck, built from the Pack capacity and Parked drain
 // cards' own data (the same queries, so no extra request). Each half is a 44 px target that
@@ -10,18 +11,20 @@ import { summaryParts } from "../lib/truckSummary";
 export function TruckSummary({ vehicleID }: { vehicleID: string }) {
   const { distanceUnit } = usePreferences();
   const units = distanceUnit === "km" ? "metric" : "imperial";
+  // Trends and pack health are Pro-only: a free account is answered 402, which a browser logs as a console error, so ask only once the plan is known and not free.
+  const plan = useFreePlan();
   // The same queries as the Battery capacity card and the Trends card: no extra request.
   const trends = useQuery({
     queryKey: ["trends", vehicleID, units],
     queryFn: () => backend.trends(vehicleID, units),
-    enabled: !!vehicleID,
+    enabled: !!vehicleID && plan.ready && !plan.free,
     staleTime: 5 * 60_000,
     retry: retryUnlessLimit(1),
   });
   const pack = useQuery({
     queryKey: ["packHealth", vehicleID],
     queryFn: () => backend.packHealth(vehicleID),
-    enabled: !!vehicleID,
+    enabled: !!vehicleID && plan.ready && !plan.free,
     staleTime: 5 * 60_000,
     retry: retryUnlessLimit(3),
   });
