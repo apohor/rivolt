@@ -68,6 +68,30 @@ describe("MoneyPage", () => {
     expect(screen.queryByRole("img", { name: /^Where:/ })).toBeNull();
   });
 
+  it("says the state-average home rate is what the estimate rests on, only while that is the rate", async () => {
+    const m = ledgerMonthFixture(currentMonth());
+    m.spend.by_source.home_rate = 12.5;
+    const routes = (source: string) => ({
+      "/api/vehicles": { body: [] },
+      "/api/ledger/monthly": { body: m },
+      "/api/ledger/summary": { body: { version: 1, tz: m.tz, currency: "USD", months: [] } },
+      "/api/settings/charging": { body: { home_price_per_kwh: 0.17, home_currency: "USD", home_price_source: source } },
+    });
+    stubFetchRoutes(routes("state_average"));
+    renderAt("/money");
+    const statement = await screen.findByRole("region", { name: "Statement" });
+    const note = await within(statement).findByText(/estimated from the state-average home electricity rate/);
+    expect(note.textContent).toContain("Includes $12.50 estimated from the state-average home electricity rate. Set your own in Settings.");
+    expect(within(note).getByRole("link", { name: "Set your own in Settings" })).toHaveAttribute("href", "/settings?tab=charging#cost");
+    cleanup();
+    vi.unstubAllGlobals();
+    stubFetchRoutes(routes("user"));
+    renderAt("/money");
+    await screen.findByRole("region", { name: "Statement" });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByText(/state-average home electricity rate/)).toBeNull();
+  });
+
   it("filters receipts and expands folded top-ups", async () => {
     const m = ledgerMonthFixture(currentMonth());
     stubFetchRoutes({
