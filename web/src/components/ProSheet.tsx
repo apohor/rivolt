@@ -4,7 +4,7 @@ import { Link } from "react-router-dom";
 import { backend } from "../lib/api";
 import { DemoLinks } from "./DemoLinks";
 import { DEMO_HISTORY, DEMO_PLANNER, DEMO_TRENDS } from "../lib/demoLinks";
-import { PRO, checkoutLabel, consentText, proIncluded, type Interval } from "../lib/proCopy";
+import { PRO, PRO_ONLY, checkoutLabel, consentText, proIncluded, type Interval } from "../lib/proCopy";
 import type { ProFrom } from "../lib/proFrom";
 import { planDate, type PlanState } from "../lib/plan";
 
@@ -94,6 +94,7 @@ export function ProSheet({ state, onClose, from, opener: given }: { state: PlanS
   const stripe = state.kind === "pro" && state.source === "stripe";
   const cancelled = state.kind === "pro" && !!state.cancelsAt;
   const failed = state.kind === "pro" && !!state.graceEnds;
+  const proOnly = state.kind === "trial" || state.kind === "grace" || state.kind === "paused";
   const apple = state.kind === "pro" && state.source === "apple";
   return createPortal(
     <div className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/60 p-0 sm:items-center sm:p-4" onClick={onClose}>
@@ -102,7 +103,7 @@ export function ProSheet({ state, onClose, from, opener: given }: { state: PlanS
         <div className="flex items-start justify-between gap-3">
           <div>
             <h2 id="pro-title" className="text-lg font-semibold text-neutral-50">{PRO.title}</h2>
-            <p className="mt-1 text-sm text-neutral-400">{PRO.subtitle}</p>
+            <p className="mt-1 text-sm text-neutral-400">{proOnly ? PRO_ONLY.subtitle : PRO.subtitle}</p>
           </div>
           <button ref={closeRef} type="button" className={btn} onClick={onClose}>Close</button>
         </div>
@@ -110,7 +111,7 @@ export function ProSheet({ state, onClose, from, opener: given }: { state: PlanS
         <div>
           <h3 className="text-sm font-semibold text-neutral-200">What's included</h3>
           <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-neutral-300">
-            {proIncluded(state.kind === "free" || state.kind === "lapsed" ? state.months : undefined).map((x) => <li key={x}>{x}</li>)}
+            {(proOnly ? PRO_ONLY.included : proIncluded(state.kind === "free" || state.kind === "lapsed" ? state.months : undefined)).map((x) => <li key={x}>{x}</li>)}
           </ul>
         </div>
 
