@@ -82,6 +82,8 @@ type LiveClient struct {
 
 	// upstreamGate, when non-nil, short-circuits outbound calls with its error.
 	upstreamGate func(ctx context.Context) error
+	// recordingAllowed, when non-nil, says whether the account may have its session used (recording_gate.go).
+	recordingAllowed func(ctx context.Context) bool
 	// streamHeld, when set (RIVOLT_LEASE_GUARD enforce), says whether this site still holds the HA lease. A WebSocket that is already up is
 	// closed within a second of it turning false; new dials are refused by upstreamGate.
 	streamHeld func() bool
@@ -812,6 +814,9 @@ func resultClass(ctx context.Context, err error) (string, bool) {
 func doGraphQLAt[T any](ctx context.Context, c *LiveClient, url string, req graphQLRequest, extraHeaders map[string]string) (result T, err error) {
 	var zero T
 	if err := checkPermit(ctx, req.OperationName); err != nil {
+		return zero, err
+	}
+	if err := c.checkRecording(ctx); err != nil {
 		return zero, err
 	}
 	ctx = withUsedSession(ctx, extraHeaders["u-sess"])
@@ -1578,6 +1583,9 @@ func (c *LiveClient) ChargingFieldProbeWithSelection(ctx context.Context, field,
 	// Raw POST so error bodies surface instead of being swallowed by doGraphQLAt.
 	body, _ := json.Marshal(graphQLRequest{OperationName: "Probe", Query: q, Variables: vars})
 	if err := checkPermit(ctx, "Probe"); err != nil {
+		return nil, err
+	}
+	if err := c.checkRecording(ctx); err != nil {
 		return nil, err
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.chargingProbeEndpoint(), bytes.NewReader(body))

@@ -13,6 +13,7 @@ package rivian
 import (
 	"context"
 	"database/sql"
+	"io"
 	"log/slog"
 	"os"
 	"testing"
@@ -20,9 +21,12 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/apohor/rivolt/internal/charges"
 	"github.com/apohor/rivolt/internal/db"
+	"github.com/apohor/rivolt/internal/drives"
 	"github.com/apohor/rivolt/internal/entitlements"
 	"github.com/apohor/rivolt/internal/recordgate"
+	"github.com/apohor/rivolt/internal/samples"
 	"github.com/apohor/rivolt/internal/testpg"
 )
 
@@ -210,5 +214,120 @@ func TestSharedHolders_ExcludePausedAccounts(t *testing.T) {
 	t.Cleanup(func() { recordgate.Set("") })
 	if h := holders(); h[paused] || !h[allowed] {
 		t.Fatalf("gate on: holders %v, want only the allowed account", h)
+	}
+}
+
+// Pro-only pause on a shared truck: the stream runs on a paused account's session. With an allowed co-owner the pass hands the subscription
+// to it; when the co-owner cannot record (re-auth pending) the pass ends the stream, so the paused session is not used either way.
+func TestSharedFeed_PausedSourceIsHandedOffOrStopped(t *testing.T) {
+	pool := ownerTestPool(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	const rid = "01-paused-source"
+	sess := time.Now().Add(-time.Hour)
+	a := addOwner(ctx, t, pool, "ps-a", rid, false, false, &sess) // streams, will be paused
+	b := addOwner(ctx, t, pool, "ps-b", rid, false, false, &sess) // allowed co-owner
+	for _, q := range []string{
+		`UPDATE users SET created_at = now() - interval '60 days' WHERE id = $1`,
+		`UPDATE vehicles SET created_at = now() - interval '60 days' WHERE user_id = $1`} {
+		if _, err := pool.ExecContext(ctx, q, a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// b is a subscriber: allowed.
+	if _, err := pool.ExecContext(ctx, `INSERT INTO entitlements (user_id, source, status, current_period_end, external_id) VALUES ($1, 'stripe', 'active', now() + interval '30 days', 'ps-sub')`, b); err != nil {
+		t.Fatal(err)
+	}
+	p := entitlements.Policy{From: time.Now().Add(-100 * 24 * time.Hour), Trial: 30 * 24 * time.Hour, Grace: 7 * 24 * time.Hour}
+	recordgate.Set(entitlements.RecordingAllowedSQL(p, "now()", uuid.Nil, recordgate.Alias))
+	t.Cleanup(func() { recordgate.Set("") })
+
+	resolvers := db.NewVehicleResolverFactory(pool)
+	df, cf, sf := drives.NewFactory(pool, resolvers), charges.NewFactory(pool, resolvers), samples.NewFactory(pool, resolvers)
+	accounts := NewLiveAccountRegistry(func(uuid.UUID) *LiveClient { return NewLive() })
+	reg := NewMonitorRegistry(pool, accounts, df, cf, sf, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	reg.SetParent(ctx)
+	reg.rehydrate = func(context.Context, uuid.UUID) bool { return true }
+
+	src := reg.Start(ctx, a)
+	run, stop := context.WithCancel(ctx)
+	defer stop()
+	src.mu.Lock()
+	src.active[rid] = stop
+	src.activeCtx[rid] = run
+	src.mu.Unlock()
+	fol := reg.Start(ctx, b)
+	listed(fol, rid)
+
+	reg.FeedShared(ctx)
+	if src.Subscribed(rid) {
+		t.Fatal("the paused account still holds the subscription")
+	}
+	if !fol.Subscribed(rid) || fol.Fed(rid) {
+		t.Fatalf("the allowed co-owner: subscribed=%v fed=%v, want its own subscription", fol.Subscribed(rid), fol.Fed(rid))
+	}
+	fol.Unsubscribe(rid)
+
+	// The co-owner needs re-auth: nobody allowed can record, and the paused session must not keep streaming.
+	run2, stop2 := context.WithCancel(ctx)
+	defer stop2()
+	src.mu.Lock()
+	src.active[rid] = stop2
+	src.activeCtx[rid] = run2
+	src.mu.Unlock()
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET needs_reauth = TRUE WHERE id = $1`, b); err != nil {
+		t.Fatal(err)
+	}
+	reg.FeedShared(ctx)
+	if src.Subscribed(rid) {
+		t.Fatal("a paused account's session keeps streaming when no allowed co-owner can take the truck")
+	}
+}
+
+// The condition's readers: Allowed, Paused (one read for many accounts) and Cached (a failed read is allowed once and not remembered).
+func TestRecordGate_AllowedPausedCached(t *testing.T) {
+	pool := ownerTestPool(t)
+	ctx := context.Background()
+	const rid = "01-rg-readers"
+	fresh := time.Now().Add(-time.Hour)
+	paused := addOwner(ctx, t, pool, "rr-paused", rid+"a", false, false, &fresh)
+	okUser := addOwner(ctx, t, pool, "rr-ok", rid+"b", false, false, &fresh) // a new account: in its trial window
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET created_at = now() - interval '60 days' WHERE id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE vehicles SET created_at = now() - interval '60 days' WHERE user_id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { recordgate.Set("") })
+	recordgate.Set("")
+	if !recordgate.Allowed(ctx, pool, paused) {
+		t.Fatal("no gate: allowed")
+	}
+	p := entitlements.Policy{From: time.Now().Add(-100 * 24 * time.Hour), Trial: 30 * 24 * time.Hour, Grace: 7 * 24 * time.Hour}
+	recordgate.Set(entitlements.RecordingAllowedSQL(p, "now()", uuid.Nil, recordgate.Alias))
+	if recordgate.Allowed(ctx, pool, paused) {
+		t.Fatal("a 60-day-old account past its trial and grace is allowed")
+	}
+	if !recordgate.Allowed(ctx, pool, uuid.New()) {
+		t.Fatal("a missing user row must be allowed")
+	}
+	got, err := recordgate.Paused(ctx, pool, []uuid.UUID{paused, okUser, uuid.New()})
+	if err != nil || len(got) != 1 || got[0] != paused {
+		t.Fatalf("Paused = %v, %v; want only the paused account", got, err)
+	}
+
+	// A failed read is allowed and not remembered; the next call asks again.
+	closed := ownerTestPool(t)
+	_ = closed.Close()
+	cached := recordgate.Cached(closed, paused, time.Minute)
+	if !cached(ctx) {
+		t.Fatal("a failed read must allow")
+	}
+	live := recordgate.Cached(pool, paused, time.Minute)
+	if live(ctx) {
+		t.Fatal("cached read of a paused account allowed")
+	}
+	if live(ctx) {
+		t.Fatal("remembered answer changed")
 	}
 }

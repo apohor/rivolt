@@ -157,6 +157,19 @@ func (m *StateMonitor) fedVehicles() []string {
 	return out
 }
 
+// ownVehicles lists the vehicles this monitor streams on its own subscription (not fed from another account's).
+func (m *StateMonitor) ownVehicles() []string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]string, 0, len(m.active))
+	for vid := range m.active {
+		if !m.fed[vid] {
+			out = append(out, vid)
+		}
+	}
+	return out
+}
+
 // Follows reports whether FeedShared found this account following vehicleID (another account on this pod streams it).
 func (m *StateMonitor) Follows(vehicleID string) bool {
 	m.mu.RLock()

@@ -2052,7 +2052,8 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		// Flap detection: a burst of short sessions means a competing
 		// subscriber to the same VIN keeps kicking us (see noteSubEnd).
 		// A lease refusal is not a competing subscriber: it is neither a flap nor a backoff step.
-		leaseRefused := isLeaseRefusal(err)
+		// A paused account (Pro-only model) is refused before anything is sent: not a flap either.
+		leaseRefused := isLeaseRefusal(err) || errors.Is(err, ErrRecordingPaused)
 		if !leaseRefused {
 			m.noteSubEnd(vehicleID, sessionDur, nudged)
 		}
@@ -2060,7 +2061,7 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		noteWSReconnect(wsReconnectReason(nudged, watchdogKilled, frames, sessionDur, err))
 		switch {
 		case leaseRefused:
-			m.logger.Info("rivian ws not attempted: this site does not hold the lease",
+			m.logger.Info("rivian ws not attempted: this site does not hold the lease, or the account is paused",
 				"vehicle", vehicleID, "session_dur", sessionDur.Round(time.Second).String())
 			backoff = leaseRefusalDelay
 		case nudged:

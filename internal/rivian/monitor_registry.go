@@ -1171,6 +1171,8 @@ func (r *MonitorRegistry) FeedShared(ctx context.Context) SharedFeedStates {
 		f.mon.StopFed(f.vid)
 	}
 
+	r.stopPausedStreams(ctx, may)
+
 	states := SharedFeedStates{}
 	for vid, users := range may {
 		src, srcUID, run := r.liveSource(vid)
@@ -1224,4 +1226,61 @@ func (r *MonitorRegistry) FeedShared(ctx context.Context) SharedFeedStates {
 		}
 	}
 	return states
+}
+
+// stopPausedStreams ends the subscription of a vehicle that runs on a paused account's session when no account that is allowed to record it
+// can take it over (the shared-vehicle handoff below covers the case where one can): a paused session is not used, whoever else shares
+// the truck. May is sharedHolders' answer. Off with the Pro-only model (no gate): returns at once.
+func (r *MonitorRegistry) stopPausedStreams(ctx context.Context, may map[string]map[uuid.UUID]bool) {
+	if recordgate.Expr() == "" || r.pool == nil {
+		return
+	}
+	type own struct {
+		uid uuid.UUID
+		mon *StateMonitor
+		vid string
+	}
+	var runs []own
+	r.mu.RLock()
+	for uid, e := range r.monitors {
+		if e.monitor == nil {
+			continue
+		}
+		for _, vid := range e.monitor.ownVehicles() {
+			if len(may[vid]) == 0 {
+				runs = append(runs, own{uid, e.monitor, vid})
+			}
+		}
+	}
+	r.mu.RUnlock()
+	if len(runs) == 0 {
+		return
+	}
+	seen := map[uuid.UUID]bool{}
+	var uids []uuid.UUID
+	for _, o := range runs {
+		if !seen[o.uid] {
+			seen[o.uid] = true
+			uids = append(uids, o.uid)
+		}
+	}
+	paused, err := recordgate.Paused(ctx, r.pool, uids)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.logger.Warn("monitor registry: pause lookup failed; no stream stopped this pass", "err", err.Error())
+		}
+		return
+	}
+	isPaused := map[uuid.UUID]bool{}
+	for _, u := range paused {
+		isPaused[u] = true
+	}
+	for _, o := range runs {
+		if !isPaused[o.uid] {
+			continue
+		}
+		r.logger.Info("monitor registry: the account is paused and no other account can record the vehicle; stop its subscription",
+			"user_id", o.uid.String(), "rivian_vehicle_id", o.vid)
+		o.mon.unsubscribeIf(o.vid, func() bool { return o.mon.active[o.vid] != nil && !o.mon.fed[o.vid] })
+	}
 }

@@ -68,6 +68,11 @@ func (c *LiveClient) acquireMux(ctx context.Context) (*wsMux, error) {
 	if err := c.checkUpstream(ctx); err != nil {
 		return nil, err
 	}
+	// Before muxMu and before the open-socket reuse below: the database read must not hold up the account's other subscriptions, and a
+	// subscribe on an already open socket is a request too.
+	if err := c.checkRecording(ctx); err != nil {
+		return nil, err
+	}
 	c.mu.Lock()
 	userTok := c.userSessionToken
 	c.mu.Unlock()

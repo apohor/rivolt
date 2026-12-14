@@ -169,7 +169,7 @@ func Describe(err error) string {
 		return fmt.Sprintf("upstream %s http=%d class=%v code=%q reason=%q", ue.Op, ue.HTTPStatus, ue.Class, ue.ExtCode, ue.Reason)
 	}
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) ||
-		errors.Is(err, ErrNeedsReauth) || errors.Is(err, ErrNotAuthenticated) {
+		errors.Is(err, ErrNeedsReauth) || errors.Is(err, ErrNotAuthenticated) || errors.Is(err, ErrRecordingPaused) {
 		return err.Error()
 	}
 	// A WebSocket close: the code and the short close reason are what ops reads (1013, 4401, 4410, 4420), and the reason is a status phrase
