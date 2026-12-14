@@ -675,6 +675,12 @@ actor APIClient {
         }
     }
 
+    /// Turns one public trip link off (`DELETE /api/trips/shares/{id}`, 204): open in every plan phase, paused included, and allowed for an app
+    /// token (internal/api/app_write_allowlist.go, appTripShareRevokePath). A link that is already off, or not the account's, is a 404.
+    func revokeTripShare(id: String) async throws {
+        let _: Empty = try await request("DELETE", "/api/trips/shares/\(pathID(id))")
+    }
+
     func savedTrips() async throws -> [SavedTrip] {
         try await request("GET", "/api/trips/saved")
     }

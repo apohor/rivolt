@@ -139,6 +139,9 @@ final class ProOnlyModelTests: XCTestCase {
     func testThePausedWords() throws {
         let paused = PlanLogic.state(try me("me_plan_phase_paused"))
         XCTAssertEqual(ProCopy.pausedLine, "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again.")
+        // The paused view's body sits under the "Recording is paused" title: it does not say it again.
+        XCTAssertEqual(ProCopy.pausedBody, "Your history is kept. Subscribe and recording resumes and everything shows again.")
+        XCTAssertFalse(ProCopy.pausedBody.contains(ProCopy.pausedTitle))
         let card = try XCTUnwrap(ProCopy.card(paused))
         XCTAssertEqual(card.title, "Recording is paused")
         XCTAssertTrue(card.line.contains("Your history is kept."))
@@ -147,6 +150,10 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertNil(ProCopy.trialGraceBanner(paused))
         // The Pro sheet in these phases never calls recording free.
         XCTAssertFalse(ProCopy.includedProOnly.joined(separator: " ").lowercased().contains("free, on every plan: recording"))
+        // Nor does the older list: recording is not free for everyone any more (the web's proCopy.ts says the same).
+        let always = ProCopy.included().first { $0.hasPrefix("Always free") } ?? ""
+        XCTAssertFalse(always.lowercased().contains("recording"), always)
+        XCTAssertTrue(always.contains("every alert"), always)
         XCTAssertTrue(ProCopy.includedProOnly.first?.hasPrefix("Recording your truck") == true)
         XCTAssertTrue(ProCopy.includedProOnly.last?.contains("demo truck") == true)
     }
@@ -180,6 +187,11 @@ final class ProOnlyModelTests: XCTestCase {
         XCTAssertEqual(SharedLinksLogic.label(links[1]), "Trip", "a link with no title")
         XCTAssertNil(links[0].expiresAt)
         XCTAssertEqual(SharedLinksLogic.url(server: URL(string: "https://rivolt.test")!)?.absoluteString, "https://rivolt.test/")
+        // After a turn-off the server's list shows; if it could not be read again, the old list without that link.
+        let after = try Fixture.decode(Answer.self, "trip_shares_live_after_off").links
+        XCTAssertEqual(SharedLinksLogic.after(turningOff: links[0].id, old: links, reread: after), after)
+        XCTAssertEqual(SharedLinksLogic.after(turningOff: links[0].id, old: links, reread: nil)?.map(\.id), [links[1].id])
+        XCTAssertNil(SharedLinksLogic.after(turningOff: "x", old: nil, reread: nil))
     }
 }
 
@@ -244,6 +256,16 @@ final class ProOnlyClientTests: XCTestCase {
         PausedStub.answers["GET /api/trips/shares"] = (404, "")
         let none = try await api.liveTripShares()
         XCTAssertNil(none)
+    }
+
+    func testALinkIsTurnedOffByItsID() async throws {
+        let api = client()
+        let id = "00000000-0000-4000-8000-0000000000a1"
+        PausedStub.answers["DELETE /api/trips/shares/\(id)"] = (204, "")
+        try await api.revokeTripShare(id: id)
+        XCTAssertEqual(PausedStub.seen.last, "DELETE /api/trips/shares/\(id)")
+        // Already off, or not this account's: a 404, which the paused view treats as done and reads the list again.
+        do { try await api.revokeTripShare(id: "00000000-0000-4000-8000-0000000000ff"); XCTFail("a 404 is an error here") } catch APIError.server(404, _, _) {}
     }
 }
 

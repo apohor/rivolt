@@ -184,7 +184,7 @@ enum ProCopy {
         "Re-plan from where the truck is, and plan-vs-actual after the trip",
         "Every vehicle shown (free: 1)",
         "iPhone: every widget except the small Now widget (the charging Live Activity is free)",
-        "Always free, on every plan: recording, every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
+        "Always free, on every plan: every alert, imports, share cards, trip share links, the charging Live Activity, the small Now widget, the full export, deletion",
     ] }
     /// The Pro-only model (trial, grace, paused): recording itself is Pro, so the sheet says so and never calls recording free. A grandfathered
     /// free account keeps the list above.
@@ -293,6 +293,8 @@ enum ProCopy {
     static let trialNotStarted = "Your 30 days start when you connect your Rivian vehicle. No card is needed and nothing is charged."
     static let pausedTitle = "Recording is paused"
     static let pausedLine = "Recording is paused. Your history is kept; subscribe and recording resumes and everything shows again."
+    /// The paused view's body, under its "Recording is paused" title (so the title is not said twice).
+    static let pausedBody = "Your history is kept. Subscribe and recording resumes and everything shows again."
     static let pausedNotBackfilled = "Time while recording was paused is not backfilled. Your export and account deletion stay free any time."
     /// A 402 on connecting a truck (`reason: connect`): a paused account connects again once it subscribes.
     static let connectNeedsPro = "Connecting a truck is part of Rivolt Pro. Subscribe and Rivolt records it again; nothing you recorded was deleted."

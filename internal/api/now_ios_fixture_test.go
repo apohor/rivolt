@@ -97,6 +97,9 @@ func iosFixtureTargets() map[string]any {
 		"trip_shares_live.json": &struct {
 			Links []tripshare.Link `json:"links"`
 		}{},
+		"trip_shares_live_after_off.json": &struct { // the same list read again after the first link was turned off
+			Links []tripshare.Link `json:"links"`
+		}{},
 		// The 402 bodies of the free plan's limits (Sprint 14, item 2): act on the code.
 		"err_outside_free_window.json": &paywallBody{},
 		"err_pro_required.json":        &paywallBody{},
