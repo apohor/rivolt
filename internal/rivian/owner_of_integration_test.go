@@ -283,3 +283,51 @@ func TestSharedFeed_PausedSourceIsHandedOffOrStopped(t *testing.T) {
 		t.Fatal("a paused account's session keeps streaming when no allowed co-owner can take the truck")
 	}
 }
+
+// The condition's readers: Allowed, Paused (one read for many accounts) and Cached (a failed read is allowed once and not remembered).
+func TestRecordGate_AllowedPausedCached(t *testing.T) {
+	pool := ownerTestPool(t)
+	ctx := context.Background()
+	const rid = "01-rg-readers"
+	fresh := time.Now().Add(-time.Hour)
+	paused := addOwner(ctx, t, pool, "rr-paused", rid+"a", false, false, &fresh)
+	okUser := addOwner(ctx, t, pool, "rr-ok", rid+"b", false, false, &fresh) // a new account: in its trial window
+	if _, err := pool.ExecContext(ctx, `UPDATE users SET created_at = now() - interval '60 days' WHERE id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.ExecContext(ctx, `UPDATE vehicles SET created_at = now() - interval '60 days' WHERE user_id = $1`, paused); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { recordgate.Set("") })
+	recordgate.Set("")
+	if !recordgate.Allowed(ctx, pool, paused) {
+		t.Fatal("no gate: allowed")
+	}
+	p := entitlements.Policy{From: time.Now().Add(-100 * 24 * time.Hour), Trial: 30 * 24 * time.Hour, Grace: 7 * 24 * time.Hour}
+	recordgate.Set(entitlements.RecordingAllowedSQL(p, "now()", uuid.Nil, recordgate.Alias))
+	if recordgate.Allowed(ctx, pool, paused) {
+		t.Fatal("a 60-day-old account past its trial and grace is allowed")
+	}
+	if !recordgate.Allowed(ctx, pool, uuid.New()) {
+		t.Fatal("a missing user row must be allowed")
+	}
+	got, err := recordgate.Paused(ctx, pool, []uuid.UUID{paused, okUser, uuid.New()})
+	if err != nil || len(got) != 1 || got[0] != paused {
+		t.Fatalf("Paused = %v, %v; want only the paused account", got, err)
+	}
+
+	// A failed read is allowed and not remembered; the next call asks again.
+	closed := ownerTestPool(t)
+	_ = closed.Close()
+	cached := recordgate.Cached(closed, paused, time.Minute)
+	if !cached(ctx) {
+		t.Fatal("a failed read must allow")
+	}
+	live := recordgate.Cached(pool, paused, time.Minute)
+	if live(ctx) {
+		t.Fatal("cached read of a paused account allowed")
+	}
+	if live(ctx) {
+		t.Fatal("remembered answer changed")
+	}
+}

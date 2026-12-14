@@ -1253,8 +1253,30 @@ func (r *MonitorRegistry) stopPausedStreams(ctx context.Context, may map[string]
 		}
 	}
 	r.mu.RUnlock()
+	if len(runs) == 0 {
+		return
+	}
+	seen := map[uuid.UUID]bool{}
+	var uids []uuid.UUID
 	for _, o := range runs {
-		if recordgate.Allowed(ctx, r.pool, o.uid) {
+		if !seen[o.uid] {
+			seen[o.uid] = true
+			uids = append(uids, o.uid)
+		}
+	}
+	paused, err := recordgate.Paused(ctx, r.pool, uids)
+	if err != nil {
+		if ctx.Err() == nil {
+			r.logger.Warn("monitor registry: pause lookup failed; no stream stopped this pass", "err", err.Error())
+		}
+		return
+	}
+	isPaused := map[uuid.UUID]bool{}
+	for _, u := range paused {
+		isPaused[u] = true
+	}
+	for _, o := range runs {
+		if !isPaused[o.uid] {
 			continue
 		}
 		r.logger.Info("monitor registry: the account is paused and no other account can record the vehicle; stop its subscription",

@@ -91,3 +91,34 @@ func TestRecordingGate_ResumeWithExpiredSessionRaisesReauth(t *testing.T) {
 		t.Fatal("an expired session after resume did not raise needs_reauth")
 	}
 }
+
+// Every path to Rivian is held back for a paused account, not only the GraphQL one: a WebSocket subscribe (even where a socket is already open)
+// and the charging probe.
+func TestRecordingGate_CoversSubscribeAndProbe(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	c := NewLive().WithRecordingGate(func(context.Context) bool { return false })
+	c.endpoint = srv.URL + "/gateway"
+	c.chargingEndpoint = srv.URL + "/charging"
+	c.Restore(Session{UserSessionToken: "u", AppSessionToken: "a", CSRFToken: "c"})
+	// An open, healthy socket exists: the reuse path must not skip the gate.
+	c.mux = &wsMux{readyCh: make(chan struct{}), doneCh: make(chan struct{}), subs: map[string]*wsSub{}, refs: 1}
+	close(c.mux.readyCh)
+	if _, err := c.acquireMux(context.Background()); !errors.Is(err, ErrRecordingPaused) {
+		t.Fatalf("subscribe on an open socket: %v", err)
+	}
+	c.mux = nil
+	if _, err := c.acquireMux(context.Background()); !errors.Is(err, ErrRecordingPaused) {
+		t.Fatalf("subscribe: %v", err)
+	}
+	if _, err := c.ChargingFieldProbe(context.Background(), "f", "v"); !errors.Is(err, ErrRecordingPaused) {
+		t.Fatalf("probe: %v", err)
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("%d requests sent", hits.Load())
+	}
+	if got := Describe(ErrRecordingPaused); got != ErrRecordingPaused.Error() {
+		t.Fatalf("Describe = %q", got)
+	}
+}
