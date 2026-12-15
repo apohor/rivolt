@@ -1194,9 +1194,9 @@ func runServer() {
 			}
 		}
 		// A db-backed corpus is a real vehicle's history; the generated
-		// "sample" corpus is synthetic. The allowlist guards both, and
-		// preview shares sign-in with prod: demo vehicles go only to
-		// listed usernames.
+		// "sample" corpus is synthetic. The allowlist guards both: demo
+		// vehicles go only to listed usernames (preview has its own sign-in
+		// accounts, so the list names test accounts only).
 		// Fails closed: unset means nobody; "*" opts everyone in.
 		if v := strings.TrimSpace(os.Getenv("RIVOLT_REPLAY_ALLOWED_USERS")); v != "*" {
 			allowed := map[uuid.UUID]bool{}

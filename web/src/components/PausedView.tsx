@@ -58,3 +58,19 @@ export function PausedView({ state }: { state: Extract<PlanState, { kind: "pause
     </section>
   );
 }
+
+// Settings > Rivian account for a paused account that has no Rivian sign-in: nothing is recorded until it subscribes, so the sign-in form
+// would only invite a login that records nothing. It says so and offers the subscription instead.
+export function SubscribeToConnect({ state }: { state: Extract<PlanState, { kind: "paused" }> }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div data-subscribe-to-connect className="space-y-2">
+      <p className="text-sm text-neutral-300">Subscribe to connect your Rivian account. Recording is paused until you do, and your history is kept.</p>
+      <ProSheetPreload />
+      <button type="button" className="rounded-md bg-sky-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-sky-500" onClick={() => setOpen(true)}>
+        Subscribe
+      </button>
+      {open && <ProSheet from="lapse_banner" state={state} onClose={() => setOpen(false)} />}
+    </div>
+  );
+}

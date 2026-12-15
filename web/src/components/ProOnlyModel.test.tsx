@@ -5,6 +5,7 @@ import { MemoryRouter } from "react-router-dom";
 import { PlanCard } from "./PlanCard";
 import { PlanNotice } from "./PlanNotice";
 import { PausedView } from "./PausedView";
+import { RivianAccountPanel } from "./RivianAccountPanel";
 import freeFixture from "../../../ios/RivoltTests/Fixtures/me_plan_free.json";
 import { stubFetchRoutes } from "../test/fetchRoutes";
 import { planDate, planState } from "../lib/plan";
@@ -171,5 +172,32 @@ describe("PausedView", () => {
     expect(screen.getAllByText(/Recording is paused/)).toHaveLength(1);
     expect(screen.getByRole("link", { name: "See the demo" })).toHaveAttribute("href", "/demo");
     expect(screen.getByRole("link", { name: "Export everything" })).toHaveAttribute("href", "/settings#export");
+  });
+});
+
+describe("Settings > Rivian account", () => {
+  afterEach(cleanup);
+  const status = { enabled: true, authenticated: false, mfa_pending: false };
+  function renderPanel(me: Record<string, unknown>) {
+    stubFetchRoutes({ "/api/auth/me": { body: me }, "/api/settings/rivian": { body: status } });
+    return render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <MemoryRouter>
+          <RivianAccountPanel />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+  it("a paused account is offered the subscription, not the sign-in form", async () => {
+    const { container } = renderPanel(paused);
+    expect(await screen.findByText(/Subscribe to connect your Rivian account/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Subscribe" })).toBeInTheDocument();
+    expect(container.querySelector("input[type=password]")).toBeNull();
+  });
+  it("a grandfathered free account still gets the sign-in form", async () => {
+    const { container } = renderPanel(grandfathered);
+    expect(await screen.findByText(/We recommend a dedicated driver account/)).toBeInTheDocument();
+    expect(container.querySelector("input[type=password]")).not.toBeNull();
+    expect(screen.queryByText(/Subscribe to connect/)).toBeNull();
   });
 });
