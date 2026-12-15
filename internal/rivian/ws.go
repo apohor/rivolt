@@ -272,6 +272,15 @@ type subParams struct {
 func (c *LiveClient) runGenericSubscription(ctx context.Context, userTok string, params subParams, onNext func(json.RawMessage) error) error {
 	_ = userTok // userSessionToken is read inside acquireMux under lock.
 
+	// A refused vehicle is probed, not retried: wait for this operation's probe slot. VehicleState waits in its own reconnect hold (the
+	// monitor's watchdog must not count that silence as a zombie), so it is not gated here.
+	if params.operationName != opVehicleState && !c.access.waitProbe(ctx, params.vehicleID, params.operationName) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		return errRefusedBackoff
+	}
+
 	mux, err := c.acquireMux(ctx)
 	if err != nil {
 		return err
