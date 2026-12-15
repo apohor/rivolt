@@ -2581,7 +2581,6 @@ func runServer() {
 			coord.SetRenewObserver(func(scope, outcome string) { appMetrics.LeaseRenew.WithLabelValues(scope, outcome).Inc() })
 			if monitorRegistry != nil {
 				monitorRegistry.SetFence(leaseStore, fenced)
-				monitorRegistry.SetAccessMarker(leaseStore)
 			}
 			coord.SetFrameObserver(monitorRegistry.FirstFrameAt, func(seconds float64, active bool) {
 				state := "idle"

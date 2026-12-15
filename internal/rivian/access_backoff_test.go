@@ -4,7 +4,6 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -253,59 +252,6 @@ func TestBackoffMonitorHoldWaitsThenGoesAndMarksHold(t *testing.T) {
 	m.mu.RUnlock()
 	if still {
 		t.Fatal("holdingVS left set after the wait")
-	}
-}
-
-type fakeMarker struct {
-	mu  sync.Mutex
-	log []bool
-}
-
-func (f *fakeMarker) MarkAccessRefused(_ context.Context, _ string, refused bool) error {
-	f.mu.Lock()
-	f.log = append(f.log, refused)
-	f.mu.Unlock()
-	return nil
-}
-func (f *fakeMarker) get() []bool {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]bool(nil), f.log...)
-}
-
-// The lease-row stamp the alert rule reads: set on entering and on every publish tick while refused, on a hand-off seed, cleared on recovery.
-func TestAccessMarkerFollowsRefusedState(t *testing.T) {
-	store := newMemLiveStateStore()
-	m := newPod(store)
-	fm := &fakeMarker{}
-	m.SetAccessMarker(fm)
-	m.mu.Lock()
-	m.active = map[string]context.CancelFunc{"v": func() {}}
-	m.mu.Unlock()
-	for i := 0; i < RefusedAttempts; i++ {
-		m.client.access.noteEnd("v", opVehicleState, forbidden())
-		m.client.access.noteEnd("v", opParallax, forbidden())
-	}
-	m.refreshAccessRefused("v")
-	m.refreshAccessRefused("v") // within a minute: not written again
-	m.client.access.noteFrame("v")
-	m.refreshAccessRefused("v") // not refused any more: no stamp
-	if got := fm.get(); len(got) != 3 || !got[0] || !got[1] || got[2] {
-		t.Fatalf("marks = %v, want enter, refresh, clear", got)
-	}
-
-	next := newPod(store)
-	fm2 := &fakeMarker{}
-	next.SetAccessMarker(fm2)
-	next.mu.Lock()
-	next.active = map[string]context.CancelFunc{"v": func() {}}
-	next.mu.Unlock()
-	if err := store.PutAccessRefused(context.Background(), "v", time.Minute); err != nil {
-		t.Fatal(err)
-	}
-	next.seedAccessRefused(context.Background(), "v")
-	if got := fm2.get(); len(got) != 1 || !got[0] {
-		t.Fatalf("seed marks = %v, want one stamp", got)
 	}
 }
 
