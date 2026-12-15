@@ -253,7 +253,7 @@ func RunGrantPro(ctx context.Context, pool *sql.DB, out, errOut io.Writer, demo 
 
 	if p.Revoke {
 		// Only the grant source: a paid or founding row of the account is never touched here.
-		if _, err := tx.ExecContext(ctx, `UPDATE entitlements SET status = 'ended', updated_at = now() WHERE user_id = $1 AND source = 'grant'`, uid); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE entitlements SET status = 'ended', updated_at = CASE WHEN status = 'ended' THEN updated_at ELSE now() END WHERE user_id = $1 AND source = 'grant'`, uid); err != nil {
 			return fail(1, err)
 		}
 	} else if _, err := tx.ExecContext(ctx, `

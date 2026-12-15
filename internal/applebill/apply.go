@@ -70,7 +70,8 @@ func applyDecision(ctx context.Context, tx *sql.Tx, uid uuid.UUID, ti Transactio
 		ON CONFLICT (user_id, source) DO UPDATE SET status = EXCLUDED.status,
 		    current_period_end = COALESCE(EXCLUDED.current_period_end, entitlements.current_period_end),
 		    external_id = EXCLUDED.external_id, sandbox = EXCLUDED.sandbox,
-		    cancel_at_period_end = COALESCE($5, entitlements.cancel_at_period_end), updated_at = now()`,
+		    cancel_at_period_end = COALESCE($5, entitlements.cancel_at_period_end),
+		    updated_at = CASE WHEN entitlements.status = 'ended' AND EXCLUDED.status = 'ended' THEN entitlements.updated_at ELSE now() END`,
 		uid, status, end, ti.OriginalTransactionID, cancel, sandbox)
 	if err != nil {
 		return false, err

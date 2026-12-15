@@ -164,6 +164,16 @@ func TestSelfRefundOnceThenWebhookReplay(t *testing.T) {
 	if r.state(t0).Pro {
 		t.Error("Pro is still on after the refund")
 	}
+	// The row stopped granting when the refund ended it. A later write for the same ended row must not move that time: the Pro-only model's
+	// grace starts at it, so moving it would start a second grace.
+	endedAt := func() time.Time {
+		var u time.Time
+		if err := r.pool.QueryRow(`SELECT updated_at FROM entitlements WHERE user_id = $1 AND source = 'stripe'`, r.uid).Scan(&u); err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	stoppedAtRefund := endedAt()
 	var state, refundID string
 	if err := r.pool.QueryRow(`SELECT state, COALESCE(refund_id, '') FROM billing_self_refunds WHERE user_id = $1`, r.uid).Scan(&state, &refundID); err != nil || state != "done" || refundID != "re_TEST1" {
 		t.Errorf("the record: state=%q refund=%q err=%v", state, refundID, err)
@@ -196,6 +206,9 @@ func TestSelfRefundOnceThenWebhookReplay(t *testing.T) {
 	}
 	if r.state(t0).Pro {
 		t.Error("the webhook brought Pro back")
+	}
+	if got := endedAt(); !got.Equal(stoppedAtRefund) {
+		t.Errorf("the refund webhook moved the stop time from %v to %v: a second grace would start", stoppedAtRefund, got)
 	}
 	var n int
 	if err := r.pool.QueryRow(`SELECT count(*) FROM billing_self_refunds WHERE user_id = $1`, r.uid).Scan(&n); err != nil || n != 1 {
