@@ -131,6 +131,10 @@ func (m *StateMonitor) cachedPowerState(vehicleID string) (ps string, odoKm floa
 // SubscribeVehicleStateHeld hook.
 func (m *StateMonitor) vehicleStateHold(vehicleID string) ReconnectHold {
 	return func(ctx context.Context) (bool, error) {
+		// A refused vehicle's reconnect waits for its probe slot first, whatever the wake-safety switches say.
+		if !m.waitRefusedProbe(ctx, vehicleID, opVehicleState) {
+			return false, ctx.Err()
+		}
 		ws := m.wakeSafetyFor(vehicleID)
 		// rest_quiet wins: the hold's wake checks are REST calls, the
 		// very thing experiment A switches off, and without them a
@@ -324,6 +328,10 @@ func (m *StateMonitor) restState(ctx context.Context, vehicleID, reason, site st
 	if skipped > 0 {
 		attrs = append(attrs, "skipped_before", skipped)
 	}
+	// A refused vehicle's REST read goes out once per probe slot; the other attempts never reach Rivian.
+	if m.client != nil && m.client.access.probeDelay(vehicleID, probeREST) > 0 {
+		return nil, errRefusedBackoff
+	}
 	m.logger.Info("rivian rest state", attrs...)
 	// The client notes the request for wake attribution; the reason
 	// rides along as its detail.
@@ -334,10 +342,18 @@ func (m *StateMonitor) restState(ctx context.Context, vehicleID, reason, site st
 		return nil, fence.ErrFenced
 	}
 	defer cancel()
+	var st *State
+	var err error
 	if m.restFn != nil {
-		return m.restFn(ctx, vehicleID)
+		st, err = m.restFn(ctx, vehicleID)
+	} else {
+		st, err = m.client.State(ctx, vehicleID)
 	}
-	return m.client.State(ctx, vehicleID)
+	// A successful read means Rivian lets the account read the truck again: the refusal ends, whatever the subscriptions last said.
+	if err == nil && st != nil && m.client != nil {
+		m.client.access.noteFrame(vehicleID)
+	}
+	return st, err
 }
 
 // restWakePoll is how often periodicRefresh's wait checks for a wake

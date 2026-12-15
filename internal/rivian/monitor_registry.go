@@ -65,6 +65,7 @@ type MonitorRegistry struct {
 	onFenced           func(kind string)
 	routeFiller        RouteFiller
 	liveStateStore     func(uid uuid.UUID) LiveStateStore
+	accessMarker       AccessMarker
 	driveCloseHook     func(uid uuid.UUID) DriveCloseHook
 	extraDriveClose    []func(uid uuid.UUID) DriveCloseHook
 	chargeCloseHook    func(uid uuid.UUID) ChargeCloseHook
@@ -237,6 +238,14 @@ func (r *MonitorRegistry) SetRouteFiller(rf RouteFiller) {
 	r.mu.Lock()
 	r.wiring("SetRouteFiller")
 	r.routeFiller = rf
+	r.mu.Unlock()
+}
+
+// SetAccessMarker wires the marker every new monitor gets (see AccessMarker). Safe to call at boot before any Start.
+func (r *MonitorRegistry) SetAccessMarker(am AccessMarker) {
+	r.mu.Lock()
+	r.wiring("SetAccessMarker")
+	r.accessMarker = am
 	r.mu.Unlock()
 }
 
@@ -456,6 +465,9 @@ func (r *MonitorRegistry) Start(ctx context.Context, uid uuid.UUID) *StateMonito
 	}
 	if r.routeFiller != nil {
 		mon.SetRouteFiller(r.routeFiller)
+	}
+	if r.accessMarker != nil {
+		mon.SetAccessMarker(r.accessMarker)
 	}
 	if r.liveStateStore != nil {
 		if s := r.liveStateStore(uid); s != nil {

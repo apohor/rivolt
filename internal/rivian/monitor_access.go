@@ -21,6 +21,36 @@ func (m *StateMonitor) accessObserver() AccessRefusedObserver {
 	return o
 }
 
+// AccessMarker records a vehicle's refused state where the alert rules can read it (the lease row in Postgres). MarkAccessRefused(true) is
+// called on every publish tick while the refusal stands, (false) once when it ends. Optional: nil means nothing is recorded.
+type AccessMarker interface {
+	MarkAccessRefused(ctx context.Context, vehicleID string, refused bool) error
+}
+
+// SetAccessMarker wires the marker. Call it before the monitor starts.
+func (m *StateMonitor) SetAccessMarker(am AccessMarker) {
+	m.mu.Lock()
+	m.accessMarker = am
+	m.mu.Unlock()
+}
+
+// accessMarkEvery is how often a refused vehicle's lease-row stamp is renewed.
+const accessMarkEvery = time.Minute
+
+func (m *StateMonitor) markAccess(vehicleID string, refused bool) {
+	m.mu.RLock()
+	am := m.accessMarker
+	m.mu.RUnlock()
+	if am == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := am.MarkAccessRefused(ctx, vehicleID, refused); err != nil {
+		m.logger.Debug("access refused mark failed", "vehicle", logVehicle(vehicleID), "err", err.Error())
+	}
+}
+
 func (m *StateMonitor) accessStore() AccessStore {
 	if m.liveStateStore == nil {
 		return nil
@@ -51,6 +81,7 @@ func (m *StateMonitor) onAccessChange(vehicleID string, refused bool) {
 	if o := m.accessObserver(); o != nil {
 		o.OnAccessRefused(delta)
 	}
+	m.markAccess(vehicleID, refused)
 	as := m.accessStore()
 	if as == nil {
 		return
@@ -74,6 +105,19 @@ func (m *StateMonitor) onAccessChange(vehicleID string, refused bool) {
 func (m *StateMonitor) refreshAccessRefused(vehicleID string) {
 	if m.client == nil || !m.client.access.isRefused(vehicleID) {
 		return
+	}
+	// The lease-row stamp only has to stay fresher than the alert rule's window, so it is written once a minute, not on every 5 s tick.
+	m.mu.Lock()
+	due := m.clock().Sub(m.lastAccessMark[vehicleID]) >= accessMarkEvery
+	if due {
+		if m.lastAccessMark == nil {
+			m.lastAccessMark = map[string]time.Time{}
+		}
+		m.lastAccessMark[vehicleID] = m.clock()
+	}
+	m.mu.Unlock()
+	if due {
+		m.markAccess(vehicleID, true)
 	}
 	as := m.accessStore()
 	if as == nil {
@@ -102,6 +146,7 @@ func (m *StateMonitor) seedAccessRefused(ctx context.Context, vehicleID string) 
 		return
 	}
 	if m.client.access.seed(vehicleID) {
+		m.markAccess(vehicleID, true)
 		if o := m.accessObserver(); o != nil {
 			o.OnAccessRefused(1)
 		}
@@ -161,4 +206,38 @@ func (r *MonitorRegistry) AccessRefused(ctx context.Context, uid uuid.UUID, vehi
 	}
 	refused, err := as.GetAccessRefused(ctx, vehicleID)
 	return err == nil && refused
+}
+
+// waitRefusedProbe holds a VehicleState dial or redial of a refused vehicle until its probe slot, and returns at once for any other
+// vehicle. While it waits the vehicle counts as held on purpose (holdingVS), so the stale-subscription watchdog does not call the silence a
+// zombie. False when ctx ended first.
+func (m *StateMonitor) waitRefusedProbe(ctx context.Context, vehicleID, kind string) bool {
+	if m.client == nil {
+		return ctx.Err() == nil
+	}
+	d := m.client.access.probeDelay(vehicleID, kind)
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	m.mu.Lock()
+	already := m.holdingVS[vehicleID]
+	if !already {
+		if m.holdingVS == nil {
+			m.holdingVS = map[string]bool{}
+		}
+		m.holdingVS[vehicleID] = true
+	}
+	m.mu.Unlock()
+	m.logger.Info("rivian access refused: next probe held back",
+		"vehicle", logVehicle(vehicleID), "op", kind, "wait", d.Round(time.Second).String())
+	ok := m.client.access.waitProbe(ctx, vehicleID, kind)
+	if !already {
+		m.mu.Lock()
+		delete(m.holdingVS, vehicleID)
+		if m.stamp != nil {
+			m.stamp[vehicleID] = m.clock() // the watchdog measures from the probe, not from before the wait
+		}
+		m.mu.Unlock()
+	}
+	return ok
 }
