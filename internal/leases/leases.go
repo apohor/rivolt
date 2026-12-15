@@ -297,6 +297,20 @@ func (s *Store) Renew(ctx context.Context) ([]string, error) {
 	return owned, rows.Err()
 }
 
+// MarkAccessRefused stamps (refused) or clears this pod's lease row for vehicleID: the Grafana rule for silent leased trucks skips a vehicle
+// whose stamp is fresh. A pod that holds no lease row for the vehicle changes nothing. Called on every publish tick while refused, so a
+// holder that dies leaves a stamp that goes stale on its own.
+func (s *Store) MarkAccessRefused(ctx context.Context, vehicleID string, refused bool) error {
+	q := `UPDATE subscription_leases SET access_refused_seen_at = NULL WHERE vehicle_id = $1 AND pod_id = $2 AND access_refused_seen_at IS NOT NULL`
+	if refused {
+		q = `UPDATE subscription_leases SET access_refused_seen_at = now() WHERE vehicle_id = $1 AND pod_id = $2`
+	}
+	if _, err := s.db.ExecContext(ctx, q, vehicleID, s.podID); err != nil {
+		return fmt.Errorf("mark access refused %s: %w", vehicleID, err)
+	}
+	return nil
+}
+
 // Release drops a single lease. Used when a vehicle disappears from
 // /api/vehicles (e.g. the user removed it) so we don't keep
 // pretending to own a no-longer-existing subscription.

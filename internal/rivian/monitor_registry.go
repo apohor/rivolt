@@ -65,6 +65,8 @@ type MonitorRegistry struct {
 	onFenced           func(kind string)
 	routeFiller        RouteFiller
 	liveStateStore     func(uid uuid.UUID) LiveStateStore
+	accessMarker       AccessMarker
+	markerMu           sync.RWMutex // guards accessMarker, which is read after boot
 	driveCloseHook     func(uid uuid.UUID) DriveCloseHook
 	extraDriveClose    []func(uid uuid.UUID) DriveCloseHook
 	chargeCloseHook    func(uid uuid.UUID) ChargeCloseHook
@@ -238,6 +240,27 @@ func (r *MonitorRegistry) SetRouteFiller(rf RouteFiller) {
 	r.wiring("SetRouteFiller")
 	r.routeFiller = rf
 	r.mu.Unlock()
+}
+
+// SetAccessMarker wires the marker every new monitor gets (see AccessMarker). Safe to call at boot before any Start.
+func (r *MonitorRegistry) SetAccessMarker(am AccessMarker) {
+	r.markerMu.Lock()
+	r.accessMarker = am
+	r.markerMu.Unlock()
+}
+
+// registryMarker is the marker every registry-built monitor has: it reads the registry's current one on each call, so the lease store
+// installed after the boot sweep started its monitors is still used (like registryFence).
+type registryMarker struct{ r *MonitorRegistry }
+
+func (k registryMarker) MarkAccessRefused(ctx context.Context, vehicleID string, refused bool) error {
+	k.r.markerMu.RLock()
+	am := k.r.accessMarker
+	k.r.markerMu.RUnlock()
+	if am == nil {
+		return nil
+	}
+	return am.MarkAccessRefused(ctx, vehicleID, refused)
 }
 
 // SetLiveStateStoreFactory wires a per-user LiveStateStore factory.
@@ -457,6 +480,7 @@ func (r *MonitorRegistry) Start(ctx context.Context, uid uuid.UUID) *StateMonito
 	if r.routeFiller != nil {
 		mon.SetRouteFiller(r.routeFiller)
 	}
+	mon.SetAccessMarker(registryMarker{r})
 	if r.liveStateStore != nil {
 		if s := r.liveStateStore(uid); s != nil {
 			mon.SetLiveStateStore(s)
