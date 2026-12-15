@@ -46,7 +46,7 @@ func (m *StateMonitor) onAccessChange(vehicleID string, refused bool) {
 		m.logger.Warn("rivian access refused: both live subscriptions end FORBIDDEN",
 			"vehicle", logVehicle(vehicleID), "attempts", RefusedAttempts)
 	} else {
-		m.logger.Info("rivian access restored: a live frame arrived", "vehicle", logVehicle(vehicleID))
+		m.logger.Info("rivian access restored: a frame, a REST read or a non-FORBIDDEN answer arrived", "vehicle", logVehicle(vehicleID))
 	}
 	if o := m.accessObserver(); o != nil {
 		o.OnAccessRefused(delta)
@@ -161,4 +161,38 @@ func (r *MonitorRegistry) AccessRefused(ctx context.Context, uid uuid.UUID, vehi
 	}
 	refused, err := as.GetAccessRefused(ctx, vehicleID)
 	return err == nil && refused
+}
+
+// waitRefusedProbe holds a VehicleState dial or redial of a refused vehicle until its probe slot, and returns at once for any other
+// vehicle. While it waits the vehicle counts as held on purpose (holdingVS), so the stale-subscription watchdog does not call the silence a
+// zombie. False when ctx ended first.
+func (m *StateMonitor) waitRefusedProbe(ctx context.Context, vehicleID, kind string) bool {
+	if m.client == nil {
+		return ctx.Err() == nil
+	}
+	d := m.client.access.probeDelay(vehicleID, kind)
+	if d <= 0 {
+		return ctx.Err() == nil
+	}
+	m.mu.Lock()
+	already := m.holdingVS[vehicleID]
+	if !already {
+		if m.holdingVS == nil {
+			m.holdingVS = map[string]bool{}
+		}
+		m.holdingVS[vehicleID] = true
+	}
+	m.mu.Unlock()
+	m.logger.Info("rivian access refused: next probe held back",
+		"vehicle", logVehicle(vehicleID), "op", kind, "wait", d.Round(time.Second).String())
+	ok := m.client.access.waitProbe(ctx, vehicleID, kind)
+	if !already {
+		m.mu.Lock()
+		delete(m.holdingVS, vehicleID)
+		if m.stamp != nil {
+			m.stamp[vehicleID] = m.clock() // the watchdog measures from the probe, not from before the wait
+		}
+		m.mu.Unlock()
+	}
+	return ok
 }

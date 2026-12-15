@@ -1996,6 +1996,10 @@ func (m *StateMonitor) run(ctx context.Context, vehicleID string) {
 		} else {
 			cancelGate()
 		}
+		// A refused vehicle is dialled once per probe slot, not on every pass (a hand-off or restart starts a slot, never full rate).
+		if !m.waitRefusedProbe(ctx, vehicleID, opVehicleState) {
+			break
+		}
 		// WithCancelCause so the watchdog can stamp the cancellation
 		// with errStaleSubscription. Without that we can't
 		// distinguish "Rivian gateway stopped pushing for 10m and we
@@ -2378,6 +2382,9 @@ func (m *StateMonitor) refreshOnce(ctx context.Context, vehicleID string) {
 		if ctx.Err() == nil {
 			// Describe, not err.Error(): the class, HTTP status and GraphQL code, never response text. Warn so a
 			// vehicle whose state call keeps failing shows up (one line per refresh interval).
+			if errors.Is(err, errRefusedBackoff) {
+				return // refused vehicle between probes: nothing was sent
+			}
 			m.logger.Warn("rivian rest refresh failed", "vehicle", vehicleID, "err", Describe(err))
 		}
 		return
