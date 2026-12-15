@@ -423,7 +423,8 @@ func (h *Handler) subscriptionChanged(ctx context.Context, tx *sql.Tx, ev Event)
 		INSERT INTO entitlements (user_id, source, status, current_period_end, external_id, cancel_at_period_end)
 		VALUES ($1, 'stripe', $2, $3, $4, $5)
 		ON CONFLICT (user_id, source) DO UPDATE SET status = EXCLUDED.status, current_period_end = EXCLUDED.current_period_end,
-		    external_id = EXCLUDED.external_id, cancel_at_period_end = EXCLUDED.cancel_at_period_end, updated_at = now(),
+		    external_id = EXCLUDED.external_id, cancel_at_period_end = EXCLUDED.cancel_at_period_end,
+		    updated_at = CASE WHEN entitlements.status = 'ended' AND EXCLUDED.status = 'ended' THEN entitlements.updated_at ELSE now() END,
 		    grace_cancel_queued_at = CASE WHEN EXCLUDED.status = 'past_due' THEN entitlements.grace_cancel_queued_at END`,
 		uid, status, end, sub.ID, sub.WillCancel() && status == entitlements.StatusActive); err != nil {
 		return "", uuid.Nil, err
@@ -478,7 +479,8 @@ func endProForRefund(ctx context.Context, tx *sql.Tx, uid uuid.UUID, customer st
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, `
-		UPDATE entitlements SET status = 'ended', cancel_at_period_end = FALSE, updated_at = now()
+		UPDATE entitlements SET status = 'ended', cancel_at_period_end = FALSE,
+		       updated_at = CASE WHEN status = 'ended' THEN updated_at ELSE now() END
 		 WHERE user_id = $1 AND source = 'stripe'`, uid); err != nil {
 		return err
 	}
