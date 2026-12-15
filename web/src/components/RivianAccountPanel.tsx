@@ -7,6 +7,8 @@ import { expiryDate } from "../lib/rivianExpiry";
 import { connectFailure, type ConnectFailure } from "../lib/connectErrors";
 import { RivianCodeV2, RivianLoginV2 } from "./RivianSignInV2";
 import { discoveryStateOf, discoveryView, type DiscoveryState } from "../lib/vehicleDiscovery";
+import { planState } from "../lib/plan";
+import { SubscribeToConnect } from "./PausedView";
 
 // RivianAccountPanel drives the POST /api/settings/rivian/{login,mfa,
 // logout} flow. Three UI states derived from the status endpoint:
@@ -74,6 +76,9 @@ export function RivianAccountPanel({ onLater, v2 = false, focusOnMount = false }
     // Refresh when returning to the tab; a session may have expired.
     staleTime: 30_000,
   });
+  // A paused account (Pro-only model) records nothing until it subscribes: the sign-in form is replaced by the way to subscribe.
+  const meQ = useQuery({ queryKey: ["auth", "me"], queryFn: () => backend.whoami(), staleTime: 5 * 60_000 });
+  const pausedPlan = planState(meQ.data);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -394,6 +399,8 @@ export function RivianAccountPanel({ onLater, v2 = false, focusOnMount = false }
       </form>
     );
   }
+
+  if (pausedPlan.kind === "paused") return <SubscribeToConnect state={pausedPlan} />;
 
   if (v2) {
     return (
