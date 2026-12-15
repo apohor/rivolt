@@ -76,7 +76,7 @@ func (m *StateMonitor) onAccessChange(vehicleID string, refused bool) {
 		m.logger.Warn("rivian access refused: both live subscriptions end FORBIDDEN",
 			"vehicle", logVehicle(vehicleID), "attempts", RefusedAttempts)
 	} else {
-		m.logger.Info("rivian access restored: a live frame arrived", "vehicle", logVehicle(vehicleID))
+		m.logger.Info("rivian access restored: a frame, a REST read or a non-FORBIDDEN answer arrived", "vehicle", logVehicle(vehicleID))
 	}
 	if o := m.accessObserver(); o != nil {
 		o.OnAccessRefused(delta)

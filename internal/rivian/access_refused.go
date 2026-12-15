@@ -53,6 +53,8 @@ type accessTracker struct {
 	// refusedAt plus one interval, so a pod that takes the vehicle over starts a full interval from its hand-off, never at full rate.
 	refusedAt map[string]time.Time
 	nextProbe map[string]map[string]time.Time
+	// wake holds, per refused vehicle with waiters, a channel closed when its refusal ends.
+	wake map[string]chan struct{}
 	// now is the clock; nil means time.Now (tests set it).
 	now func() time.Time
 }
@@ -81,28 +83,45 @@ func probeGap() time.Duration {
 // probeDelay says how long a call of the given kind for vehicleID must wait: 0 when the vehicle is not refused, or when its probe slot has
 // come (the slot is then taken: the next one is a gap away).
 func (t *accessTracker) probeDelay(vehicleID, kind string) time.Duration {
+	d, _ := t.probeDelayWake(vehicleID, kind)
+	return d
+}
+
+// probeDelayWake is probeDelay plus a channel that is closed when this vehicle's refusal ends, so a waiter does not sleep out its slot after
+// the vehicle is readable again. The channel is nil when there is no wait.
+func (t *accessTracker) probeDelayWake(vehicleID, kind string) (time.Duration, <-chan struct{}) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	since, ok := t.refusedAt[vehicleID]
 	if !ok || !t.refused[vehicleID] {
-		return 0
+		return 0, nil
 	}
 	now := t.clock()
-	slot, ok := t.nextProbe[vehicleID][kind]
-	if !ok {
-		slot = since.Add(probeGap())
-	}
-	if now.Before(slot) {
-		return slot.Sub(now)
-	}
 	if t.nextProbe == nil {
 		t.nextProbe = map[string]map[string]time.Time{}
 	}
 	if t.nextProbe[vehicleID] == nil {
 		t.nextProbe[vehicleID] = map[string]time.Time{}
 	}
+	slot, ok := t.nextProbe[vehicleID][kind]
+	if !ok {
+		// The first slot is fixed on first look, not redrawn on every call.
+		slot = since.Add(probeGap())
+		t.nextProbe[vehicleID][kind] = slot
+	}
+	if now.Before(slot) {
+		if t.wake == nil {
+			t.wake = map[string]chan struct{}{}
+		}
+		ch := t.wake[vehicleID]
+		if ch == nil {
+			ch = make(chan struct{})
+			t.wake[vehicleID] = ch
+		}
+		return slot.Sub(now), ch
+	}
 	t.nextProbe[vehicleID][kind] = now.Add(probeGap())
-	return 0
+	return 0, nil
 }
 
 // errRefusedBackoff is what a call returns, without reaching Rivian, when its vehicle is refused and its probe slot has not come.
@@ -112,7 +131,7 @@ var errRefusedBackoff = errors.New("rivian: access refused, call held back until
 // false at once instead of waiting it out.
 func (t *accessTracker) waitProbe(ctx context.Context, vehicleID, kind string) bool {
 	for {
-		d := t.probeDelay(vehicleID, kind)
+		d, wake := t.probeDelayWake(vehicleID, kind)
 		if d <= 0 {
 			return ctx.Err() == nil
 		}
@@ -124,6 +143,8 @@ func (t *accessTracker) waitProbe(ctx context.Context, vehicleID, kind string) b
 		case <-ctx.Done():
 			timer.Stop()
 			return false
+		case <-wake:
+			timer.Stop() // the refusal ended: look again, the delay is now 0
 		case <-timer.C:
 		}
 	}
@@ -268,6 +289,10 @@ func (t *accessTracker) clearLocked(vehicleID string) {
 	delete(t.refused, vehicleID)
 	delete(t.refusedAt, vehicleID)
 	delete(t.nextProbe, vehicleID)
+	if ch := t.wake[vehicleID]; ch != nil {
+		close(ch)
+		delete(t.wake, vehicleID)
+	}
 }
 
 // isAnswerCode reports a GraphQL code that is a real answer about the truck rather than a failure of Rivian's side or a throttle: those

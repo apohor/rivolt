@@ -328,11 +328,6 @@ func (m *StateMonitor) restState(ctx context.Context, vehicleID, reason, site st
 	if skipped > 0 {
 		attrs = append(attrs, "skipped_before", skipped)
 	}
-	// A refused vehicle's REST read goes out once per probe slot; the other attempts never reach Rivian.
-	if m.client != nil && m.client.access.probeDelay(vehicleID, probeREST) > 0 {
-		return nil, errRefusedBackoff
-	}
-	m.logger.Info("rivian rest state", attrs...)
 	// The client notes the request for wake attribution; the reason
 	// rides along as its detail.
 	ctx = withActionReason(ctx, reason)
@@ -342,6 +337,12 @@ func (m *StateMonitor) restState(ctx context.Context, vehicleID, reason, site st
 		return nil, fence.ErrFenced
 	}
 	defer cancel()
+	// A refused vehicle's REST read goes out once per probe slot; the other attempts never reach Rivian.
+	if m.client != nil && m.client.access.probeDelay(vehicleID, probeREST) > 0 {
+		return nil, errRefusedBackoff
+	}
+	// Logged only for a call that goes out, so the line counts real Rivian REST calls.
+	m.logger.Info("rivian rest state", attrs...)
 	var st *State
 	var err error
 	if m.restFn != nil {

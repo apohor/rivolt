@@ -2,6 +2,8 @@ package rivian
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -304,5 +306,63 @@ func TestAccessMarkerFollowsRefusedState(t *testing.T) {
 	next.seedAccessRefused(context.Background(), "v")
 	if got := fm2.get(); len(got) != 1 || !got[0] {
 		t.Fatalf("seed marks = %v, want one stamp", got)
+	}
+}
+
+// A frame (or any recovery) releases the feeds that are waiting for their slot: they do not sleep out the interval.
+func TestBackoffRecoveryWakesWaiters(t *testing.T) {
+	old := RefusedProbeInterval
+	RefusedProbeInterval = time.Hour
+	defer func() { RefusedProbeInterval = old }()
+	tr, _ := refusedTracker(t, "v")
+	done := make(chan bool, 2)
+	for _, kind := range []string{opParallax, probeREST} {
+		go func(k string) { done <- tr.waitProbe(context.Background(), "v", k) }(kind)
+	}
+	time.Sleep(50 * time.Millisecond)
+	select {
+	case <-done:
+		t.Fatal("a waiter went before its slot")
+	default:
+	}
+	tr.noteFrame("v")
+	for i := 0; i < 2; i++ {
+		select {
+		case ok := <-done:
+			if !ok {
+				t.Fatal("waiter reported cancel instead of go")
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatal("a waiter was not released when the refusal ended")
+		}
+	}
+}
+
+// The first slot is fixed on first look: asking again does not redraw it.
+func TestBackoffFirstSlotIsStable(t *testing.T) {
+	tr, _ := refusedTracker(t, "v")
+	first := tr.probeDelay("v", opParallax)
+	for i := 0; i < 20; i++ {
+		if d := tr.probeDelay("v", opParallax); d != first {
+			t.Fatalf("slot redrawn: %v then %v", first, d)
+		}
+	}
+}
+
+// A held-back REST call logs no "rivian rest state" line, so that line counts real Rivian REST calls.
+func TestBackoffHeldRESTLogsNothing(t *testing.T) {
+	var buf strings.Builder
+	m := NewStateMonitor(NewLive(), slog.New(slog.NewTextHandler(&buf, nil)))
+	for i := 0; i < RefusedAttempts; i++ {
+		m.client.access.noteEnd("v", opVehicleState, forbidden())
+		m.client.access.setParallax("v", false)
+	}
+	m.client.access.noteEnd("v", opVehicleState, forbidden())
+	m.restFn = func(context.Context, string) (*State, error) { return &State{}, nil }
+	if _, err := m.restState(context.Background(), "v", "periodic_refresh", CallSiteRefreshOnce); err != errRefusedBackoff {
+		t.Fatalf("err = %v", err)
+	}
+	if strings.Contains(buf.String(), "rivian rest state") {
+		t.Fatalf("held-back call logged: %s", buf.String())
 	}
 }
