@@ -51,7 +51,7 @@ https://rivolt.dev
 https://rivolt.dev/privacy
 
 ## What's New
-A guided setup after you connect your Rivian helps you set your home, your electricity price and notifications. A rating in the App Store helps other Rivian owners find Rivolt.
+New accounts now get a 30-day Pro trial when they connect their Rivian, with no card. The app shows how many days are left, and if the trial ends, a week to subscribe before recording pauses. Your history is always kept. Accounts already on the free plan are not affected. Now says so when Rivian refuses your account a truck, and maps say Map unavailable when tiles keep failing.
 
 ## Review notes
 Rivolt is an independent companion for Rivian vehicle owners. Tap "Try the demo truck" on the sign-in screen; no account needed (a sample truck with generated data), and it shows Now, Activity, Money, sample trip plans (multi-day plans with overnights are a Pro-tier feature) and Truck. Widgets, push notifications and the charging Live Activity need a real account and a truck, so they are not in the demo. The app sends no commands to vehicles. Sign-in for real owners opens a browser sheet to rivolt.dev.
