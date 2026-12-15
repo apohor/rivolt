@@ -421,7 +421,11 @@ type StateMonitor struct {
 	// client.State (tests replace it).
 	wakeSafety func(vehicleID string) WakeSafety
 	holdingVS  map[string]bool
-	restFn     func(ctx context.Context, vehicleID string) (*State, error)
+	// accessMarker records the refused state for the alert rules (see AccessMarker). Guarded by mu.
+	accessMarker AccessMarker
+	// lastAccessMark is when each refused vehicle's lease-row stamp was last written. Guarded by mu.
+	lastAccessMark map[string]time.Time
+	restFn         func(ctx context.Context, vehicleID string) (*State, error)
 	// restSkips counts rest_quiet skips per vehicle since its last REST
 	// call. Guarded by mu.
 	restSkips map[string]int
