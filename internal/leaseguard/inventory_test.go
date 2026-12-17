@@ -20,6 +20,7 @@ var inventory = map[string]string{
 	"internal/push/apns.go":          "guarded:apns (deliver)",
 	"internal/push/service.go":       "guarded:webpush (sendOne, via Service.WithLease)",
 	"internal/email/resend.go":       "guarded:resend (Send)",
+	"internal/email/cloudflare.go":   "guarded:cloudflare (Send; HA lease checked in resend.go before dispatch)",
 	"internal/stripebill/client.go":  "guarded:stripe (do)",
 	"internal/archive/s3/s3.go":      "guarded:s3 (Put, Delete; reads are not gated)",
 	"internal/leaseguard/sources.go": "the guard's own reads of the lease (agents, arbiter)",

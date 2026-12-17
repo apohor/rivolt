@@ -33,6 +33,10 @@ type cfResponse struct {
 // sendCloudflare posts to POST /accounts/{id}/email/sending/send. m is
 // already branded. Fields are snake_case per the REST API; `from` and
 // `reply_to` are address objects ({address,name}).
+//
+// The HA lease is checked in Send (resend.go) before this runs, so this
+// outbound call is guarded like the Resend path; the leaseguard
+// inventory marks it guarded:cloudflare for that reason.
 func (c *Client) sendCloudflare(ctx context.Context, m Message) error {
 	body := map[string]any{
 		"from":    cfAddress(c.from),
