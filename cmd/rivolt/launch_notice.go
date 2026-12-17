@@ -107,7 +107,7 @@ func runLaunchNotice(args []string) int {
 		return 1
 	}
 	var mailer announceMailer
-	c := email.New(email.Config{APIKey: os.Getenv("RIVOLT_RESEND_API_KEY"), From: os.Getenv("RIVOLT_EMAIL_FROM")})
+	c := email.New(mailConfigFromEnv())
 	if *apply || only != uuid.Nil {
 		if c == nil {
 			fmt.Fprintln(os.Stderr, "launch-notice: mailer not configured (RIVOLT_RESEND_API_KEY / RIVOLT_EMAIL_FROM)")

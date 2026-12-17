@@ -1,14 +1,18 @@
-// Package email sends transactional mail via the Resend HTTP API.
+// Package email sends transactional mail over one of two HTTP
+// providers, chosen by config: Resend (the original) or Cloudflare
+// Email Sending.
 //
 // Rivolt previously had no direct email path — Kratos was the only
 // component that talked to Resend, and it did so via SMTP. The
 // signup-request approval flow needs Rivolt itself to send a one-off
-// "you're in, here's your invite code" mail, so this package wraps
-// Resend's REST endpoint with a tiny client.
+// "you're in, here's your invite code" mail, so this package wraps the
+// provider's REST endpoint with a tiny client.
 //
 // HTTP rather than SMTP keeps the dependency surface flat (no STARTTLS
-// dance, no net/smtp) and reuses the same Resend account/sender domain
-// that Kratos already authenticates against.
+// dance, no net/smtp). Config.Provider selects the backend; everything
+// above Send (branding, the HA lease, metrics, the nil-client contract)
+// is provider-independent and lives here, while the per-provider HTTP
+// call and its error mapping live in sendResend / sendCloudflare.
 package email
 
 import (
@@ -25,6 +29,14 @@ import (
 	"github.com/apohor/rivolt/internal/emailshell"
 )
 
+// Provider names for Config.Provider. An empty or unknown value falls
+// back to Resend so a typo disables sending (nil client) rather than
+// sending through the wrong backend.
+const (
+	ProviderResend     = "resend"
+	ProviderCloudflare = "cloudflare"
+)
+
 // Counter is the metric-recording surface the Resend client uses
 // without taking a hard dependency on internal/metrics (avoids a
 // package-level import cycle: metrics imports nothing application,
@@ -34,13 +46,21 @@ type Counter interface {
 	IncEmailSend(provider, status string)
 }
 
-// Client posts to https://api.resend.com/emails.
+// Client sends through the configured provider: Resend
+// (https://api.resend.com/emails) or Cloudflare Email Sending
+// (POST /accounts/{id}/email/sending/send).
 type Client struct {
-	apiKey  string
-	from    string
-	hc      *http.Client
-	base    string // override target for tests
-	counter Counter
+	from     string
+	hc       *http.Client
+	counter  Counter
+	provider string // ProviderResend or ProviderCloudflare
+	// Resend transport.
+	apiKey string
+	base   string // Resend base URL; override target for tests
+	// Cloudflare transport.
+	cfAccountID string
+	cfToken     string
+	cfBase      string // Cloudflare API base URL; override target for tests
 	// lease, when set (RIVOLT_LEASE_GUARD), is asked before every send; an error means this site does not hold the HA lease and nothing is sent.
 	lease func(ctx context.Context) error
 	// operatorTo is where operator notices go; empty means the From address.
@@ -48,31 +68,63 @@ type Client struct {
 }
 
 // Config carries the construction parameters. From must be a verified
-// sender on the Resend account (e.g. "Rivolt <hello@rivolt.dev>").
+// sender on the active provider's account (e.g. "Rivolt
+// <hello@rivolt.dev>"). Provider selects the backend (default Resend);
+// supply the matching provider's credentials.
 type Config struct {
-	APIKey  string
-	From    string
-	Counter Counter // optional; nil is fine
+	// Provider is "resend" (default) or "cloudflare". Anything else is
+	// treated as "resend".
+	Provider string
+	From     string
+	Counter  Counter // optional; nil is fine
+	// APIKey is the Resend API key (Provider == resend).
+	APIKey string
+	// CFAccountID and CFAPIToken are the Cloudflare Email Sending
+	// credentials (Provider == cloudflare): the account the sending
+	// domain is onboarded on, and a token with the "Email Sending Write"
+	// permission on that account.
+	CFAccountID string
+	CFAPIToken  string
 	// OperatorNoticeTo, when set, receives operator notices (new access
 	// request, Rivian sign-in finished) instead of the From address.
 	OperatorNoticeTo string
 }
 
-// New returns a Client, or nil when APIKey/From are empty so the
-// caller can wire the dependency optionally without a separate
-// "disabled" type.
+// New returns a Client, or nil when the active provider's required
+// fields are empty, so the caller can wire the dependency optionally
+// without a separate "disabled" type. From is always required; a
+// cloudflare provider additionally needs CFAccountID and CFAPIToken, a
+// resend provider needs APIKey.
 func New(cfg Config) *Client {
-	if cfg.APIKey == "" || cfg.From == "" {
+	if cfg.From == "" {
 		return nil
 	}
-	return &Client{
-		apiKey:     cfg.APIKey,
+	provider := strings.ToLower(strings.TrimSpace(cfg.Provider))
+	c := &Client{
 		from:       cfg.From,
 		hc:         &http.Client{Timeout: 10 * time.Second},
-		base:       "https://api.resend.com",
 		counter:    cfg.Counter,
 		operatorTo: strings.TrimSpace(cfg.OperatorNoticeTo),
 	}
+	switch provider {
+	case ProviderCloudflare:
+		if cfg.CFAPIToken == "" || cfg.CFAccountID == "" {
+			return nil
+		}
+		c.provider = ProviderCloudflare
+		c.cfAccountID = cfg.CFAccountID
+		c.cfToken = cfg.CFAPIToken
+		c.cfBase = "https://api.cloudflare.com/client/v4"
+	default:
+		// Resend, including an empty or unrecognised Provider.
+		if cfg.APIKey == "" {
+			return nil
+		}
+		c.provider = ProviderResend
+		c.apiKey = cfg.APIKey
+		c.base = "https://api.resend.com"
+	}
+	return c
 }
 
 // Message is the shape Resend's /emails endpoint accepts. Only the
@@ -89,8 +141,13 @@ type Message struct {
 	Headers map[string]string
 	// IdempotencyKey, when set, is sent as Resend's Idempotency-Key
 	// header so a retried send of the same message is not delivered
-	// twice.
+	// twice. Cloudflare Email Sending has no equivalent header, so the
+	// key is ignored under that provider.
 	IdempotencyKey string
+	// ReplyTo, when set, is sent as the provider's reply-to address
+	// (Resend `reply_to`, Cloudflare `reply_to`). Empty means no
+	// Reply-To header, so replies go to the From address.
+	ReplyTo string
 }
 
 // ErrNotConfigured is returned by Send when called on a nil Client so
@@ -129,8 +186,11 @@ func (c *Client) OperatorAddress() string {
 	return c.FromAddress()
 }
 
-// Send posts a single message. Returns nil on 2xx; the Resend body is
-// surfaced verbatim in the error otherwise so admin logs can show why.
+// Send posts a single message through the active provider. Returns nil
+// on success; the provider's body is surfaced verbatim in the error
+// otherwise so admin logs can show why. The lease check, the nil-client
+// contract and the branding shell are applied here, before the
+// per-provider transport runs.
 func (c *Client) Send(ctx context.Context, m Message) error {
 	if c != nil && c.lease != nil {
 		if err := c.lease(ctx); err != nil {
@@ -148,6 +208,14 @@ func (c *Client) Send(ctx context.Context, m Message) error {
 	if !emailshell.Branded(m.HTML) {
 		m.HTML = emailshell.FromText(m.Subject, m.Text)
 	}
+	if c.provider == ProviderCloudflare {
+		return c.sendCloudflare(ctx, m)
+	}
+	return c.sendResend(ctx, m)
+}
+
+// sendResend posts to Resend's /emails endpoint. m is already branded.
+func (c *Client) sendResend(ctx context.Context, m Message) error {
 	body := map[string]any{
 		"from":    c.from,
 		"to":      []string{m.To},
@@ -155,6 +223,9 @@ func (c *Client) Send(ctx context.Context, m Message) error {
 		"text":    m.Text,
 	}
 	body["html"] = m.HTML
+	if rt := strings.TrimSpace(m.ReplyTo); rt != "" {
+		body["reply_to"] = rt
+	}
 	if h := safeHeaders(m.Headers); len(h) > 0 {
 		body["headers"] = h
 	}
@@ -197,12 +268,17 @@ func (c *Client) Send(ctx context.Context, m Message) error {
 }
 
 // observe is the metric-emit shim; nil-safe so tests don't have to
-// thread a counter through every fixture.
+// thread a counter through every fixture. The provider label is the
+// active backend so one dashboard can show the cut-over.
 func (c *Client) observe(status string) {
 	if c == nil || c.counter == nil {
 		return
 	}
-	c.counter.IncEmailSend("resend", status)
+	prov := c.provider
+	if prov == "" {
+		prov = ProviderResend
+	}
+	c.counter.IncEmailSend(prov, status)
 }
 
 // safeHeaders drops empty names and any header whose name or value has

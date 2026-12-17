@@ -126,7 +126,7 @@ func runAnnounce(args []string) int {
 	}
 	var mailer announceMailer
 	from := ""
-	c := email.New(email.Config{APIKey: os.Getenv("RIVOLT_RESEND_API_KEY"), From: os.Getenv("RIVOLT_EMAIL_FROM")})
+	c := email.New(mailConfigFromEnv())
 	if c != nil {
 		from = c.FromAddress()
 	}

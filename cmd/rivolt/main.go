@@ -1053,21 +1053,21 @@ func runServer() {
 			logger.Warn("RIVOLT_METRICS_ADDR=off on a role with no public routes: this pod has no other way to be seen", "role", string(role.Role))
 		}
 	}
-	// Resend email client. Both vars must be set for the client to
-	// actually send; otherwise the approve handler still returns the
+	// Transactional email client. RIVOLT_MAIL_PROVIDER picks the backend
+	// (resend, the default, or cloudflare); the matching provider's
+	// credentials plus RIVOLT_EMAIL_FROM must be set for the client to
+	// actually send, otherwise the approve handler still returns the
 	// magic-link in the response so the admin can forward it manually.
 	// Built here (ahead of the rivian client) so the per-user reauth
 	// sink can capture it and email a user whose Rivian session died.
-	mailer := email.New(email.Config{
-		APIKey:  os.Getenv("RIVOLT_RESEND_API_KEY"),
-		From:    os.Getenv("RIVOLT_EMAIL_FROM"),
-		Counter: emailMetricsAdapter{m: appMetrics},
-		// Optional: operator notices go here instead of the From address
-		// (preview sets a test sink so its sign-ups never mail the operator).
-		OperatorNoticeTo: os.Getenv("RIVOLT_EMAIL_OPERATOR_NOTICE_TO"),
-	}).WithLease(leaseCheck(leaseGuard, "resend"))
+	mailCfg := mailConfigFromEnv()
+	mailCfg.Counter = emailMetricsAdapter{m: appMetrics}
+	// Optional: operator notices go here instead of the From address
+	// (preview sets a test sink so its sign-ups never mail the operator).
+	mailCfg.OperatorNoticeTo = os.Getenv("RIVOLT_EMAIL_OPERATOR_NOTICE_TO")
+	mailer := email.New(mailCfg).WithLease(leaseCheck(leaseGuard, mailCfg.Provider))
 	if mailer != nil {
-		logger.Info("email sender enabled", "from", os.Getenv("RIVOLT_EMAIL_FROM"))
+		logger.Info("email sender enabled", "provider", mailCfg.Provider, "from", mailCfg.From)
 	}
 	// Install-wide Redis key prefix. Defaults to "rivolt"; the preview
 	// environment sets "rivolt-preview" so preview and prod can share
@@ -4301,6 +4301,24 @@ func (r *rateLimitMetrics) Allow(ctx context.Context, class string) (bool, time.
 // adapters above: internal/email defines the Counter interface so it
 // stays import-free; main owns the actual metric.
 type emailMetricsAdapter struct{ m *metrics.Metrics }
+
+// mailConfigFromEnv builds the provider-selecting email.Config shared by
+// the server and the announce / launch-notice CLIs. RIVOLT_MAIL_PROVIDER
+// chooses the backend (resend, the default, or cloudflare); the server
+// adds Counter and OperatorNoticeTo after this.
+func mailConfigFromEnv() email.Config {
+	provider := strings.ToLower(strings.TrimSpace(os.Getenv("RIVOLT_MAIL_PROVIDER")))
+	if provider == "" {
+		provider = email.ProviderResend
+	}
+	return email.Config{
+		Provider:    provider,
+		APIKey:      os.Getenv("RIVOLT_RESEND_API_KEY"),
+		CFAccountID: os.Getenv("RIVOLT_CF_EMAIL_ACCOUNT_ID"),
+		CFAPIToken:  os.Getenv("RIVOLT_CF_EMAIL_API_TOKEN"),
+		From:        os.Getenv("RIVOLT_EMAIL_FROM"),
+	}
+}
 
 func (a emailMetricsAdapter) IncEmailSend(provider, status string) {
 	if a.m == nil {
