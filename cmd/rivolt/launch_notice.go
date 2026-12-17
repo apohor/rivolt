@@ -110,7 +110,7 @@ func runLaunchNotice(args []string) int {
 	c := email.New(mailConfigFromEnv())
 	if *apply || only != uuid.Nil {
 		if c == nil {
-			fmt.Fprintln(os.Stderr, "launch-notice: mailer not configured (RIVOLT_RESEND_API_KEY / RIVOLT_EMAIL_FROM)")
+			fmt.Fprintln(os.Stderr, "launch-notice: mailer not configured (RIVOLT_CF_EMAIL_API_TOKEN, RIVOLT_CF_EMAIL_ACCOUNT_ID / RIVOLT_EMAIL_FROM)")
 			return 1
 		}
 		mailer = c
@@ -329,7 +329,7 @@ func launchNoticeRun(ctx context.Context, d launchNoticeDeps) int {
 			continue
 		}
 		if err := d.Store.MarkSent(ctx, t.u.ID, launchnotice.Kind); err != nil {
-			// Sent but not recorded: stop, so a re-run (which Resend's idempotency key covers for 24 hours) is the operator's decision.
+			// Sent but not recorded: stop, so a re-run is the operator's decision (Cloudflare ignores the idempotency key, so MarkSent is the only guard against a second send).
 			d.Logger.Error("launch-notice: sent but not recorded; stopping", "user_id", t.u.ID.String(), "err", logging.ScrubErr(err))
 			c.EmailFailed++
 			fmt.Fprintf(d.Out, "launch-notice: an email was sent but could not be recorded; stopping\n")

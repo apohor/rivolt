@@ -435,7 +435,7 @@ type Deps struct {
 	// redeems that token to create the user.
 	SignupRequests *signuprequests.Store
 	// Email, when non-nil, sends transactional mail (currently just
-	// signup approvals) via the Resend HTTP API. nil disables the
+	// signup approvals) via the Cloudflare Email Sending API. nil disables the
 	// approval-email send; the admin still gets the code in the
 	// approval response so it can be forwarded manually.
 	Email *email.Client
@@ -772,7 +772,7 @@ func New(d Deps) http.Handler {
 	// it from its own listener (RIVOLT_METRICS_ADDR, default :9090; see
 	// cmd/rivolt), which the Ingress does not reach.
 
-	// Same-domain redirect so email links stay aligned with the sender domain (DMARC/Resend warning).
+	// Same-domain redirect so email links stay aligned with the sender domain (DMARC warning).
 	r.Get("/discord", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://discord.com/invite/kdKqbK3pz", http.StatusFound)
 	})

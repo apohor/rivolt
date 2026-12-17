@@ -13,8 +13,7 @@ import (
 // cfResponse is the envelope Cloudflare's Email Sending /send endpoint
 // returns. A 200 with success:false, or a recipient that permanently
 // bounced or was dropped as suppressed, is a delivery failure the
-// caller must see (Resend surfaces the same as a non-2xx), so Send
-// turns it into an error.
+// caller must see, so Send turns it into an error.
 type cfResponse struct {
 	Success bool `json:"success"`
 	Errors  []struct {
@@ -34,9 +33,9 @@ type cfResponse struct {
 // already branded. Fields are snake_case per the REST API; `from` and
 // `reply_to` are address objects ({address,name}).
 //
-// The HA lease is checked in Send (resend.go) before this runs, so this
-// outbound call is guarded like the Resend path; the leaseguard
-// inventory marks it guarded:cloudflare for that reason.
+// The HA lease is checked in Send (client.go) before this runs, so this
+// outbound call is guarded; the leaseguard inventory marks it
+// guarded:cloudflare for that reason.
 func (c *Client) sendCloudflare(ctx context.Context, m Message) error {
 	body := map[string]any{
 		"from":    cfAddress(c.from),
@@ -76,8 +75,8 @@ func (c *Client) sendCloudflare(ctx context.Context, m Message) error {
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
 
-	// Throttling (HTTP 429, code 10004) gets its own status so the same
-	// "approaching cap" alert fires as under Resend's 429/402.
+	// Throttling (HTTP 429, code 10004) gets its own status so the
+	// "approaching cap" alert fires before we hit the daily quota.
 	if resp.StatusCode == http.StatusTooManyRequests {
 		c.observe("rate_limited")
 		return fmt.Errorf("email: cloudflare status %d: %s", resp.StatusCode, string(respBody))

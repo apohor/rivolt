@@ -169,7 +169,7 @@ type Metrics struct {
 	// (kind payment_failed: a subscription went past due), pre-created at 0.
 	StripeWebhookEvents *prometheus.CounterVec
 	// OutboundWhileFenced counts outbound calls the HA lease guard refused (or, in log mode, would have refused), by client (rivian, apns,
-	// resend, stripe, s3) and result (refused, would_refuse, allowed_breakglass). Pre-created at 0; a rise on a site that is not the holder
+	// cloudflare, stripe, s3) and result (refused, would_refuse, allowed_breakglass). Pre-created at 0; a rise on a site that is not the holder
 	// is the alert.
 	OutboundWhileFenced *prometheus.CounterVec
 	StripeWebhookLag    prometheus.Histogram
@@ -340,10 +340,10 @@ type Metrics struct {
 	AIRequestsTotal *prometheus.CounterVec
 
 	// Transactional email outcomes. `provider` is the wired email
-	// backend (today: "resend"), `status` is "ok" / "error" /
+	// backend ("cloudflare"), `status` is "ok" / "error" /
 	// "rate_limited" / "not_configured". An alert rule watches the
-	// monthly increase against Resend's free-tier cap (3000) so we
-	// see the wall coming a few days out, not the morning after.
+	// daily increase against Cloudflare Email Sending's quota so we
+	// see the wall coming a day out, not the morning after.
 	EmailSendTotal *prometheus.CounterVec
 
 	// Signup-to-first-vehicle funnel. One increment per step a user
@@ -1525,7 +1525,7 @@ func New() *Metrics {
 			m.DatedNoticesTotal.WithLabelValues(kind, outcome).Add(0)
 		}
 	}
-	for _, c := range []string{"rivian", "apns", "webpush", "resend", "stripe", "s3"} {
+	for _, c := range []string{"rivian", "apns", "webpush", "cloudflare", "stripe", "s3"} {
 		for _, r := range []string{"refused", "would_refuse", "allowed_breakglass"} {
 			m.OutboundWhileFenced.WithLabelValues(c, r).Add(0)
 		}

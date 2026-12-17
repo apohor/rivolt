@@ -376,7 +376,8 @@ else, for example a test environment that must not mail you, set
 RIVOLT_EMAIL_OPERATOR_NOTICE_TO=ops@example.org
 ```
 
-(default unset: the From address; both `RIVOLT_RESEND_API_KEY` and
+(default unset: the From address; the Cloudflare email credentials
+(`RIVOLT_CF_EMAIL_API_TOKEN`, `RIVOLT_CF_EMAIL_ACCOUNT_ID`) and
 `RIVOLT_EMAIL_FROM` must still be set for any mail to go). Only these two
 notices use it; mail to users (the sign-up link, statements, billing)
 always goes to the user.

@@ -132,7 +132,7 @@ func handleSignupRequestCreate(store *signuprequests.Store, mailer *email.Client
 		switch {
 		case err == nil:
 			// Fire-and-forget admin notification. Don't block the
-			// requester on Resend latency.
+			// requester on mailer latency.
 			go notifyAdmin(context.Background(), mailer, logger,
 				"New Rivolt signup request: "+reqEmail,
 				"A new sign-up request landed:\n\n"+
@@ -197,7 +197,7 @@ func handleAdminSignupRequestsList(store *signuprequests.Store) http.HandlerFunc
 //
 // Email is best-effort: the response carries the token + link
 // regardless so the admin can copy/paste a manual forward when
-// Resend has a hiccup. We no longer mint invite_codes on approval;
+// the mailer has a hiccup. We no longer mint invite_codes on approval;
 // the legacy code-redeem path stays only for codes already
 // distributed before this flow shipped.
 func handleAdminSignupRequestApprove(d *sql.DB, store *signuprequests.Store, mailer *email.Client, baseURL string, logger *slog.Logger, m *metrics.Metrics) http.HandlerFunc {
@@ -381,7 +381,7 @@ func handleAdminSignupRequestReject(store *signuprequests.Store) http.HandlerFun
 }
 
 // sendApprovalEmail composes the plaintext + HTML body and dispatches
-// via Resend. Magic-link rather than invite-code so the requester
+// via email. Magic-link rather than invite-code so the requester
 // can click straight through to a signup form with their email
 // already filled in.
 func sendApprovalEmail(ctx context.Context, mailer *email.Client, to, link string) error {
@@ -415,7 +415,7 @@ type autoApprove struct {
 	capOK func(ctx context.Context) (bool, error)
 	// userExists reports whether an account already uses the email.
 	userExists func(ctx context.Context, email string) (bool, error)
-	// send mails the signup link (the Resend client in production).
+	// send mails the signup link (the Cloudflare email client in production).
 	send    func(ctx context.Context, to, link string) error
 	baseURL string
 	now     func() time.Time

@@ -34,14 +34,14 @@ func (c *captureTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func TestNotifyAdminRecipient(t *testing.T) {
 	for _, c := range []struct{ name, noticeTo, want string }{
 		{"unset: the From address", "", "support@rivolt.dev"},
-		{"set: the notice address", "delivered+preview-ops@resend.dev", "delivered+preview-ops@resend.dev"},
+		{"set: the notice address", "preview-ops@example.org", "preview-ops@example.org"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			cap := &captureTransport{}
 			old := http.DefaultTransport
 			http.DefaultTransport = cap
 			t.Cleanup(func() { http.DefaultTransport = old })
-			m := email.New(email.Config{APIKey: "k", From: "Rivolt <support@rivolt.dev>", OperatorNoticeTo: c.noticeTo})
+			m := email.New(email.Config{CFAccountID: "a", CFAPIToken: "t", From: "Rivolt <support@rivolt.dev>", OperatorNoticeTo: c.noticeTo})
 			notifyAdmin(context.Background(), m, nil, "subject", "text")
 			if len(cap.to) != 1 || cap.to[0] != c.want {
 				t.Fatalf("notice sent to %v, want [%s]", cap.to, c.want)

@@ -17,7 +17,7 @@ type Links struct {
 // Content is one email to send.
 type Content struct {
 	Subject, Text  string
-	Key            string // idempotency key prefix (Resend dedupes for 24 h)
+	Key            string // idempotency key prefix (honored only by a provider that supports it; Cloudflare ignores it)
 	Attempt        int
 	UnsubscribeURL string
 }

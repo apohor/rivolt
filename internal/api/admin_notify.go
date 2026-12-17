@@ -5,7 +5,7 @@ package api
 // user finished connecting their Rivian account, etc).
 //
 // Target address is RIVOLT_EMAIL_OPERATOR_NOTICE_TO when set; unset, it
-// is the configured From sender, so whoever the verified Resend sender
+// is the configured From sender, so whoever the verified sender
 // is also receives the notifications (email.Client.OperatorAddress).
 // Best-effort: failures are logged at WARN and do not fail the
 // underlying request the user made.
