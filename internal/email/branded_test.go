@@ -16,7 +16,7 @@ import (
 	"github.com/apohor/rivolt/internal/emailshell"
 )
 
-// captured posts a message through a Client and returns the JSON body Resend would have received.
+// captured posts a message through a Client and returns the JSON body the provider would have received.
 func captured(t *testing.T, m Message) map[string]any {
 	t.Helper()
 	var got map[string]any
@@ -24,10 +24,11 @@ func captured(t *testing.T, m Message) map[string]any {
 		b, _ := io.ReadAll(r.Body)
 		_ = json.Unmarshal(b, &got)
 		w.WriteHeader(200)
+		_, _ = w.Write([]byte(`{"success":true}`))
 	}))
 	defer srv.Close()
-	c := New(Config{APIKey: "k", From: "Rivolt <hello@rivolt.dev>"})
-	c.base = srv.URL
+	c := New(Config{CFAccountID: "a", CFAPIToken: "t", From: "Rivolt <hello@rivolt.dev>"})
+	c.cfBase = srv.URL
 	m.To = "a@example.com"
 	if err := c.Send(context.Background(), m); err != nil {
 		t.Fatal(err)

@@ -32,7 +32,7 @@ const (
 // emails: the statement email's unsubscribe only accepts YYYY-MM.
 const UnsubPurpose = "onboarding"
 
-// Sender is the part of the Resend client the job uses.
+// Sender is the part of the email client the job uses.
 type Sender interface {
 	Send(ctx context.Context, m email.Message) error
 }

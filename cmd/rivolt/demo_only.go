@@ -12,8 +12,8 @@ import (
 // secret in the demo's environment can then neither enable a login
 // surface nor send mail.
 var demoOnlyEnvPrefixes = []string{
-	"KRATOS_", "HYDRA_", "RIVOLT_OIDC_", "RIVOLT_RESEND_", "RIVOLT_EMAIL_",
-	"RIVOLT_CF_EMAIL_", "RIVOLT_MAIL_PROVIDER",
+	"KRATOS_", "HYDRA_", "RIVOLT_OIDC_", "RIVOLT_EMAIL_",
+	"RIVOLT_CF_EMAIL_",
 	"VAPID_", "OPENAI_", "ANTHROPIC_", "GEMINI_", "GOOGLE_API_KEY",
 	"RIVOLT_AUTH_BYPASS",
 }

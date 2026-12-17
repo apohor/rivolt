@@ -482,7 +482,8 @@ roles:
       GEMINI_API_KEY: [ingest, api]
       GOOGLE_API_KEY: [ingest, api]
       # Email: sign-up and account mail (api), the re-auth email from the monitor (ingest), the nudges (jobs).
-      RIVOLT_RESEND_API_KEY: [ingest, api, jobs]
+      # Cloudflare Email Sending API token; the (non-secret) RIVOLT_CF_EMAIL_ACCOUNT_ID is plain env.
+      RIVOLT_CF_EMAIL_API_TOKEN: [ingest, api, jobs]
       # Stripe: Checkout, the portal and the webhook (api); the subscription-cancel retrier (jobs). Never ingest.
       RIVOLT_STRIPE_SECRET_KEY: [api, jobs]
       RIVOLT_STRIPE_WEBHOOK_SECRET: [api]

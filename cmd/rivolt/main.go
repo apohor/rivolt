@@ -1053,11 +1053,11 @@ func runServer() {
 			logger.Warn("RIVOLT_METRICS_ADDR=off on a role with no public routes: this pod has no other way to be seen", "role", string(role.Role))
 		}
 	}
-	// Transactional email client. RIVOLT_MAIL_PROVIDER picks the backend
-	// (resend, the default, or cloudflare); the matching provider's
-	// credentials plus RIVOLT_EMAIL_FROM must be set for the client to
-	// actually send, otherwise the approve handler still returns the
-	// magic-link in the response so the admin can forward it manually.
+	// Transactional email client (Cloudflare Email Sending). The
+	// RIVOLT_CF_EMAIL_* credentials plus RIVOLT_EMAIL_FROM must be set for
+	// the client to actually send, otherwise the approve handler still
+	// returns the magic-link in the response so the admin can forward it
+	// manually.
 	// Built here (ahead of the rivian client) so the per-user reauth
 	// sink can capture it and email a user whose Rivian session died.
 	mailCfg := mailConfigFromEnv()
@@ -1065,9 +1065,9 @@ func runServer() {
 	// Optional: operator notices go here instead of the From address
 	// (preview sets a test sink so its sign-ups never mail the operator).
 	mailCfg.OperatorNoticeTo = os.Getenv("RIVOLT_EMAIL_OPERATOR_NOTICE_TO")
-	mailer := email.New(mailCfg).WithLease(leaseCheck(leaseGuard, mailCfg.Provider))
+	mailer := email.New(mailCfg).WithLease(leaseCheck(leaseGuard, email.ProviderCloudflare))
 	if mailer != nil {
-		logger.Info("email sender enabled", "provider", mailCfg.Provider, "from", mailCfg.From)
+		logger.Info("email sender enabled", "provider", email.ProviderCloudflare, "from", mailCfg.From)
 	}
 	// Install-wide Redis key prefix. Defaults to "rivolt"; the preview
 	// environment sets "rivolt-preview" so preview and prod can share
@@ -4072,7 +4072,7 @@ func buildSealer(logger *slog.Logger) (rivoltcrypto.Sealer, error) {
 // sendReauthEmail notifies a user that their stored Rivian session was
 // rejected and recording has stopped. Fired exactly once per episode
 // from the reauth sink's rising edge (the DB transition gate dedupes
-// across replicas). Best-effort: a missing email/mailer or a Resend
+// across replicas). Best-effort: a missing email/mailer or a provider
 // blip is logged, never retried — the in-app banner and admin badge
 // remain the durable signals.
 func sendReauthEmail(ctx context.Context, mailer *email.Client, pool *sql.DB, logger *slog.Logger, uid uuid.UUID, reason, baseURL string) {
@@ -4302,18 +4302,11 @@ func (r *rateLimitMetrics) Allow(ctx context.Context, class string) (bool, time.
 // stays import-free; main owns the actual metric.
 type emailMetricsAdapter struct{ m *metrics.Metrics }
 
-// mailConfigFromEnv builds the provider-selecting email.Config shared by
-// the server and the announce / launch-notice CLIs. RIVOLT_MAIL_PROVIDER
-// chooses the backend (resend, the default, or cloudflare); the server
-// adds Counter and OperatorNoticeTo after this.
+// mailConfigFromEnv builds the email.Config shared by the server and the
+// announce / launch-notice CLIs. Mail goes through Cloudflare Email
+// Sending; the server adds Counter and OperatorNoticeTo after this.
 func mailConfigFromEnv() email.Config {
-	provider := strings.ToLower(strings.TrimSpace(os.Getenv("RIVOLT_MAIL_PROVIDER")))
-	if provider == "" {
-		provider = email.ProviderResend
-	}
 	return email.Config{
-		Provider:    provider,
-		APIKey:      os.Getenv("RIVOLT_RESEND_API_KEY"),
 		CFAccountID: os.Getenv("RIVOLT_CF_EMAIL_ACCOUNT_ID"),
 		CFAPIToken:  os.Getenv("RIVOLT_CF_EMAIL_API_TOKEN"),
 		From:        os.Getenv("RIVOLT_EMAIL_FROM"),

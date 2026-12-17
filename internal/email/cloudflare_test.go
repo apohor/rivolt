@@ -30,7 +30,7 @@ func newCFTestClient(t *testing.T, status int, body string, counter Counter) (c 
 		_, _ = w.Write([]byte(body))
 	}))
 	t.Cleanup(srv.Close)
-	cl := New(Config{Provider: ProviderCloudflare, CFAccountID: "acct123", CFAPIToken: "cf-token", From: "Rivolt <support@rivolt.dev>", Counter: counter})
+	cl := New(Config{CFAccountID: "acct123", CFAPIToken: "cf-token", From: "Rivolt <support@rivolt.dev>", Counter: counter})
 	if cl == nil {
 		t.Fatal("New(cloudflare) returned nil")
 	}
@@ -141,44 +141,24 @@ func TestCloudflareSend_200BouncedIsError(t *testing.T) {
 	}
 }
 
-// New under the cloudflare provider needs From, CFAccountID and
-// CFAPIToken; any missing one yields a nil (disabled) client, matching
-// the optional-wiring contract.
+// New needs From, CFAccountID and CFAPIToken; any missing one yields a
+// nil (disabled) client, matching the optional-wiring contract.
 func TestNewCloudflareRequiresCredentials(t *testing.T) {
 	cases := []struct {
 		name string
 		cfg  Config
 		nil  bool
 	}{
-		{"all set", Config{Provider: ProviderCloudflare, From: "Rivolt <a@rivolt.dev>", CFAccountID: "a", CFAPIToken: "t"}, false},
-		{"no token", Config{Provider: ProviderCloudflare, From: "Rivolt <a@rivolt.dev>", CFAccountID: "a"}, true},
-		{"no account", Config{Provider: ProviderCloudflare, From: "Rivolt <a@rivolt.dev>", CFAPIToken: "t"}, true},
-		{"no from", Config{Provider: ProviderCloudflare, CFAccountID: "a", CFAPIToken: "t"}, true},
-		// A resend key alone does not enable the cloudflare provider.
-		{"resend key only", Config{Provider: ProviderCloudflare, From: "Rivolt <a@rivolt.dev>", APIKey: "rk"}, true},
+		{"all set", Config{From: "Rivolt <a@rivolt.dev>", CFAccountID: "a", CFAPIToken: "t"}, false},
+		{"no token", Config{From: "Rivolt <a@rivolt.dev>", CFAccountID: "a"}, true},
+		{"no account", Config{From: "Rivolt <a@rivolt.dev>", CFAPIToken: "t"}, true},
+		{"no from", Config{CFAccountID: "a", CFAPIToken: "t"}, true},
 	}
 	for _, tc := range cases {
 		got := New(tc.cfg)
 		if (got == nil) != tc.nil {
 			t.Errorf("%s: New nil=%v, want nil=%v", tc.name, got == nil, tc.nil)
 		}
-		if got != nil && got.provider != ProviderCloudflare {
-			t.Errorf("%s: provider = %q", tc.name, got.provider)
-		}
-	}
-}
-
-// An unknown or empty provider falls back to Resend.
-func TestNewProviderFallback(t *testing.T) {
-	for _, p := range []string{"", "RESEND", "bogus", "resend"} {
-		c := New(Config{Provider: p, From: "Rivolt <a@rivolt.dev>", APIKey: "rk"})
-		if c == nil || c.provider != ProviderResend {
-			t.Errorf("provider %q: got %v", p, c)
-		}
-	}
-	// A bogus provider with only cloudflare creds (no resend key) is nil.
-	if New(Config{Provider: "bogus", From: "Rivolt <a@rivolt.dev>", CFAccountID: "a", CFAPIToken: "t"}) != nil {
-		t.Error("bogus provider must fall to resend and need APIKey")
 	}
 }
 

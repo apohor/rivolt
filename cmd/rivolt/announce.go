@@ -48,7 +48,7 @@ func (r *repeatedFlag) String() string     { return strings.Join(*r, ",") }
 func (r *repeatedFlag) Set(v string) error { *r = append(*r, v); return nil }
 
 // runAnnounce sends a one-time service-update email to every active
-// user through the configured Resend mailer (the same client the setup
+// user through the configured mailer (the same client the setup
 // nudge and signup mail use). It runs inside a prod pod, so it picks up
 // that pod's mailer and secrets; nothing is exported.
 //
@@ -132,7 +132,7 @@ func runAnnounce(args []string) int {
 	}
 	if *apply || only != uuid.Nil {
 		if c == nil {
-			fmt.Fprintln(os.Stderr, "announce: mailer not configured (RIVOLT_RESEND_API_KEY / RIVOLT_EMAIL_FROM)")
+			fmt.Fprintln(os.Stderr, "announce: mailer not configured (RIVOLT_CF_EMAIL_API_TOKEN, RIVOLT_CF_EMAIL_ACCOUNT_ID / RIVOLT_EMAIL_FROM)")
 			return 1
 		}
 		mailer = c
@@ -279,7 +279,7 @@ func announceRun(ctx context.Context, d announceDeps) int {
 	if d.From != "" {
 		fmt.Fprintf(d.Out, "from: %s (no Reply-To header, so replies go to the sender)\n", d.From)
 	} else {
-		fmt.Fprintln(d.Out, "from: mailer not configured here (RIVOLT_RESEND_API_KEY / RIVOLT_EMAIL_FROM)")
+		fmt.Fprintln(d.Out, "from: mailer not configured here (RIVOLT_CF_EMAIL_API_TOKEN, RIVOLT_CF_EMAIL_ACCOUNT_ID / RIVOLT_EMAIL_FROM)")
 	}
 	fmt.Fprintf(d.Out, "left out: disabled %d, unverified %d, bad address %d, bypass/demo %d, excluded %d, already sent %d\n",
 		sk.Disabled, sk.Unverified, sk.BadAddress, sk.Bypass, sk.Excluded, sk.AlreadySent)
@@ -313,8 +313,9 @@ func announceRun(ctx context.Context, d announceDeps) int {
 		}
 		err := d.Mailer.Send(ctx, email.Message{
 			To: r.Email, Subject: d.Subject, Text: d.Body,
-			// A retried send of the same campaign to the same user is
-			// not delivered twice (Resend dedupes within 24 h).
+			// Idempotency key for a provider that honors one; Cloudflare
+			// Email Sending ignores it, so a retried campaign send can
+			// re-deliver to a user who already got it.
 			IdempotencyKey: "announce-" + campaign + "-" + r.ID.String(),
 		})
 		if err != nil {

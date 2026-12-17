@@ -218,8 +218,9 @@ func (j *Job) BuildWith(c Candidate, period string, cur ledger.Monthly, prev *le
 	unsub := j.unsubURL(c.UserID, period)
 	return email.Message{
 		To: c.Email, Subject: r.Subject, Text: r.Text, HTML: r.HTML,
-		// A timeout after a successful send must not become a second
-		// email on retry: Resend dedupes on this key for 24 h.
+		// Idempotency key for a provider that honors one; Cloudflare
+		// Email Sending ignores it, so a retry after a successful but
+		// timed-out send can double-deliver (see the per-user send record).
 		IdempotencyKey: idempotencyKey(c.UserID, period),
 		Headers: map[string]string{
 			"List-Unsubscribe":      "<" + unsub + ">",
