@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -193,6 +194,9 @@ func (j *Job) sendOne(ctx context.Context, c Candidate, period string, loc *time
 		return "skipped"
 	}
 	if err := j.Mailer.Send(ctx, msg); err != nil {
+		if errors.Is(err, email.ErrRecipientRefused) {
+			return fail("recipient_refused", err)
+		}
 		return fail("send_failed", err)
 	}
 	_ = j.Store.Mark(ctx, c.UserID, period, "sent", "", j.now())

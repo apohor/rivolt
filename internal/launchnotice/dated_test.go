@@ -19,6 +19,7 @@ type fakeDated struct {
 	prep     map[uuid.UUID]Prepared
 	sent     map[uuid.UUID]bool
 	released []uuid.UUID
+	refused  []uuid.UUID
 }
 
 func (f *fakeDated) FoundingCandidates(context.Context, time.Time) ([]FoundingCandidate, error) {
@@ -44,12 +45,21 @@ func (f *fakeDated) ReleaseClaim(_ context.Context, uid uuid.UUID, _ string) err
 	return nil
 }
 
+func (f *fakeDated) MarkRefused(_ context.Context, uid uuid.UUID, _ string) error {
+	f.refused = append(f.refused, uid)
+	return nil
+}
+
 type recMail struct {
 	msgs []email.Message
 	fail bool
+	err  error
 }
 
 func (m *recMail) Send(_ context.Context, msg email.Message) error {
+	if m.err != nil {
+		return m.err
+	}
 	if m.fail {
 		return errors.New("boom")
 	}
@@ -349,5 +359,24 @@ func TestRenewalReminderLinksToThePlanCard(t *testing.T) {
 	body := RenderRenewalEmail(RenewalParams{RenewsOn: "2027-12-01", PriceLabel: "$34.99 a year"})
 	if !strings.Contains(body, "https://rivolt.dev/settings#plan") || strings.Contains(body, "stripe.com") {
 		t.Errorf("cancel link:\n%s", body)
+	}
+}
+
+// A refused recipient (suppressed or bounced) ends the retries and is not a "failed" outcome.
+func TestFoundingNoticeRefusedRecipientIsFinal(t *testing.T) {
+	f := &fakeDated{
+		cands: []FoundingCandidate{{UserID: idA, Email: "a@example.test", Verified: true, End: day("2027-11-15")}},
+		prep:  map[uuid.UUID]Prepared{idA: {Params: FoundingParams{End: "2027-11-15"}, Claimed: true}},
+		sent:  map[uuid.UUID]bool{},
+	}
+	j, seen := datedJob(f, &recMail{err: email.ErrRecipientRefused})
+	st, err := j.RunOnce(context.Background())
+	if err != nil || st.Failed != 0 || st.Sent != 0 || len(f.refused) != 1 || len(f.released) != 0 || f.sent[idA] {
+		t.Errorf("%+v %v refused=%v released=%v sent=%v", st, err, f.refused, f.released, f.sent)
+	}
+	for _, o := range *seen {
+		if o == KindFoundingEnd+"/"+OutcomeFailed {
+			t.Errorf("observed failed: %v", *seen)
+		}
 	}
 }

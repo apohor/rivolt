@@ -243,7 +243,7 @@ func (p *passkeyAPI) notifyAdded(ctx context.Context, to string, c passkeys.Cred
 			"it changes your password, removes every passkey and signs every other device out.\n" +
 			p.BaseURL + "/settings?tab=security\n\nThen write to support@rivolt.dev.\n",
 	}); err != nil {
-		p.Logger.Warn("passkeys: added notice not sent")
+		p.Logger.Warn("passkeys: added notice not sent", "class", email.ErrClass(err))
 		return
 	}
 	p.Logger.Info("passkeys: added notice sent") // no address, no credential id: evidence the mail was handed to the mailer

@@ -320,6 +320,6 @@ func (a *accountSecurityAPI) notify(ctx context.Context, to string, secure bool,
 			"If this wasn't you, write to support@rivolt.dev right away.\n"
 	}
 	if err := a.Mail.Send(ctx, email.Message{To: to, Subject: subject, Text: text, IdempotencyKey: "account-security-" + uuid.NewString()}); err != nil {
-		a.Logger.Warn("account security: notice not sent")
+		a.Logger.Warn("account security: notice not sent", "class", email.ErrClass(err), "user_id", uid.String())
 	}
 }

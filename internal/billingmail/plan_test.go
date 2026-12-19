@@ -3,6 +3,8 @@ package billingmail
 import (
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -219,6 +221,7 @@ type fakePlan struct {
 	sent      map[string]bool
 	params    map[string]any
 	claimFail bool
+	refused   map[string]bool
 }
 
 func newFakePlan() *fakePlan {
@@ -277,6 +280,17 @@ func (f *fakePlan) ReleaseClaim(_ context.Context, uid uuid.UUID, kind string) e
 	return nil
 }
 
+func (f *fakePlan) MarkRefused(_ context.Context, uid uuid.UUID, kind string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refused == nil {
+		f.refused = map[string]bool{}
+	}
+	k := uid.String() + kind
+	f.refused[k], f.claimed[k] = true, true // a refused claim is held for good, like the SQL's infinity
+	return nil
+}
+
 // fakeAccounts maps an account to its situation; an account in fail fails its read.
 type fakeAccounts struct {
 	p     entitlements.Policy
@@ -301,11 +315,15 @@ type memMailer struct {
 	mu   sync.Mutex
 	sent []email.Message
 	fail bool
+	err  error // returned by Send when set (checked before fail)
 }
 
 func (m *memMailer) Send(_ context.Context, msg email.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.err != nil {
+		return m.err
+	}
 	if m.fail {
 		return errors.New("mail down")
 	}
@@ -467,3 +485,50 @@ func TestPlanJobIsInertWithTheModelOff(t *testing.T) {
 }
 
 func ptrT(t time.Time) *time.Time { return &t }
+
+// A recipient the provider refuses for good (suppressed or bounced) is final: the claim is kept, nothing is counted as failed (the
+// RivoltDatedNoticeFailed series), one WARN names the class, and later runs do not send again. A transient error still retries.
+func TestPlanJobRefusedRecipientIsFinalAndNotCountedFailed(t *testing.T) {
+	r := newPlanRig()
+	ctx := context.Background()
+	var outcomes []string
+	var logs strings.Builder
+	job := func() *PlanJob {
+		j := r.job()
+		j.Observe = func(kind, outcome string) { outcomes = append(outcomes, kind+"/"+outcome) }
+		j.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+		return j
+	}
+	r.mail.err = fmt.Errorf("%w: cloudflare status 400", email.ErrRecipientRefused)
+	st, _ := job().RunOnce(ctx)
+	if st.Failed != 0 || st.Sent != 0 || len(r.store.refused) != 2 {
+		t.Fatalf("refused run: %+v refused=%v, want 0 failed and both accounts marked refused", st, r.store.refused)
+	}
+	for _, o := range outcomes {
+		if strings.HasSuffix(o, "/"+launchnotice.OutcomeFailed) {
+			t.Errorf("a refused recipient was observed as failed: %v", outcomes)
+		}
+	}
+	if !strings.Contains(logs.String(), "recipient suppressed, not retried") || !strings.Contains(logs.String(), "user_id=") || !strings.Contains(logs.String(), "kind=") {
+		t.Errorf("log lacks the class, kind or user id: %s", logs.String())
+	}
+	// The mailer recovers: nobody is sent to, because the refusal is final.
+	r.mail.err = nil
+	if st, _ := job().RunOnce(ctx); st.Sent != 0 || len(r.mail.sent) != 0 {
+		t.Errorf("a refused recipient was retried: %+v sent=%d", st, len(r.mail.sent))
+	}
+}
+
+// A transient error (not ErrRecipientRefused) is still failed and still retried.
+func TestPlanJobTransientErrorStillRetries(t *testing.T) {
+	r := newPlanRig()
+	ctx := context.Background()
+	r.mail.err = errors.New("email: cloudflare status 503")
+	if st, _ := r.job().RunOnce(ctx); st.Failed != 2 || len(r.store.refused) != 0 {
+		t.Fatalf("transient run: %+v refused=%v", st, r.store.refused)
+	}
+	r.mail.err = nil
+	if st, _ := r.job().RunOnce(ctx); st.Sent != 2 {
+		t.Errorf("retry after a transient error: %+v, want both sent", st)
+	}
+}

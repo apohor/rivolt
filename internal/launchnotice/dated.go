@@ -53,11 +53,14 @@ const (
 	OutcomeSkipped = "skipped"
 	OutcomeFailed  = "failed"
 	OutcomeLate    = "late"
+	// OutcomeRefused: the provider refused the recipient for good (suppressed or permanently bounced). Final, never retried, and not a
+	// "failed" (RivoltDatedNoticeFailed reads outcome="failed" only).
+	OutcomeRefused = "refused"
 )
 
 // Outcomes lists them; MetricKinds lists the kinds. Add a new outcome here and the metric and its test follow.
 var (
-	Outcomes    = []string{OutcomeSent, OutcomeInApp, OutcomeSkipped, OutcomeFailed, OutcomeLate}
+	Outcomes    = []string{OutcomeSent, OutcomeInApp, OutcomeSkipped, OutcomeFailed, OutcomeLate, OutcomeRefused}
 	MetricKinds = []string{KindFoundingEnd, KindAnnualRenewal, KindBillingPurchase, KindBillingPaymentFailed, KindBillingTrialEnding, KindBillingPaused}
 )
 
@@ -184,6 +187,8 @@ type DatedStore interface {
 	PrepareFounding(ctx context.Context, c FoundingCandidate, now time.Time, wantEmail bool) (Prepared, error)
 	MarkSent(ctx context.Context, uid uuid.UUID, kind string) error
 	ReleaseClaim(ctx context.Context, uid uuid.UUID, kind string) error
+	// MarkRefused ends the retries of a refused recipient (see Store.MarkRefused).
+	MarkRefused(ctx context.Context, uid uuid.UUID, kind string) error
 }
 
 // Outcomes of one run, counts only.
@@ -279,6 +284,13 @@ func (j *DatedJob) RunOnce(ctx context.Context) (DatedStats, error) {
 			To: strings.TrimSpace(c.Email), Subject: FoundingSubject(prep.Params), Text: RenderFoundingEmail(prep.Params), HTML: RenderFoundingEmailHTML(prep.Params),
 			IdempotencyKey: "founding-end-" + c.UserID.String(),
 		})
+		if errors.Is(err, email.ErrRecipientRefused) {
+			_ = j.Store.MarkRefused(ctx, c.UserID, KindFoundingEnd)
+			st.Skipped++
+			j.observe(KindFoundingEnd, OutcomeRefused)
+			j.log().Warn("founding notice: recipient suppressed, not retried", "kind", KindFoundingEnd, "user_id", c.UserID.String())
+			continue
+		}
 		if err != nil {
 			_ = j.Store.ReleaseClaim(ctx, c.UserID, KindFoundingEnd)
 			st.Failed++
@@ -423,6 +435,10 @@ func (s PGDated) PrepareFounding(ctx context.Context, c FoundingCandidate, now t
 
 func (s PGDated) MarkSent(ctx context.Context, uid uuid.UUID, kind string) error {
 	return Store(s).MarkSent(ctx, uid, kind)
+}
+
+func (s PGDated) MarkRefused(ctx context.Context, uid uuid.UUID, kind string) error {
+	return Store(s).MarkRefused(ctx, uid, kind)
 }
 
 func (s PGDated) ReleaseClaim(ctx context.Context, uid uuid.UUID, kind string) error {
