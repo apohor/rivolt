@@ -3,6 +3,7 @@ package email
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -116,8 +117,11 @@ func TestCloudflareSend_200SuccessFalseIsError(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "recipient_suppressed") {
 		t.Fatalf("want recipient_suppressed error, got %v", err)
 	}
-	if _, status := counter.last(); status != "error" {
-		t.Errorf("counter status = %q, want error", status)
+	if !errors.Is(err, ErrRecipientRefused) {
+		t.Errorf("a suppressed recipient must wrap ErrRecipientRefused, got %v", err)
+	}
+	if _, status := counter.last(); status != "refused" {
+		t.Errorf("counter status = %q, want refused", status)
 	}
 }
 
@@ -133,9 +137,11 @@ func TestCloudflareSend_200BouncedIsError(t *testing.T) {
 			c, _, _, _, _ := newCFTestClient(t, 200, tc.body, counter)
 			if err := c.Send(context.Background(), Message{To: "u@example.com", Subject: "s", Text: "b"}); err == nil {
 				t.Fatal("a non-delivered recipient must be an error")
+			} else if !errors.Is(err, ErrRecipientRefused) {
+				t.Errorf("want ErrRecipientRefused, got %v", err)
 			}
-			if _, status := counter.last(); status != "error" {
-				t.Errorf("counter status = %q, want error", status)
+			if _, status := counter.last(); status != "refused" {
+				t.Errorf("counter status = %q, want refused", status)
 			}
 		})
 	}
@@ -194,5 +200,34 @@ func TestSplitFrom(t *testing.T) {
 		if a != c.addr || n != c.name {
 			t.Errorf("splitFrom(%q) = (%q,%q), want (%q,%q)", c.in, a, n, c.addr, c.name)
 		}
+	}
+}
+
+// The documented 400/10205 answer (suppressed recipient, Drop suppressed
+// recipients off) is refused too; 429 and 5xx stay plain, retryable errors.
+func TestCloudflareSend_RefusedVersusTransient(t *testing.T) {
+	suppressed := `{"success":false,"errors":[{"code":10205,"message":"email.sending.error.email.recipient_suppressed"}],"messages":[],"result":null}`
+	for _, tc := range []struct {
+		name    string
+		status  int
+		body    string
+		refused bool
+	}{
+		{"400 suppressed", 400, suppressed, true},
+		{"429 throttled", 429, `{"success":false,"errors":[{"code":10004,"message":"rate limited"}]}`, false},
+		{"500 server", 500, `{"success":false,"errors":[{"code":10000,"message":"boom"}]}`, false},
+		{"503 with the code is still transient", 503, suppressed, false},
+		{"400 other", 400, `{"success":false,"errors":[{"code":10202,"message":"email.sending.error.email.invalid"}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _, _, _, _ := newCFTestClient(t, tc.status, tc.body, &fakeCounter{})
+			err := c.Send(context.Background(), Message{To: "u@example.com", Subject: "s", Text: "b"})
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if got := errors.Is(err, ErrRecipientRefused); got != tc.refused {
+				t.Errorf("errors.Is(ErrRecipientRefused) = %v, want %v (%v)", got, tc.refused, err)
+			}
+		})
 	}
 }

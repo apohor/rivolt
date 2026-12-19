@@ -106,6 +106,8 @@ type PlanStore interface {
 	Claim(ctx context.Context, uid uuid.UUID, kind string, params any, now time.Time) (bool, error)
 	MarkSent(ctx context.Context, uid uuid.UUID, kind string) error
 	ReleaseClaim(ctx context.Context, uid uuid.UUID, kind string) error
+	// MarkRefused ends the retries of a recipient the provider refused for good (suppressed or permanently bounced).
+	MarkRefused(ctx context.Context, uid uuid.UUID, kind string) error
 }
 
 // Accounts reads an account's rows as the model sees them (entitlements.Service.Account).
@@ -213,6 +215,13 @@ func (j *PlanJob) send(ctx context.Context, st *Stats, kind string, r Recipient,
 		return
 	}
 	err = j.Mailer.Send(ctx, email.Message{To: strings.TrimSpace(r.Email), Subject: subject, Text: text, HTML: html, IdempotencyKey: kind + "-" + r.UserID.String()})
+	if errors.Is(err, email.ErrRecipientRefused) {
+		_ = j.Store.MarkRefused(ctx, r.UserID, kind)
+		st.Skipped++
+		j.observe(kind, launchnotice.OutcomeRefused)
+		j.log().Warn("plan email: recipient suppressed, not retried", "kind", kind, "user_id", r.UserID.String())
+		return
+	}
 	if err != nil {
 		_ = j.Store.ReleaseClaim(ctx, r.UserID, kind)
 		st.Failed++
@@ -304,6 +313,10 @@ func (s PGPlan) Claim(ctx context.Context, uid uuid.UUID, kind string, params an
 
 func (s PGPlan) MarkSent(ctx context.Context, uid uuid.UUID, kind string) error {
 	return launchnotice.Store{DB: s.DB}.MarkSent(ctx, uid, kind)
+}
+
+func (s PGPlan) MarkRefused(ctx context.Context, uid uuid.UUID, kind string) error {
+	return launchnotice.Store{DB: s.DB}.MarkRefused(ctx, uid, kind)
 }
 
 func (s PGPlan) ReleaseClaim(ctx context.Context, uid uuid.UUID, kind string) error {

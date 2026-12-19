@@ -129,3 +129,33 @@ func TestLaunchNoticeAgainstPostgres(t *testing.T) {
 		t.Errorf("rows left after the account was deleted: %d %v", n, err)
 	}
 }
+
+// A refused recipient's claim is held for good (email_claimed_at = infinity): never stale, so never claimed again, and email_sent_at stays
+// NULL because no notice was given.
+func TestMarkRefusedHoldsTheClaimAgainstPostgres(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	defer cancel()
+	pool, err := db.Open(ctx, testpg.DSN(ctx, t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
+	a, _ := db.EnsureUser(ctx, pool, "notice-refused")
+	st := launchnotice.Store{DB: pool}
+	if _, err := st.Ensure(ctx, a, launchnotice.Kind, launchnotice.NewParams(time.Now().UTC().AddDate(0, 0, 10))); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := st.ClaimEmail(ctx, a, launchnotice.Kind); !ok {
+		t.Fatal("first claim failed")
+	}
+	if err := st.MarkRefused(ctx, a, launchnotice.Kind); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok, _ := st.ClaimEmail(ctx, a, launchnotice.Kind); ok {
+		t.Error("a refused recipient's email was claimable again")
+	}
+	var sent bool
+	if err := pool.QueryRowContext(ctx, `SELECT email_sent_at IS NOT NULL FROM account_notices WHERE user_id = $1 AND kind = $2`, a, launchnotice.Kind).Scan(&sent); err != nil || sent {
+		t.Errorf("email_sent_at set after a refusal: %v %v", sent, err)
+	}
+}

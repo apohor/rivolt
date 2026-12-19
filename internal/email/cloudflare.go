@@ -4,11 +4,47 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 )
+
+// ErrRecipientRefused marks a send that Cloudflare refused because the
+// recipient is on the suppression list or permanently bounced. Retrying
+// cannot succeed until someone changes the address or the list, so callers
+// treat it as final (test with errors.Is). Throttling (429), 5xx and
+// transport errors never wrap it: those stay retryable.
+var ErrRecipientRefused = errors.New("email: recipient refused (suppressed or permanently bounced)")
+
+// cfCodeRecipientSuppressed is Cloudflare's error code
+// email.sending.error.email.recipient_suppressed (HTTP 400).
+const cfCodeRecipientSuppressed = 10205
+
+// ErrClass names the kind of a send error for logs: "recipient_refused"
+// (final: suppressed or permanently bounced) or "send_error" (anything
+// else, which callers may retry).
+func ErrClass(err error) string {
+	if errors.Is(err, ErrRecipientRefused) {
+		return "recipient_refused"
+	}
+	return "send_error"
+}
+
+// cfHasCode reports whether the response body's errors array carries code.
+func cfHasCode(body []byte, code int) bool {
+	var env cfResponse
+	if json.Unmarshal(body, &env) != nil {
+		return false
+	}
+	for _, e := range env.Errors {
+		if e.Code == code {
+			return true
+		}
+	}
+	return false
+}
 
 // cfResponse is the envelope Cloudflare's Email Sending /send endpoint
 // returns. A 200 with success:false, or a recipient that permanently
@@ -83,6 +119,10 @@ func (c *Client) sendCloudflare(ctx context.Context, m Message) error {
 		return fmt.Errorf("email: cloudflare status %d: %s", resp.StatusCode, string(respBody))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		if resp.StatusCode < 500 && cfHasCode(respBody, cfCodeRecipientSuppressed) {
+			c.observe("refused")
+			return fmt.Errorf("%w: cloudflare status %d: %s", ErrRecipientRefused, resp.StatusCode, string(respBody))
+		}
 		c.observe("error")
 		return fmt.Errorf("email: cloudflare status %d: %s", resp.StatusCode, string(respBody))
 	}
@@ -93,13 +133,19 @@ func (c *Client) sendCloudflare(ctx context.Context, m Message) error {
 		return fmt.Errorf("email: cloudflare: decode response: %w", err)
 	}
 	if !env.Success {
+		for _, e := range env.Errors {
+			if e.Code == cfCodeRecipientSuppressed {
+				c.observe("refused")
+				return fmt.Errorf("%w: %s", ErrRecipientRefused, cfErrorText(env.Errors, respBody))
+			}
+		}
 		c.observe("error")
 		return fmt.Errorf("email: cloudflare: %s", cfErrorText(env.Errors, respBody))
 	}
 	// 200 with a recipient that bounced or was suppressed: not delivered.
 	if len(env.Result.PermanentBounces) > 0 || len(env.Result.SuppressedRecipients) > 0 {
-		c.observe("error")
-		return fmt.Errorf("email: cloudflare: not delivered (bounced=%v suppressed=%v)",
+		c.observe("refused")
+		return fmt.Errorf("%w: not delivered (bounced=%v suppressed=%v)", ErrRecipientRefused,
 			env.Result.PermanentBounces, env.Result.SuppressedRecipients)
 	}
 	c.observe("ok")

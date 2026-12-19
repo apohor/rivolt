@@ -78,6 +78,14 @@ func (s Store) MarkSent(ctx context.Context, uid uuid.UUID, kind string) error {
 	return err
 }
 
+// MarkRefused ends the retries of an email the provider refused for good (suppressed or permanently bounced recipient). It holds the claim
+// forever (email_claimed_at = infinity, so it never goes stale) and leaves email_sent_at NULL: no notice was given, and the record says so.
+// No migration: the claim queries already skip a live claim.
+func (s Store) MarkRefused(ctx context.Context, uid uuid.UUID, kind string) error {
+	_, err := s.DB.ExecContext(ctx, `UPDATE account_notices SET email_claimed_at = 'infinity' WHERE user_id = $1 AND kind = $2 AND email_sent_at IS NULL`, uid, kind)
+	return err
+}
+
 // ReleaseClaim gives the claim back after a failed send, so a later run retries it.
 func (s Store) ReleaseClaim(ctx context.Context, uid uuid.UUID, kind string) error {
 	_, err := s.DB.ExecContext(ctx, `UPDATE account_notices SET email_claimed_at = NULL WHERE user_id = $1 AND kind = $2 AND email_sent_at IS NULL`, uid, kind)

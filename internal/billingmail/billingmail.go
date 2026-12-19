@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -195,7 +196,15 @@ func (j *Job) send(ctx context.Context, store launchnotice.Store, st *Stats, met
 		j.observe(metricKind, launchnotice.OutcomeFailed)
 		return
 	}
-	if err := j.Mailer.Send(ctx, email.Message{To: to, Subject: subject, Text: text, IdempotencyKey: "billing-" + kind + "-" + uid.String()}); err != nil {
+	err = j.Mailer.Send(ctx, email.Message{To: to, Subject: subject, Text: text, IdempotencyKey: "billing-" + kind + "-" + uid.String()})
+	if errors.Is(err, email.ErrRecipientRefused) {
+		_ = store.MarkRefused(ctx, uid, kind)
+		st.Skipped++
+		j.observe(metricKind, launchnotice.OutcomeRefused)
+		j.log().Warn("billing email: recipient suppressed, not retried", "kind", metricKind, "user_id", uid.String())
+		return
+	}
+	if err != nil {
 		_ = store.ReleaseClaim(ctx, uid, kind)
 		st.Failed++
 		j.observe(metricKind, launchnotice.OutcomeFailed)

@@ -161,6 +161,6 @@ func (a *adminSecure) notify(ctx context.Context, to string) {
 			"If you did not expect this, write to support@rivolt.dev.\n",
 	})
 	if err != nil {
-		a.Logger.Warn("admin secure: notice not sent")
+		a.Logger.Warn("admin secure: notice not sent", "class", email.ErrClass(err))
 	}
 }

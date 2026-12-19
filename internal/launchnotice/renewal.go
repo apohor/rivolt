@@ -3,6 +3,7 @@ package launchnotice
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -134,6 +135,13 @@ func (j *RenewalJob) RunOnce(ctx context.Context) (DatedStats, error) {
 		}
 		err = j.Mailer.Send(ctx, email.Message{To: strings.TrimSpace(r.Email), Subject: RenewalSubject(sp), Text: RenderRenewalEmail(sp), HTML: RenderRenewalEmailHTML(sp),
 			IdempotencyKey: "renewal-" + kind + "-" + r.UserID.String()})
+		if errors.Is(err, email.ErrRecipientRefused) {
+			_ = j.Store.MarkRefused(ctx, r.UserID, kind)
+			st.Skipped++
+			j.observe(OutcomeRefused)
+			log.Warn("renewal reminder: recipient suppressed, not retried", "kind", KindAnnualRenewal, "user_id", r.UserID.String())
+			continue
+		}
 		if err != nil {
 			_ = j.Store.ReleaseClaim(ctx, r.UserID, kind)
 			st.Failed++
